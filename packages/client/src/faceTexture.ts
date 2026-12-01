@@ -18,16 +18,18 @@ const inFace = (dx: number, dy: number) => Math.cos(dx * RAD) * Math.cos(dy * RA
 
 // Where the eyes and mouth go: slider values -> offsets from the face centre, pulled in until every part
 // of them (at their size) is inside the face area.
+// The midline (face centre) keeps them apart: eyes stay above it, the mouth below.
 export function faceLayout(f: Face): { ex: number; ey: number; my: number } {
   const es = f.eyeSize, ms = f.mouthSize;
   const ew = 42 * es, eh = 40 * es, exMin = 36 * es + 3;       // eye half-extents; eyes may touch, not overlap
-  let ex = Math.max(exMin, 36 + f.eyeSpacing * 124), ey = 56 - f.eyeHeight * 216;
+  const eLow = -(54 * es + 4);                                  // lowest eye centre: lashes / bags / tears clear the midline
+  let ex = Math.max(exMin, 36 + f.eyeSpacing * 124), ey = eLow - f.eyeHeight * (190 + eLow);
   for (let i = 0; i < 80 && !(inFace(ex + ew, ey - eh) && inFace(ex + ew, ey + eh)); i++) {
-    ex = Math.max(exMin, ex * 0.97); ey *= 0.97;
+    ex = Math.max(exMin, ex * 0.97); ey = Math.min(eLow, ey * 0.97);
   }
-  const mw = 98 * ms, mh = 46 * ms;
-  let my = 215 - f.mouthHeight * 205;
-  for (let i = 0; i < 80 && !(inFace(mw, my - mh) && inFace(mw, my + mh)); i++) my *= 0.97;
+  const mw = 98 * ms, mh = 46 * ms, mHigh = mh + 4;             // highest mouth centre
+  let my = 215 - f.mouthHeight * (215 - mHigh);
+  for (let i = 0; i < 80 && my > mHigh && !(inFace(mw, my - mh) && inFace(mw, my + mh)); i++) my = Math.max(mHigh, my * 0.97);
   return { ex, ey, my };
 }
 
@@ -431,24 +433,37 @@ export function drawFace(face: Face, bodyColor: number, hurt = false): HTMLCanva
   return c;
 }
 
-// small picture of one eye / mouth style, for the creator's option grid
+// small picture of one eye / mouth style, for the creator's option grid: drawn loose, then centred on its ink
 export function drawThumb(kind: 'eyes' | 'mouth', style: number, bodyColor: number): HTMLCanvasElement {
-  const c = document.createElement('canvas');
-  c.width = 132; c.height = 88;
-  const ctx = c.getContext('2d')!;
-  const body = hex(bodyColor);
-  ctx.fillStyle = body;
-  ctx.fillRect(0, 0, c.width, c.height);
+  const W = 132, H = 88, body = hex(bodyColor);
+  const tmp = document.createElement('canvas');
+  tmp.width = tmp.height = 256;
+  const t = tmp.getContext('2d', { willReadFrequently: true })!;
   if (kind === 'eyes') {
     for (const side of [-1, 1]) {
-      ctx.save();
-      ctx.translate(66 + side * 31, 44); ctx.scale(0.56, 0.56);
-      eye(ctx, style, 0, 0, side, body, false);
-      ctx.restore();
+      t.save();
+      t.translate(128 + side * 54, 128);
+      eye(t, style, 0, 0, side, body, false);
+      t.restore();
     }
   } else {
-    ctx.translate(66, 42); ctx.scale(0.52, 0.52); ctx.translate(-C, 0);
-    mouth(ctx, style, 0, false);
+    t.translate(128 - C, 0);
+    mouth(t, style, 128, false);
+  }
+  // bounding box of what was drawn
+  const px = t.getImageData(0, 0, 256, 256).data;
+  let x0 = 256, y0 = 256, x1 = 0, y1 = 0;
+  for (let y = 0; y < 256; y++) for (let x = 0; x < 256; x++) {
+    if (px[(y * 256 + x) * 4 + 3] > 8) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+  }
+  const c = document.createElement('canvas');
+  c.width = W; c.height = H;
+  const ctx = c.getContext('2d')!;
+  ctx.fillStyle = body;
+  ctx.fillRect(0, 0, W, H);
+  if (x1 >= x0) {
+    const bw = x1 - x0 + 1, bh = y1 - y0 + 1, k = Math.min(0.56, (W - 24) / bw, (H - 20) / bh);
+    ctx.drawImage(tmp, x0, y0, bw, bh, (W - bw * k) / 2, (H - bh * k) / 2, bw * k, bh * k);
   }
   return c;
 }

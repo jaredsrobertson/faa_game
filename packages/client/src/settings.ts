@@ -7,6 +7,7 @@ export interface Settings {
   fov: number;        // degrees
   master: number;     // 0..1
   farts: number;      // 0..1 fart voice volume
+  music: number;      // 0..1 title music volume
   announcer: boolean; // big callouts (FIRST WHIFF, DOUBLE DUTCH…)
   voice: boolean;     // speak them (browser text-to-speech)
   quality: Quality;   // render resolution + effects
@@ -15,7 +16,7 @@ export interface Settings {
 }
 
 export const DEFAULT_SETTINGS: Settings = {
-  sens: 1, invertY: false, fov: 85, master: 0.8, farts: 1,
+  sens: 1, invertY: false, fov: 85, master: 0.8, farts: 1, music: 0.5,
   announcer: true, voice: true, quality: 'high', speedFx: true, ink: true,
 };
 
@@ -30,6 +31,7 @@ export function loadSettings(): Settings {
     s.fov = Math.min(110, Math.max(70, Number(s.fov) || 85));
     s.master = Math.min(1, Math.max(0, Number(s.master)));
     s.farts = Math.min(1, Math.max(0, Number(s.farts)));
+    s.music = Math.min(1, Math.max(0, Number(s.music)));
     s.invertY = !!s.invertY;
     s.announcer = s.announcer !== false;
     s.voice = s.voice !== false;
@@ -56,6 +58,7 @@ export function buildSettingsPanel(el: HTMLElement, s: Settings, onChange: (s: S
     row('Field of view', `<input type="range" data-k="fov" min="70" max="110" step="1" value="${s.fov}"><b data-v="fov"></b>`),
     row('Master volume', `<input type="range" data-k="master" min="0" max="1" step="0.05" value="${s.master}"><b data-v="master"></b>`),
     row('Fart volume', `<input type="range" data-k="farts" min="0" max="1" step="0.05" value="${s.farts}"><b data-v="farts"></b>`),
+    row('Music volume', `<input type="range" data-k="music" min="0" max="1" step="0.05" value="${s.music}"><b data-v="music"></b>`),
     row('Announcer', check('announcer')),
     row('Announcer voice', check('voice')),
     row('Speed effects', check('speedFx')),

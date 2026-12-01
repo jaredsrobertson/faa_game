@@ -3,6 +3,7 @@
 // warmup, host config, ready-up, start, results, rematch.
 import http from 'node:http';
 import fs from 'node:fs';
+import path from 'node:path';
 import crypto from 'node:crypto';
 import zlib from 'node:zlib';
 import { WebSocketServer, WebSocket, type RawData } from 'ws';
@@ -442,6 +443,7 @@ export function startServer(opts: ServerOptions): Promise<GameServer> {
   };
 
   // the page: read once, compressed once (re-read only if the file changes)
+  let musicCache: Buffer | undefined;
   let pageCache: { mtime: number; raw: Buffer; gz: Buffer; br: Buffer; etag: string } | null = null;
   const page = () => {
     try {
@@ -463,6 +465,20 @@ export function startServer(opts: ServerOptions): Promise<GameServer> {
     if (url === '/health') {
       res.writeHead(200, { 'content-type': 'application/json' });
       res.end(JSON.stringify({ ok: true, rooms: rooms.size, players: [...rooms.values()].reduce((a, r) => a + r.connected(), 0) }));
+      return;
+    }
+    if (url === '/music.mp3' && opts.htmlPath) { // sits next to the page; Range support because Safari insists on it for media
+      let buf: Buffer;
+      try { buf = musicCache ??= fs.readFileSync(path.join(path.dirname(opts.htmlPath), 'music.mp3')); } catch { res.writeHead(404); res.end(); return; }
+      const head = { 'content-type': 'audio/mpeg', 'accept-ranges': 'bytes', 'cache-control': 'public, max-age=86400' };
+      const m = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range ?? '');
+      if (m && (m[1] || m[2])) {
+        const start = m[1] ? Number(m[1]) : Math.max(0, buf.length - Number(m[2]));
+        const end = m[1] && m[2] ? Math.min(Number(m[2]), buf.length - 1) : buf.length - 1;
+        if (start > end || start >= buf.length) { res.writeHead(416, { 'content-range': `bytes */${buf.length}` }); res.end(); return; }
+        res.writeHead(206, { ...head, 'content-range': `bytes ${start}-${end}/${buf.length}`, 'content-length': end - start + 1 });
+        res.end(buf.subarray(start, end + 1));
+      } else { res.writeHead(200, { ...head, 'content-length': buf.length }); res.end(buf); }
       return;
     }
     if ((url === '/' || url === '/index.html') && opts.htmlPath) {

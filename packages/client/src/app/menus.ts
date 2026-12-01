@@ -11,7 +11,7 @@ import { $, chatInput, hintEl, lookBadge, menuStatus, overlay, seedEl, session, 
 import { renderLobby, renderResults } from './lobby';
 import { src } from './session';
 import { renderSolo } from './setup';
-import { audio, creator, input, nameEl, title } from './stage';
+import { audio, creator, input, music, nameEl, title } from './stage';
 
 nameEl.value = store.get('faa.name') ?? '';
 nameEl.addEventListener('change', () => store.set('faa.name', nameEl.value));
@@ -53,6 +53,7 @@ export function refreshMenu(): void {
   $('title').classList.toggle('hidden', panel !== 'titlemenu' && panel !== 'pausemenu' && panel !== 'netmenu');
   $('asname').textContent = playerName();
   if (!src) title.show(); else title.hide();
+  music.play(!src && !st.gated); // title screens only, once PLAY has been pressed
   document.body.classList.toggle('title', !src);
   seedEl.classList.toggle('hidden', inTitle);
   document.body.classList.toggle('overlay-up', !input.active);

@@ -14,8 +14,11 @@ import { GameAudio } from '../audio';
 import { TurdMeshes } from '../turdMesh';
 import { Creator } from '../creator';
 import { loadSettings, buildSettingsPanel, type Settings } from '../settings';
+import { Music } from '../music';
 import { st } from './state';
 import { $ } from './dom';
+
+export const music = new Music();
 
 // ---------- renderer / scene ----------
 const canvas = $('game') as HTMLCanvasElement;
@@ -84,6 +87,7 @@ function applySettings(s: Settings): void {
   st.fovNow = s.fov;
   cam.updateProjectionMatrix();
   audio.setVolumes(s.master, s.farts);
+  music.setVolume(s.music * s.master);
   gasFog.setQuality(s.quality);
   gasFog.ink = s.ink;
   announcer.enabled = s.announcer;
