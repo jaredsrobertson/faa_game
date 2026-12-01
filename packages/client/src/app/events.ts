@@ -10,7 +10,7 @@ import type { GameSource, RenderPos } from '../game';
 import { st } from './state';
 
 import { PICKUP_POP, SPECIAL_HELP, banner, feed, hitMarker, pop, pun, showDamageDir } from './hud';
-import { meshes } from './session';
+import { bodyColor, meshes } from './session';
 import { announcer, audio, cam, fx, input, killcam, popups } from './stage';
 import { clock, dtFrame } from '../main';
 
@@ -71,6 +71,10 @@ export function handleEvents(s: GameSource, events: SimEvent[]): void {
         const k = e.by >= 0 ? s.players[e.by] : null;
         const roll = Math.random();
         const line = pun(e.cause, k?.name ?? null, v.name, roll);
+        if (e.cause !== 'pit' && e.cause !== 'edge') { // (those fall out of sight instead)
+          fx.gibs(v.phys.x, v.phys.y, v.phys.z, bodyColor(s, e.id));
+          killcam.death(e.id, v.phys.x, v.phys.y, v.phys.z);
+        }
         feed(line, e.id === s.me || e.by === s.me);
         // highlight reel: every credited kill is a candidate clip, the juicy ones score higher
         if (k && e.by !== e.id && e.cause !== 'ring') {

@@ -15,7 +15,7 @@ import { HERE, at, handleEvents, igniteFx, rp, rp2 } from './app/events';
 import { updateHud } from './app/hud';
 import { renderLobby } from './app/lobby';
 import { currentPanel, netAlive, netOf, refreshMenu, shownPanel } from './app/menus';
-import { ensureBuilt, meshes, pickupMeshes, setSource, src, worldView } from './app/session';
+import { bodyColor, ensureBuilt, meshes, pickupMeshes, setSource, src, worldView } from './app/session';
 import { NOBODY, adaptResolution, announcer, audio, cam, codeEl, creator, fx, gas, gasFog, input, killcam, popups, renderer, ringMesh, scene, settings, title, turdMeshes } from './app/stage';
 
 let reelField: GasField | null = null; // settled gas as recorded, shown during the reel
@@ -148,6 +148,7 @@ function frame(now: number): void {
   if (replay) {
     reelFade.style.opacity = replay.fade.toFixed(2);
     for (const g of replay.ignitions) igniteFx(s, g.x, g.y, g.z, g.cells, true);
+    for (const d of replay.deaths) fx.gibs(d.x, d.y, d.z, bodyColor(s, d.id));
     if (s.field && (!reelField || reelField.n !== s.field.n)) {
       reelField = { ...s.field, d: new Float32Array(s.field.d.length), owner: new Int8Array(s.field.owner.length) };
     }
@@ -268,4 +269,4 @@ refreshMenu();
 requestAnimationFrame(frame);
 
 // debug hook for automated browser tests
-(window as unknown as Record<string, unknown>).__faa = { get src() { return src; }, input, cam, creator };
+(window as unknown as Record<string, unknown>).__faa = { get src() { return src; }, input, cam, creator, killcam };

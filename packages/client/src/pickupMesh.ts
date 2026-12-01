@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { toon } from './toon';
 import type { Pickup, PickupKind } from '../../shared/src/sim';
 
-const SCALE = 1.6;
+const SCALE = 2.4;
 
 const GLOW: Record<PickupKind, number> = {
   pill: 0x7dff8a, egg: 0xfff2b0, chili: 0xff4a2a, bean: 0xff8a5c, box: 0xff5050,
@@ -141,7 +141,7 @@ export class PickupMeshes {
       }));
       beam.position.y = -0.55;
       const disc = new THREE.Mesh(
-        new THREE.CircleGeometry(0.6, 24),
+        new THREE.CircleGeometry(0.9, 24),
         new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.4, depthWrite: false, blending: THREE.AdditiveBlending }),
       );
       disc.rotation.x = -Math.PI / 2;
@@ -160,11 +160,11 @@ export class PickupMeshes {
       if (!pk.active) continue;
       const bob = Math.sin(time * 2.4 + i) * 0.12;
       it.obj.position.set(pk.x, pk.y, pk.z);
-      it.spin.position.y = bob + 0.1;
+      it.spin.position.y = bob + 0.32; // big models: keep the bottom off the floor
       it.spin.rotation.y = time * 1.6 + i;
       const pulse = 0.5 + 0.5 * Math.sin(time * 4 + i * 1.7);
-      it.halo.position.y = bob + 0.1;
-      it.halo.scale.setScalar(1.3 + pulse * 0.5);
+      it.halo.position.y = bob + 0.32;
+      it.halo.scale.setScalar(1.95 + pulse * 0.75);
       (it.halo.material as THREE.SpriteMaterial).opacity = 0.55 + pulse * 0.4;
       (it.halo.material as THREE.SpriteMaterial).rotation = time * 0.6 + i;
       it.disc.position.y = -0.53;

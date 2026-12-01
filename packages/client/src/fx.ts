@@ -11,10 +11,10 @@ const GAS_BIT = new THREE.Color(0x9bb81e), BROWN = new THREE.Color(0x5a3414);
 const STREAK_GEO = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
 const MAX_STREAKS = 240;
 const STREAK_LIFE = 9; // s
-const MAX_BITS = 160;
+const MAX_BITS = 260;
 
 interface Wave { ring: THREE.Mesh; dome: THREE.Mesh; t: number; }
-interface Bit { x: number; y: number; z: number; vx: number; vy: number; vz: number; t: number; brown: boolean; }
+interface Bit { x: number; y: number; z: number; vx: number; vy: number; vz: number; t: number; brown: boolean; color?: THREE.Color; size?: number; life?: number; }
 interface Flame { x: number; y: number; z: number; vy: number; s: number; t: number; life: number; }
 const MAX_FLAMES = 420;
 const FLAME_GEO = new THREE.IcosahedronGeometry(1, 1);
@@ -83,6 +83,19 @@ export class Effects {
       this.flames.push({
         x: x + (Math.random() - 0.5) * size, y: y + Math.random() * 0.4, z: z + (Math.random() - 0.5) * size,
         vy: 1.5 + Math.random() * 3, s: size * (0.55 + Math.random() * 0.5), t: -delay - Math.random() * 0.08, life: 0.45 + Math.random() * 0.3,
+      });
+    }
+  }
+
+  // a sphere dies: it pops into chunks of its own color (plus a few gassy ones) that bounce and shrink away
+  gibs(x: number, y: number, z: number, color: number): void {
+    const body = new THREE.Color(color), dark = body.clone().multiplyScalar(0.6);
+    for (let i = 0; i < 22; i++) {
+      const a = Math.random() * Math.PI * 2, up = Math.random(), sp = 2.5 + Math.random() * 6;
+      this.addBit({
+        x: x + Math.cos(a) * 0.2, y: y + (up - 0.4) * 0.5, z: z + Math.sin(a) * 0.2,
+        vx: Math.cos(a) * sp, vy: 3 + up * 8, vz: Math.sin(a) * sp, t: 0, brown: false,
+        color: i % 5 === 4 ? GAS_BIT : i % 3 === 0 ? dark : body, size: 1.6 + Math.random() * 2.2, life: 1.5 + Math.random() * 0.6,
       });
     }
   }
@@ -166,14 +179,15 @@ export class Effects {
     for (let i = this.bits.length - 1; i >= 0; i--) {
       const b = this.bits[i];
       b.t += dt;
-      if (b.t > 1.1) { this.bits.splice(i, 1); continue; }
+      const life = b.life ?? 1.1;
+      if (b.t > life) { this.bits.splice(i, 1); continue; }
       b.vy -= 22 * dt;
       b.x += b.vx * dt; b.y += b.vy * dt; b.z += b.vz * dt;
       if (b.y < 0.05) { b.y = 0.05; b.vy *= -0.3; b.vx *= 0.6; b.vz *= 0.6; }
       this.p.set(b.x, b.y, b.z);
-      this.s.setScalar(1.2 * (1 - b.t / 1.1) + 0.2);
+      this.s.setScalar((b.size ?? 1) * (1.2 * (1 - b.t / life) + 0.2));
       this.m4.compose(this.p, this.q, this.s);
-      this.bitMesh.setColorAt(n, b.brown ? BROWN : GAS_BIT);
+      this.bitMesh.setColorAt(n, b.color ?? (b.brown ? BROWN : GAS_BIT));
       this.bitMesh.setMatrixAt(n++, this.m4);
     }
     if (this.bitMesh.instanceColor) this.bitMesh.instanceColor.needsUpdate = true;

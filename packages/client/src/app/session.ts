@@ -8,6 +8,7 @@ import { PlayerMesh } from '../playerMesh';
 import { PickupMeshes } from '../pickupMesh';
 import { resetCamera } from '../camera';
 import type { GameSource } from '../game';
+import { TEAM_COLORS, faceColor } from '../../../shared/src/face';
 import { st } from './state';
 import { chatLog, feedEl, seedEl, store } from './dom';
 import { bannerQueue } from './hud';
@@ -84,3 +85,9 @@ export function ensureBuilt(s: GameSource): boolean {
   }
   return true;
 }
+
+// a player's body color as drawn (team color in team modes)
+export const bodyColor = (s: GameSource, id: number): number => {
+  const p = s.players[id];
+  return p && p.team >= 0 ? TEAM_COLORS[p.team] : faceColor(s.faces[id]);
+};

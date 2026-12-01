@@ -30,9 +30,11 @@ export interface PoseFrame {
 const PS = 6, FS = 6;
 
 export interface Ignition { t: number; x: number; y: number; z: number; cells: number[]; }
+export interface Death { t: number; x: number; y: number; z: number; id: number; }
 export interface Clip {
   frames: PoseFrame[];
   ignitions: Ignition[];
+  deaths: Death[];
   killer: number;
   victim: number;
   caption: string;
@@ -45,6 +47,7 @@ export interface ReelView {
   speed: number;                          // playback rate right now (for animation dt)
   fade: number;                           // 0 clear .. 1 black
   ignitions: Ignition[];                  // to set off this frame
+  deaths: Death[];                        // spheres that pop this frame
   gas: Uint8Array | null;                 // settled gas to show
   gasNew: boolean;                        // ...and whether it changed since the last step
 }
@@ -55,6 +58,7 @@ const lerp = (a: number, b: number, k: number) => a + (b - a) * k;
 export class KillCam {
   private frames: PoseFrame[] = [];
   private ignitions: Ignition[] = [];
+  private deaths: Death[] = [];
   private acc = 0;
   private time = 0;
   private frameNo = 0;
@@ -104,19 +108,25 @@ export class KillCam {
       this.frames.push({ t: this.time, p, f, turds: td, shots: sh, gas });
       while (this.frames.length && this.frames[0].t < this.time - KEEP) this.frames.shift();
       while (this.ignitions.length && this.ignitions[0].t < this.time - KEEP) this.ignitions.shift();
+      while (this.deaths.length && this.deaths[0].t < this.time - KEEP) this.deaths.shift();
     }
-    // finish clips once their after-the-kill part is recorded
+    this.finish(false);
+  }
+
+  // turn kills into clips once their after-the-kill part is recorded (all: the match is over, take what there is)
+  private finish(all: boolean): void {
     for (let k = this.pending.length - 1; k >= 0; k--) {
       const c = this.pending[k];
-      if (this.time < c.t + POST) continue;
+      if (!all && this.time < c.t + POST) continue;
       this.pending.splice(k, 1);
       const frames = this.frames.filter((fr) => fr.t >= c.t - PRE);
-      if (frames.length < 15) continue;
+      if (frames.length < 10) continue;
       if (!frames[0].gas) { // open the clip with the gas as it was
         const prev = this.frames.filter((fr) => fr.t < frames[0].t && fr.gas).pop();
         if (prev) frames[0] = { ...frames[0], gas: prev.gas };
       }
-      this.clips.push({ ...c, frames, ignitions: this.ignitions.filter((g) => g.t >= c.t - PRE) });
+      const from = c.t - PRE;
+      this.clips.push({ ...c, frames, ignitions: this.ignitions.filter((g) => g.t >= from), deaths: this.deaths.filter((d) => d.t >= from) });
       this.clips.sort((a, b) => b.score - a.score || b.t - a.t); // keep the best few (ties: the later one)
       this.clips.length = Math.min(this.clips.length, MAX_CLIPS);
     }
@@ -125,12 +135,16 @@ export class KillCam {
   kill(killer: number, victim: number, caption: string, score: number): void {
     this.pending.push({ killer, victim, caption, score, t: this.time });
   }
+  death(id: number, x: number, y: number, z: number): void {
+    this.deaths.push({ t: this.time, id, x, y, z });
+  }
   ignition(x: number, y: number, z: number, cells: number[]): void {
     this.ignitions.push({ t: this.time, x, y, z, cells });
   }
 
   // results screen: play the kept clips in match order, looping
   startReel(): boolean {
+    this.finish(true); // the match-winning kill has no after-roll yet: include it anyway
     if (!this.clips.length) return false;
     this.reel = [...this.clips].sort((a, b) => a.t - b.t);
     this.idx = 0;
@@ -148,6 +162,7 @@ export class KillCam {
   reset(): void {
     this.frames.length = 0;
     this.ignitions.length = 0;
+    this.deaths.length = 0;
     this.pending.length = 0;
     this.clips.length = 0;
     this.reel.length = 0;
@@ -158,8 +173,8 @@ export class KillCam {
   step(dt: number): ReelView | null {
     if (!this.playing || !this.reel.length) return null;
     let c = this.reel[this.idx];
-    const end = c.frames[c.frames.length - 1].t;
-    if (this.play >= end) { this.idx = (this.idx + 1) % this.reel.length; this.begin(); c = this.reel[this.idx]; }
+    if (this.play >= c.frames[c.frames.length - 1].t) { this.idx = (this.idx + 1) % this.reel.length; this.begin(); c = this.reel[this.idx]; }
+    const end = c.frames[c.frames.length - 1].t; // of the clip now playing
     // slow motion around the kill: full speed in, crawl through it, back up
     const d = this.play - c.t;
     const near = d < 0 ? Math.min(1, -d / 0.45) : Math.min(1, d / 0.55);
@@ -184,6 +199,7 @@ export class KillCam {
       clip: c, a, b, k, speed,
       fade: Math.max(outT, this.fadeT / FADE),
       ignitions: c.ignitions.filter((g) => g.t > before && g.t <= this.play),
+      deaths: c.deaths.filter((g) => g.t > before && g.t <= this.play),
       gas, gasNew,
     };
   }

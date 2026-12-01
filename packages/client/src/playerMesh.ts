@@ -17,8 +17,11 @@ const BODY_GEO = new THREE.SphereGeometry(R, 24, 16);
 const CHEEK_GEO = new THREE.SphereGeometry(CHEEK_R, 14, 10);
 const FACE_GEO = facePatchGeometry(R * 1.006);
 const SHADOW_GEO = new THREE.CircleGeometry(R, 20);
-const BAR_GEO = new THREE.PlaneGeometry(0.9, 0.1);
-const BAR_BG = new THREE.MeshBasicMaterial({ color: 0x1c222b });
+const BAR_GEO = new THREE.PlaneGeometry(0.9, 0.13);
+const BAR_RIM_GEO = new THREE.PlaneGeometry(0.98, 0.21);
+// no fog: far-away bars must not fade into the sky
+const BAR_BG = new THREE.MeshBasicMaterial({ color: 0x3a1414, fog: false });
+const BAR_RIM = new THREE.MeshBasicMaterial({ color: 0x05070a, fog: false });
 
 // Lambert + fresnel rim so spheres pop off any background; uRim is the rim light color
 function rimMaterial(rim: { value: THREE.Color }): THREE.MeshToonMaterial {
@@ -57,7 +60,7 @@ function nameSprite(name: string): THREE.Sprite {
   ctx.fillText(name, 128, 32);
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
-  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, depthWrite: false }));
+  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, depthWrite: false, fog: false }));
   s.scale.set(1.3, 0.325, 1);
   return s;
 }
@@ -127,10 +130,12 @@ export class PlayerMesh {
     if (name !== undefined) {
       const holder = new THREE.Group();
       holder.position.y = 1.0;
+      const rim = new THREE.Mesh(BAR_RIM_GEO, BAR_RIM);
       const bg = new THREE.Mesh(BAR_GEO, BAR_BG);
-      const fg = new THREE.Mesh(BAR_GEO, new THREE.MeshBasicMaterial({ color: 0x6fdc5a }));
-      fg.position.z = 0.005;
-      holder.add(bg, fg);
+      bg.position.z = 0.004;
+      const fg = new THREE.Mesh(BAR_GEO, new THREE.MeshBasicMaterial({ color: 0x6fdc5a, fog: false }));
+      fg.position.z = 0.008;
+      holder.add(rim, bg, fg);
       this.hpBar = { holder, fg };
       this.label = nameSprite(name);
       this.label.position.y = 1.25;
@@ -271,7 +276,18 @@ export class PlayerMesh {
     }
     this.faceGroup.rotation.z = hurt ? Math.sin(this.hurtT * 50) * 0.06 : 0;
 
-    if (this.hpBar && camPos) this.hpBar.holder.lookAt(camPos);
+    if (this.hpBar && camPos) {
+      // far away the bar (and a little, the name) grows so it keeps a readable size on screen
+      const d = Math.hypot(camPos.x - x, camPos.y - y, camPos.z - z);
+      const k = Math.min(4.5, Math.max(1, d / 9)), kn = Math.min(2.6, Math.max(1, d / 16));
+      this.hpBar.holder.scale.setScalar(k);
+      this.hpBar.holder.position.y = 1.0 + (k - 1) * 0.14;
+      this.hpBar.holder.lookAt(camPos);
+      if (this.label) {
+        this.label.scale.set(1.3 * kn, 0.325 * kn, 1);
+        this.label.position.y = this.hpBar.holder.position.y + 0.12 * k + 0.17 * kn;
+      }
+    }
 
     if (!world) return;
     const g = groundHeightAt(world, x, z, y);

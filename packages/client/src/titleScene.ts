@@ -12,6 +12,8 @@ import { PlayerMesh } from './playerMesh';
 const R = TUNING.player.radius;
 const F = TUNING.fart;
 const SPACING = 1.75;
+const CAM_BACK = 6.4;   // m from the line-up to the camera
+const VIEW_HALF = 6;    // m: half-width of the corridor kept clear of obstacles
 
 type Act = 'idle' | 'fart' | 'spin' | 'jump' | 'moon';
 const FART_STOP_AT = 120;  // s on the title screen: after this the line-up stops farting
@@ -63,13 +65,18 @@ export class TitleScene {
   show(): void {
     if (this.active) return;
     this.active = true;
-    this.world = generateWorld((Math.random() * 1e9) | 0, 4);
+    this.world = generateWorld((Math.random() * 1e9) | 0, 4, false); // no hazards: nothing to explain on the title screen
+    this.stage = findStage(this.world);
+    // nothing may stand between the camera and the line-up: this arena is only scenery, so anything
+    // inside the view corridor (line-up to behind the camera, plus the camera's sideways drift) is cleared away
+    const s = this.stage;
+    this.world.boxes = this.world.boxes.filter((b) => b.kind === 'floor'
+      || b.max.x < s.x - VIEW_HALF || b.min.x > s.x + VIEW_HALF || b.max.z < s.z - 1.5 || b.min.z > s.z + CAM_BACK + 1.5);
     this.view = buildWorldMeshes(this.world);
     this.group.add(this.view.group);
     this.scene.add(this.group);
     (this.scene.background as THREE.Color).setHex(this.view.sky);
     (this.scene.fog as THREE.Fog).color.setHex(this.view.sky);
-    this.stage = findStage(this.world);
     this.shownT = 0;
     // four clearly different characters: no shared color, eyes or mouth
     const pick = (len: number) => Array.from({ length: len }, (_, k) => k).sort(() => Math.random() - 0.5);
@@ -103,7 +110,7 @@ export class TitleScene {
   // slow drifting camera in front of the line
   placeCamera(cam: THREE.PerspectiveCamera, t: number): void {
     const s = this.stage;
-    cam.position.set(s.x + Math.sin(t * 0.21) * 1.1, 1.7 + Math.sin(t * 0.33) * 0.12, s.z + 6.4);
+    cam.position.set(s.x + Math.sin(t * 0.21) * 1.1, 1.7 + Math.sin(t * 0.33) * 0.12, s.z + CAM_BACK);
     cam.lookAt(s.x, 0.75, s.z);
   }
 
