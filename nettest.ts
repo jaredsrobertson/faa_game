@@ -6,7 +6,7 @@ import type { JoinMsg } from './packages/shared/src/protocol';
 import { DEFAULT_FACE } from './packages/shared/src/face';
 import type { PlayerInput } from './packages/shared/src/physics';
 import type { SimEvent } from './packages/shared/src/sim';
-import { C, cellCenter, segmentBlocked } from './packages/shared/src/world';
+import { C, cellCenter, type World } from './packages/shared/src/world';
 import { createPlayer } from './packages/shared/src/physics';
 
 const ONE_WAY_MS = 60;
@@ -34,15 +34,27 @@ function lagSocket(url: string): SocketLike {
     close() { setTimeout(() => ws.close(), Math.max(0, outAt - Date.now()) + 1); }, // in order, like a real socket
   };
   ws.on('open', () => s.onopen?.(undefined as never));
-  ws.on('message', (data) => {
+  ws.on('message', (data, isBinary) => {
     inAt = delay(inAt);
-    const str = String(data);
-    rxBytes += str.length;
-    setTimeout(() => s.onmessage?.({ data: str }), inAt - Date.now());
+    const buf = data as Buffer;
+    rxBytes += buf.length;
+    // binary frames arrive as ArrayBuffer, like in a browser
+    const payload: unknown = isBinary ? buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.length) : buf.toString();
+    setTimeout(() => s.onmessage?.({ data: payload }), inAt - Date.now());
   });
   ws.on('close', () => { setTimeout(() => s.onclose?.(undefined as never), Math.max(0, inAt - Date.now()) + 1); });
   ws.on('error', () => s.onerror?.(undefined as never));
   return s;
+}
+
+// an open, hazard-free floor cell (no fans, pads, slick) with clear cells around it and two more toward +z
+function openCell(world: World): number {
+  const g = world.grid!;
+  for (let z = 2; z < g.n - 3; z++) for (let x = 2; x < g.n - 2; x++) {
+    const i = z * g.n + x;
+    if ([i, i + g.n, i + 2 * g.n, i - g.n].every((c) => [c - 1, c, c + 1].every((k) => g.type[k] === C.Floor && g.haz[k] === 0))) return i;
+  }
+  throw new Error('no open cell');
 }
 
 interface Bot { g: NetGame; inp: PlayerInput; events: SimEvent[]; }
@@ -117,17 +129,10 @@ async function main(): Promise<void> {
   const remoteErr = Math.hypot(out.x - sa.phys.x, out.z - sa.phys.z);
   expect('remote-interp', remoteErr < 0.1 + drift * 3 && serverMoved < Math.hypot(sa.phys.x - s0.x, sa.phys.z - s0.z), `B sees A within ${remoteErr.toFixed(3)}m, A moved ${Math.hypot(sa.phys.x - s0.x, sa.phys.z - s0.z).toFixed(1)}m`);
 
-  // ---------- combat: place B 2.5 m behind A (A faces -Z) ----------
+  // ---------- combat: place B 1.7 m behind A (A faces -Z) ----------
   const g = room.world.grid!;
-  let cell = -1;
-  for (let z = 2; z < g.n - 3 && cell < 0; z++) {
-    for (let x = 2; x < g.n - 2; x++) {
-      const i = z * g.n + x;
-      // open, hazard-free floor (no fans, pads or slick) three cells wide
-      if ([i, i + g.n, i + 2 * g.n, i - g.n].every((c) => [c - 1, c, c + 1].every((k) => g.type[k] === C.Floor && g.haz[k] === 0))) { cell = i; break; }
-    }
-  }
-  const ca = cellCenter(g, cell), cb = cellCenter(g, cell + g.n);
+  const cell = openCell(room.world);
+  const ca = cellCenter(g, cell), cb = { x: ca.x, z: ca.z + 1.7 }; // B right behind A's butt
   const sb = room.sim.players[1];
   sa.phys = createPlayer(ca.x, 0.5, ca.z); sb.phys = createPlayer(cb.x, 0.5, cb.z);
   sa.bar = 100; sb.hp = 100; sa.protT = 0; sb.protT = 0;
@@ -292,18 +297,10 @@ async function main(): Promise<void> {
   const Hd = await connect(url3, { t: 'create', name: 'Hider', bots: 0 });
   const r3 = s3.rooms.get(Hd.g.code)!;
   await run([Hd], 0.4);
-  const hp0 = r3.sim.players[0].phys;
-  // pick a direction with 5 m of clear floor ahead (no walls, crates, pits)
-  let yawClear = 0;
-  for (let k = 0; k < 16; k++) {
-    const yw = (k / 16) * Math.PI * 2, ex = hp0.x - Math.sin(yw) * 5, ez = hp0.z - Math.cos(yw) * 5;
-    const pit = r3.world.pits.some((p) => {
-      for (let t = 0; t <= 1; t += 0.1) { const x = hp0.x + (ex - hp0.x) * t, z = hp0.z + (ez - hp0.z) * t; if (x > p.minX - 0.6 && x < p.maxX + 0.6 && z > p.minZ - 0.6 && z < p.maxZ + 0.6) return true; }
-      return false;
-    });
-    if (!pit && !segmentBlocked(r3.world, hp0.x, 0.5, hp0.z, ex, 0.5, ez)) { yawClear = yw; break; }
-  }
-  Hd.inp = { forward: 1, strafe: 0, yaw: yawClear, jump: false };
+  // start on open floor with 5 m of clear run ahead (+z), so walls, pits and slick can't interfere
+  { const c = cellCenter(r3.world.grid!, openCell(r3.world)); r3.sim.players[0].phys = createPlayer(c.x, 0.5, c.z); }
+  await run([Hd], 0.4);
+  Hd.inp = { forward: 1, strafe: 0, yaw: Math.PI, jump: false };
   await run([Hd], 0.6);
   const hp = r3.sim.players[0].phys;
   const movingSpeed = Math.hypot(hp.vx, hp.vz);

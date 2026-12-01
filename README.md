@@ -68,8 +68,8 @@ All gameplay numbers live in `packages/shared/src/tuning.ts`.
 
 ## Netcode
 
-- Server simulates at 30 Hz and sends snapshots at 15 Hz (players every time; pickups and turds only when they change; the gas field every 4 ticks as a compact base64 blob). ~12 KB/s per player in a full room.
+- Server simulates at 30 Hz and sends a binary snapshot every tick: 16 bytes per player (position to the centimeter, facing, flags, score), your own sphere's exact state as floats, 16 bytes per new gas puff, and the gas field as raw bytes every 4 ticks. Rare things (events, match clock, pickups, turds) ride along as a small JSON tail only when they change. ~11 KB/s per player in a full room.
 - Your sphere, jumps, farts and mega are predicted locally the same frame you press; server snapshots are reconciled by replaying unacknowledged inputs, small errors fade out.
 - Your own gas and turds are emitted locally (zero latency); stepping on a turd is predicted too. Damage, hits and pickups are server-only. The settled-gas field eases toward the server's copy.
 - Hardening: page served brotli/gzip with ETag from memory; sockets only from our own origin (`ALLOWED_ORIGINS` env adds more); 8 sockets per address; 120 messages/s per socket; heartbeat drops dead sockets; room creation 5 per minute per address; SIGTERM warns players before a deploy restarts the server.
-- Other players render 150 ms in the past (two snapshots plus jitter room), interpolated between snapshots; their gas appears in sync with their delayed sphere.
+- Other players render 100 ms in the past (three snapshots: rides out a late or lost one), interpolated between snapshots; their gas appears in sync with their delayed sphere.

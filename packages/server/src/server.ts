@@ -14,13 +14,14 @@ import {
   type Sim, type SimEvent,
 } from '../../shared/src/sim';
 import { packField } from '../../shared/src/gasfield';
+import { encodeShared, encodeHead } from '../../shared/src/snapshot';
 import { createBrain, botInput, type Brain } from '../../shared/src/bots';
 import type { PlayerInput } from '../../shared/src/physics';
 import { MatchController, defaultConfig, sanitizeConfig, packMatch, type MatchConfig } from '../../shared/src/match';
 import { sanitizeFace, randomFace, faceColor, type Face } from '../../shared/src/face';
 import { mulberry32 } from '../../shared/src/rng';
 import {
-  MAX_PLAYERS, BOT_NAMES, packPlayer, packPuff, packTurd, unpackInput, cleanName, cleanCode, cleanChat, toBase64,
+  MAX_PLAYERS, BOT_NAMES, packPuff, packTurd, unpackInput, cleanName, cleanCode, cleanChat, toBase64,
   type RosterEntry, type RoomInfo,
 } from '../../shared/src/protocol';
 
@@ -354,34 +355,35 @@ export class Room {
     const phaseChanged = phaseBefore !== match.phase;
     if (phaseChanged) this.sendInfo();
 
-    // ---- snapshot (15 Hz): players every time, everything else only when it changed ----
+    // ---- snapshot, every tick: compact binary players + new puffs; the rest only when it changed ----
     if (this.tick % NET.snapshotEvery !== 0 && !phaseChanged) return kick;
-    const snap: Record<string, unknown> = {
-      k: this.tick,
-      p: sim.players.map(packPlayer),
-      m: packMatch(match),
-    };
     const newPuffs = sim.puffs.filter((pf) => pf.id >= this.lastSentPuff);
     this.lastSentPuff = sim.nextPuffId;
-    if (newPuffs.length) snap.f = newPuffs.map(packPuff);
-    if (this.snapEvents.length) { snap.e = this.snapEvents; this.snapEvents = []; }
+    let extra: Record<string, unknown> | null = null;
+    const add = (k: string, val: unknown) => { (extra ??= {})[k] = val; };
+    // 'puff' events ride along with the puffs themselves (the client derives them)
+    const ev = this.snapEvents.filter((e) => e.type !== 'puff');
+    this.snapEvents = [];
+    if (ev.length) add('e', ev);
+    // match clock / scores: with kills and callouts, on phase changes, and a few times a second for the timer
+    if (phaseChanged || this.tick % NET.matchEvery === 0 || ev.some((e) => e.type === 'death' || e.type === 'announce')) add('m', packMatch(match));
     const u: number[] = [];
     for (const pk of sim.pickups) {
       u.push(pk.active ? 1 : 0, Math.round(pk.x * 100) / 100, Math.round(pk.y * 100) / 100, Math.round(pk.z * 100) / 100);
     }
     const uStr = u.join(',');
-    if (uStr !== this.lastPickups) { snap.u = u; this.lastPickups = uStr; }
+    if (uStr !== this.lastPickups) { add('u', u); this.lastPickups = uStr; }
     const d = sim.turds.map(packTurd);
     const dStr = JSON.stringify(d);
-    if (dStr !== this.lastTurds) { snap.d = d; this.lastTurds = dStr; }
-    if (sim.field && this.tick % NET.fieldEvery === 0) snap.g = toBase64(packField(sim.field));
+    if (dStr !== this.lastTurds) { add('d', d); this.lastTurds = dStr; }
+    const field = sim.field && this.tick % NET.fieldEvery === 0 ? packField(sim.field) : null;
 
-    const body = JSON.stringify(snap);
-    for (const s of this.slots) {
-      const c = s.client;
+    const shared = encodeShared(sim.players, newPuffs, extra ? JSON.stringify(extra) : '', field);
+    for (let i = 0; i < this.slots.length; i++) {
+      const s = this.slots[i], c = s.client;
       if (!c || c.ws.readyState !== WebSocket.OPEN) continue;
       if (c.ws.bufferedAmount > 1 << 20) continue;
-      c.ws.send(`{"t":"snap","a":${s.ack},${body.slice(1)}`);
+      c.ws.send(Buffer.concat([encodeHead(shared.flags, this.tick, s.ack, sim.players[i]), shared.bytes]));
     }
     return kick;
   }

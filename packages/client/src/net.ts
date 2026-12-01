@@ -7,6 +7,7 @@
 import { TUNING } from '../../shared/src/tuning';
 import { generateWorld } from '../../shared/src/mapgen';
 import type { World } from '../../shared/src/world';
+import { decodeSnapshot, type Snapshot } from '../../shared/src/snapshot';
 import { createField, deposit, unpackField, type GasField } from '../../shared/src/gasfield';
 import {
   blankPlayer, stepOnePlayer, stepPuffs, stepTurds,
@@ -30,6 +31,7 @@ const MAX_PENDING = 120;  // inputs (4 s) kept awaiting ack
 const RETRY_EVERY = 1;    // s between reconnect attempts
 
 export interface SocketLike {
+  binaryType?: string;
   send(data: string): void;
   close(): void;
   readyState: number;
@@ -45,6 +47,7 @@ export interface ChatLine { id: number; name: string; text: string; }
 interface Snap { time: number; p: number[][]; }
 
 // cosmetic events we already produced locally by predicting
+const NO_EXTRA: Record<string, unknown> = {};
 const PREDICTED = new Set(['puff', 'jump', 'land', 'bump', 'mega', 'turd', 'slip', 'pad']);
 const PREDICTED_TURD_TTL = 1.5; // s a locally predicted turd lives before the server's copy must have arrived
 
@@ -124,8 +127,14 @@ export class NetGame implements GameSource {
     const send = () => sock.send(JSON.stringify(hello));
     if (sock.readyState === 1) send();
     else sock.onopen = send;
+    sock.binaryType = 'arraybuffer';
     sock.onmessage = (ev) => {
       if (sock !== this.sock) return;
+      if (ev.data instanceof ArrayBuffer) { // snapshots are binary; everything else is JSON
+        const snap = this.me >= 0 ? decodeSnapshot(ev.data, this.me) : null;
+        if (snap) this.onSnap(snap);
+        return;
+      }
       let m: Record<string, unknown>;
       try { m = JSON.parse(String(ev.data)); } catch { return; }
       this.handle(m);
@@ -162,7 +171,6 @@ export class NetGame implements GameSource {
       case 'welcome': return this.onWelcome(m);
       case 'roster': return this.applyRoster(m.roster as RosterEntry[]);
       case 'room': this.room = m.room as RoomInfo; this.roomVersion++; this.applyGravity(); return;
-      case 'snap': return this.onSnap(m);
       case 'results': this.results = m.results as Results; return;
       case 'pong': {
         if (Number(m.n) === this.pingN) { const v = (this.now() - this.pingAt) / 1000; this.rtt = this.rtt ? this.rtt + (v - this.rtt) * 0.3 : v; }
@@ -204,9 +212,8 @@ export class NetGame implements GameSource {
     if (this.sim) this.sim.gscale = this.scratch.gscale = this.gscale;
   }
 
-  private applyField(b64: string): void {
-    if (!this.field || typeof b64 !== 'string') return;
-    unpackField(fromBase64(b64), this.fieldTarget, this.field.owner);
+  private applyField(bytes: Uint8Array): void {
+    if (this.field) unpackField(bytes, this.fieldTarget, this.field.owner);
   }
 
   private onWelcome(m: Record<string, unknown>): void {
@@ -246,7 +253,7 @@ export class NetGame implements GameSource {
     this.scratch = mk([]);
     this.scratch.hazardTurds = this.serverTurds;
     this.scratch.consumedTurds = new Set(); // replays must not mark anything
-    this.applyField(String(m.g ?? ''));
+    this.applyField(fromBase64(String(m.g ?? '')));
     if (this.field) this.field.d.set(this.fieldTarget);
     this.applyGravity();
     this.ready = false; // until first snapshot gives our real spawn
@@ -265,22 +272,23 @@ export class NetGame implements GameSource {
     this.rosterVersion++;
   }
 
-  private onSnap(m: Record<string, unknown>): void {
+  private onSnap(snap: Snapshot): void {
     if (this.status !== 'live' || !this.sim) return;
-    const time = Number(m.k) * DT;
-    const ps = m.p as number[][];
+    const time = snap.tick * DT;
+    const ps = snap.p;
+    const m = snap.extra ?? NO_EXTRA;
     this.latestServerTime = time;
     this.snaps.push({ time, p: ps });
     while (this.snaps.length > 40) this.snaps.shift();
 
     const wasPhase = this.match.phase;
-    unpackMatch(m.m as unknown[], this.match);
+    if (m.m) unpackMatch(m.m as unknown[], this.match);
     this.sim.ring = this.match.ring;
     if (this.match.phase !== 'results' && wasPhase === 'results') this.results = null;
 
     for (let i = 0; i < ps.length; i++) {
       if (!this.players[i]) { this.players[i] = blankPlayer(i, '…', 0x888888, false); this.faces[i] = DEFAULT_FACE; this.rosterVersion++; }
-      if (i === this.me) this.reconcile(ps[i], Number(m.a));
+      if (i === this.me) this.reconcile(ps[i], snap.ack);
       else unpackPlayer(ps[i], this.players[i]);
     }
 
@@ -293,9 +301,10 @@ export class NetGame implements GameSource {
       }
     }
 
-    for (const a of (m.f as number[][] | undefined) ?? []) {
-      const puff = unpackPuff(a);
-      if (puff.owner !== this.me) this.puffQueue.push({ time, puff });
+    for (const puff of snap.puffs) {
+      if (puff.owner === this.me) continue;
+      this.puffQueue.push({ time, puff });
+      if (puff.contactDmg > 0) this.netEvents.push({ type: 'puff', id: puff.owner }); // butt kick
     }
 
     // turds (sent only when changed): mine replace my predicted copies at once; others' appear
@@ -322,7 +331,7 @@ export class NetGame implements GameSource {
       if (this.seenTurds.size > 200) this.seenTurds = new Set(list.map((t) => t.id));
     }
 
-    if (m.g !== undefined) this.applyField(String(m.g));
+    if (snap.field) this.applyField(snap.field);
 
     for (const e of (m.e as SimEvent[] | undefined) ?? []) {
       if (e.id === this.me && PREDICTED.has(e.type)) continue;

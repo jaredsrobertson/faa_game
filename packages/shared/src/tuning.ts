@@ -133,13 +133,14 @@ export const TUNING = {
     reconnectGrace: 30,   // s a dropped player's sphere waits for them
     afkKick: 180,         // s fully idle mid-match (hiding still is fine)
     idleAfter: 0.25,      // s with no input packets (tab hidden) before the server treats you as idle
-    snapshotEvery: 2,     // ticks between snapshots (15 Hz)
-    interp: 0.15,         // s remote players render in the past (2 snapshots + jitter room)
+    snapshotEvery: 1,     // ticks between snapshots (30 Hz, binary)
+    matchEvery: 6,        // ticks between match clock updates when nothing else happened
+    interp: 0.1,          // s remote players render in the past (3 snapshots: rides out a lost or late one)
     hitEventEvery: 0.3,   // s between 'hit' events for one player standing in gas
     maxConnsPerAddr: 8,   // sockets one address may hold open
     maxMsgsPerSec: 120,   // messages/s per socket before it is dropped
     heartbeat: 15,        // s between pings; no pong by the next one = dead socket
-    fieldEvery: 4,        // ticks between gas field syncs (7.5 Hz)
+    fieldEvery: 4,        // ticks between gas field syncs (7.5 Hz, raw bytes)
     roomCreateBurst: 5,   // rooms one address may create per roomCreateWindow
     roomCreateWindow: 60, // s
     chatMax: 120,         // chars

@@ -358,7 +358,7 @@ export class GasFog {
   private ensureTargets(): void {
     const size = this.renderer.getDrawingBufferSize(new THREE.Vector2());
     const w = Math.max(1, size.x), h = Math.max(1, size.y);
-    const fogScale = this.quality === 'high' ? 1 : 0.5;
+    const fogScale = 0.5; // half resolution: soft gas hides it, and the raymarch costs a quarter
     const fw = Math.max(1, Math.round(w * fogScale)), fh = Math.max(1, Math.round(h * fogScale));
     if (!this.sceneRT || this.sceneRT.width !== w || this.sceneRT.height !== h) {
       this.sceneRT?.dispose();
@@ -389,7 +389,7 @@ export class GasFog {
     u.uProjInv.value.copy(cam.projectionMatrixInverse);
     u.uCamWorld.value.copy(cam.matrixWorld);
     u.uYMax.value = this.yMax;
-    u.uSteps.value = this.quality === 'high' ? 28 : 18;
+    u.uSteps.value = this.quality === 'high' ? 22 : 14;
     r.setRenderTarget(fogRT);
     r.setClearColor(0x000000, 0);
     r.clear(true, false, false);
