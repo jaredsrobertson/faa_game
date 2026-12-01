@@ -1,0 +1,161 @@
+// Mega fart and thrown specials (match / poop storm / rocket butt).
+
+import { TUNING } from '../tuning';
+import { groundHeightAt } from '../physics';
+import { pointInBox, segmentBlocked, type World } from '../world';
+import { mulberry32 } from '../rng';
+import { depositDisc } from '../gasfield';
+import { applyDamage } from './combat';
+import { spawnPuff } from './gas';
+import { SPECIAL_MATCH, SPECIAL_POOP, sameTeam, type Sim, type SimEvent, type SimPlayer } from './types';
+
+const M = TUNING.mega;
+const PK = TUNING.pickups;
+const GAS = TUNING.gas;
+const PL = TUNING.player;
+const R = PL.radius;
+const SP = TUNING.special;
+
+// Burn gas: everything within igniteR of the point catches, and fire spreads through touching gas.
+// Burning gas is consumed. Hurts anyone standing in it — the thrower too (teammates are safe).
+function ignite(sim: Sim, by: number, x: number, y: number, z: number, events: SimEvent[]): void {
+  const f = sim.field;
+  const cells: number[] = [];
+  if (f) {
+    const seen = new Uint8Array(f.d.length);
+    const r = SP.igniteR, n = f.n;
+    for (let i = 0; i < f.d.length; i++) {
+      if (f.d[i] < GAS.minDensity) continue;
+      const cx = f.origin + ((i % n) + 0.5) * f.cell, cz = f.origin + (((i / n) | 0) + 0.5) * f.cell;
+      if ((cx - x) * (cx - x) + (cz - z) * (cz - z) <= r * r) { seen[i] = 1; cells.push(i); }
+    }
+    for (let q = 0; q < cells.length && cells.length < SP.maxCells; q++) {
+      const i = cells[q], cx = i % n, cz = (i / n) | 0;
+      for (const j of [cx > 0 ? i - 1 : -1, cx < n - 1 ? i + 1 : -1, cz > 0 ? i - n : -1, cz < n - 1 ? i + n : -1]) {
+        if (j < 0 || seen[j] || f.d[j] < GAS.minDensity) continue;
+        seen[j] = 1; cells.push(j);
+      }
+    }
+    for (const p of sim.players) {
+      if (!p.alive) continue;
+      const cx = Math.floor((p.phys.x - f.origin) / f.cell), cz = Math.floor((p.phys.z - f.origin) / f.cell);
+      if (cx < 0 || cz < 0 || cx >= n || cz >= n) continue;
+      const i = cz * n + cx;
+      if (!seen[i] || p.phys.y - R > f.surf[i] + f.d[i] * GAS.thickness + 0.8) continue;
+      applyDamage(sim, p, by, SP.fireBase + SP.fireDense * Math.min(1.5, f.d[i]), 'fire', events);
+      if (p.alive) { p.phys.vy = Math.max(p.phys.vy, 5); p.phys.grounded = false; }
+    }
+    for (let k = sim.puffs.length - 1; k >= 0; k--) {
+      const pf = sim.puffs[k];
+      const cx = Math.floor((pf.x - f.origin) / f.cell), cz = Math.floor((pf.z - f.origin) / f.cell);
+      if (cx >= 0 && cz >= 0 && cx < n && cz < n && seen[cz * n + cx]) sim.puffs.splice(k, 1);
+    }
+    for (const i of cells) { f.d[i] = 0; f.owner[i] = -1; }
+  }
+  events.push({ type: 'ignite', id: by, x, y, z, cells });
+}
+
+// Thrown specials: straight for seekAfter metres, then home on the nearest enemy.
+export function stepShots(sim: Sim, world: World, dt: number, events: SimEvent[]): void {
+  for (let k = sim.shots.length - 1; k >= 0; k--) {
+    const s = sim.shots[k];
+    const owner = sim.players[s.owner];
+    s.life -= dt;
+    if (s.travelled >= SP.seekAfter) {
+      let best: SimPlayer | null = null, bd: number = SP.seekRange;
+      for (const t of sim.players) {
+        if (!t.alive || t.id === s.owner || (owner && sameTeam(owner, t))) continue;
+        const d = Math.hypot(t.phys.x - s.x, t.phys.y - s.y, t.phys.z - s.z);
+        if (d < bd) { bd = d; best = t; }
+      }
+      if (best) {
+        const tx = (best.phys.x - s.x) / bd, ty = (best.phys.y - s.y) / bd, tz = (best.phys.z - s.z) / bd;
+        const b = Math.min(1, SP.turn * dt);
+        let vx = s.vx / SP.speed + (tx - s.vx / SP.speed) * b, vy = s.vy / SP.speed + (ty - s.vy / SP.speed) * b, vz = s.vz / SP.speed + (tz - s.vz / SP.speed) * b;
+        const l = Math.hypot(vx, vy, vz) || 1;
+        vx /= l; vy /= l; vz /= l;
+        s.vx = vx * SP.speed; s.vy = vy * SP.speed; s.vz = vz * SP.speed;
+      }
+    }
+    s.x += s.vx * dt; s.y += s.vy * dt; s.z += s.vz * dt;
+    s.travelled += SP.speed * dt;
+    const g = groundHeightAt(world, s.x, s.z, s.y + 1);
+    if (Number.isFinite(g) && s.y < g + 0.3) { s.y = g + 0.3; if (s.vy < 0) s.vy = 0; } // skims the floor
+
+    let hit: SimPlayer | null = null;
+    for (const t of sim.players) {
+      if (!t.alive || t.id === s.owner || (owner && sameTeam(owner, t))) continue;
+      if (Math.hypot(t.phys.x - s.x, t.phys.y - s.y, t.phys.z - s.z) < R + SP.hitR) { hit = t; break; }
+    }
+    let blocked = false;
+    if (!hit) {
+      for (const b of world.boxes) {
+        if (b.kind === 'floor' || b.kind === 'fence') continue;
+        if (pointInBox(b, s.x, s.y, s.z)) { blocked = true; break; }
+      }
+    }
+    if (!hit && !blocked && s.life > 0 && s.y > -8) continue;
+
+    sim.shots.splice(k, 1);
+    if (s.kind === SPECIAL_MATCH) {
+      if (hit) applyDamage(sim, hit, s.owner, SP.matchHit, 'fire', events);
+      ignite(sim, s.owner, s.x, s.y, s.z, events); // a match lights wherever it ends up
+    } else if (hit && hit.protT <= 0) {
+      hit.curseBy = s.owner;
+      if (s.kind === SPECIAL_POOP) { hit.poopT = SP.poopTime; hit.poopAcc = 0; }
+      else hit.rocketT = SP.rocketTime;
+      events.push({ type: 'curse', id: hit.id, by: s.owner, kind: s.kind });
+    }
+  }
+}
+
+export function fireMega(sim: Sim, p: SimPlayer, world: World, events: SimEvent[], predict: boolean): void {
+  p.bar = 0;
+  const px = p.phys.x, py = p.phys.y, pz = p.phys.z;
+  const mul = p.eggT > 0 ? PK.eggMul : 1;
+  events.push({ type: 'mega', id: p.id, x: px, y: py, z: pz });
+
+  if (!predict) {
+    for (const t of sim.players) {
+      if (t.id === p.id || !t.alive || sameTeam(t, p) || t.protT > 0) continue;
+      const dx = t.phys.x - px, dy = t.phys.y - py, dz = t.phys.z - pz;
+      const d = Math.hypot(dx, dy, dz);
+      if (d > M.radius) continue;
+      if (segmentBlocked(world, px, py, pz, t.phys.x, t.phys.y, t.phys.z)) continue; // cover blocks the blast
+      const k = 1 - d / M.radius;
+      applyDamage(sim, t, p.id, (M.dmgEdge + (M.dmgCenter - M.dmgEdge) * k) * mul, 'mega', events);
+      if (!t.alive) continue;
+      const far = d > 0.01;
+      const nx = far ? dx / d : 0;
+      const ny = far ? dy / d + 0.5 : 1;
+      const nz = far ? dz / d : 0;
+      const kb = M.knockback * (0.4 + 0.6 * k);
+      t.phys.vx += nx * kb;
+      t.phys.vy += ny * kb * 0.5 * Math.sqrt(sim.gscale);
+      t.phys.vz += nz * kb;
+      t.phys.grounded = false;
+      t.stunT = M.stunTime;
+    }
+    if (sim.field) depositDisc(sim.field, px, pz, TUNING.gas.megaCloudR, TUNING.gas.megaAmount * mul, p.id);
+  }
+
+  // self-launch: rocket-jump equivalent
+  const yaw = p.phys.yaw;
+  p.phys.vx += -Math.sin(yaw) * M.launchFwd;
+  p.phys.vz += -Math.cos(yaw) * M.launchFwd;
+  p.phys.vy = Math.max(p.phys.vy, 0) + M.launchUp * Math.sqrt(sim.gscale);
+  p.phys.grounded = false;
+
+  // visual burst (no contact damage, a little extra gas when it settles)
+  const rng = mulberry32(sim.nextPuffId * 2654435761);
+  for (let n = 0; n < M.cloudPuffs; n++) {
+    const a = (n / M.cloudPuffs) * Math.PI * 2 + rng() * 0.4;
+    const spd = 3 + rng() * 4;
+    spawnPuff(
+      sim, p,
+      px, py + (rng() - 0.3) * 0.6, pz,
+      Math.cos(a) * spd, 0.5 + rng() * 1.5, Math.sin(a) * spd,
+      0, 0.08,
+    );
+  }
+}
