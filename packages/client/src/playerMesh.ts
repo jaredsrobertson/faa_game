@@ -62,6 +62,8 @@ function nameSprite(name: string): THREE.Sprite {
   return s;
 }
 
+const LIFT = 0.04; // drawn a hair above where physics has it, so the ink outline doesn't sink into the floor
+
 // Sphere + 2D face (front) + jiggly 3D butt (back), bounce, squash, blob shadow.
 // Hierarchy: group(pos) > bob > squash(world-axis scale) > [body(roll), pivot(yaw: face + butt)]
 export class PlayerMesh {
@@ -211,7 +213,7 @@ export class PlayerMesh {
     vx: number, vz: number, grounded: boolean,
     dt: number, world: World | null, camPos?: THREE.Vector3, slip = 0,
   ): void {
-    this.group.position.set(x, y, z);
+    this.group.position.set(x, y + LIFT, z);
     this.pivot.rotation.y = yaw;
     this.time += dt;
     this.bob.visible = !this.blink || Math.floor(this.time * 14) % 2 === 0;

@@ -8,7 +8,7 @@ import type { GameSource } from '../game';
 import { $, bannerEl, boardEl, buffsEl, deathEl, dmgDir, esc, fartBar, fartFill, feedEl, fmtTime, hex, hitEl, hpFill, lobbyBtn, matchBar, popsEl, put, ringWarn, roomEl, scoreEl, specIcon, specSlot, turdCd, turdSlot, width } from './dom';
 import { deathText, rp2 } from './events';
 import { netOf } from './menus';
-import { announcer, audio, gas, input } from './stage';
+import { announcer, audio, input } from './stage';
 
 lobbyBtn.addEventListener('click', () => input.pause());
 

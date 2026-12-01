@@ -10,7 +10,7 @@ import type { GasField } from '../../shared/src/gasfield';
 import { updateCamera } from './camera';
 import { st } from './app/state';
 import { drainChat } from './app/chat';
-import { $, centerEl, chatBox, chatInput, killcamEl, matchBar, menuStatus, overlay, put, reelFade, session, spectateEl, speedEl, vignetteEl } from './app/dom';
+import { centerEl, chatBox, chatInput, killcamEl, matchBar, menuStatus, overlay, put, reelFade, session, spectateEl, speedEl, vignetteEl } from './app/dom';
 import { HERE, at, handleEvents, igniteFx, rp, rp2 } from './app/events';
 import { updateHud } from './app/hud';
 import { renderLobby } from './app/lobby';
@@ -88,7 +88,7 @@ function frame(now: number): void {
       title.placeCamera(cam, clock);
       title.update(dt, clock, cam.position);
       gas.update(title.puffs, NOBODY, -2, clock);
-      for (let i = 0; i < 4; i++) audio.setFarting(100 + i, title.farting[i] && !document.hidden, TITLE_POS);
+      for (let i = 0; i < 4; i++) audio.setFarting(100 + i, title.farting[i] && !document.hidden && st.screen === 'titlemenu', TITLE_POS); // quiet once you're in a menu
       if (Math.abs(cam.fov - 60) > 0.01) { cam.fov = 60; cam.updateProjectionMatrix(); }
       fx.update(dt);
       put(matchBar, '', true);

@@ -128,64 +128,70 @@
   /* overlay + panels */
   #overlay {
     position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px;
-    background: rgba(20,28,40,.66); color: #fff; font: 15px/1.6 var(--mono); z-index: 10; overflow-y: auto; padding: 20px 0;
+    background: rgba(20,28,40,.66); color: #fff; font: 16px/1.6 var(--mono); z-index: 10; overflow-y: auto; padding: 20px 0;
     box-sizing: border-box;
   }
-  #overlay h1 { margin: 0 0 10px; font-size: 44px; letter-spacing: 4px; text-shadow: 0 0 24px rgba(201,138,46,.55); }
-  #overlay.opaque { background: #000; }
-  #overlay.opaque h1 { font-size: 56px; }
   .menu { gap: 12px; }
-  #overlay .menu > button { min-width: 300px; font-size: 18px; padding: 11px 20px; letter-spacing: 2px; }
-  .spin { font-size: 12px; display: flex; align-items: center; gap: 5px; cursor: pointer; }
-  #creatorcontrols input[type=text] { width: 100%; box-sizing: border-box; font-size: 14px; padding: 5px 9px; }
-  #overlay h2 { margin: 0; font-size: 22px; letter-spacing: 2px; color: var(--gold); }
+  #overlay .menu > button { min-width: 320px; font-size: 19px; padding: 13px 22px; letter-spacing: 2px; }
+  .spin { font-size: 14px; display: flex; align-items: center; gap: 5px; cursor: pointer; }
+  #creatorcontrols input[type=text] { width: 100%; box-sizing: border-box; padding: 7px 11px; }
   .section { display: flex; flex-direction: column; align-items: center; gap: 9px; }
   .row { display: flex; gap: 10px; align-items: center; justify-content: center; flex-wrap: wrap; }
-  .label { opacity: .55; font-size: 11px; letter-spacing: 2px; text-transform: uppercase; margin-top: 6px; }
+  .label { opacity: .55; font-size: 12px; letter-spacing: 2px; text-transform: uppercase; }
   #overlay button {
-    font: bold 14px var(--mono); color: #fff; background: rgba(255,255,255,.12);
-    border: 1px solid rgba(255,255,255,.45); border-radius: 8px; padding: 7px 16px; cursor: pointer;
+    font: bold 15px var(--mono); color: #fff; background: rgba(255,255,255,.12);
+    border: 1px solid rgba(255,255,255,.45); border-radius: 8px; padding: 9px 18px; cursor: pointer;
   }
   #overlay button:hover { background: rgba(255,255,255,.25); }
   #overlay button.primary { background: var(--accent); border-color: var(--gold); }
   #overlay button.on { background: rgba(255,210,122,.35); border-color: var(--gold); }
-  #overlay button.small { padding: 2px 11px; }
+  #overlay button.small { padding: 4px 13px; }
+  /* the action row under every panel */
+  #overlay .actions { gap: 12px; }
+  #overlay .actions button { min-width: 150px; font-size: 16px; padding: 11px 22px; letter-spacing: 1px; }
   #overlay button:disabled { opacity: .4; cursor: default; }
   #overlay input[type=text] { font: bold 15px var(--mono); color: #fff; background: rgba(0,0,0,.3); border: 1px solid rgba(255,255,255,.45); border-radius: 8px; padding: 7px 12px; outline: none; }
   #overlay input[type=text]:focus { border-color: var(--gold); }
-  #code { width: 100px; text-align: center; text-transform: uppercase; letter-spacing: 3px; }
-  .num { min-width: 28px; text-align: center; font-weight: bold; display: inline-block; }
-  #menustatus { color: #ffb38a; min-height: 20px; font-size: 13px; text-align: center; max-width: 520px; }
-  .controls { opacity: .7; font-size: 12px; text-align: center; max-width: 600px; }
+  #code { width: 120px; text-align: center; text-transform: uppercase; letter-spacing: 3px; }
+  .num { min-width: 52px; text-align: center; font-weight: bold; display: inline-block; }
+  #menustatus { color: #ffb38a; min-height: 24px; font-size: 14px; text-align: center; max-width: 560px; }
   #seed { opacity: .5; font-size: 11px; }
-  .panel { background: rgba(10,14,22,.6); border: 1px solid rgba(255,255,255,.18); border-radius: 12px; padding: 16px 20px; }
-  .srow { display: grid; grid-template-columns: 150px 180px 60px; align-items: center; gap: 10px; font-size: 13px; }
+  /* every menu screen: title, one panel of the same width, action row */
+  .panel { width: min(780px, 94vw); box-sizing: border-box; background: rgba(10,14,22,.62); border: 1px solid rgba(255,255,255,.18); border-radius: 14px; padding: 22px 26px; }
+  .note { opacity: .65; font-size: 13px; text-align: center; }
+  .srow { display: grid; grid-template-columns: 220px 1fr 64px; align-items: center; gap: 12px; font-size: 15px; min-height: 36px; width: 100%; }
+  .srow input[type=checkbox] { width: 20px; height: 20px; accent-color: var(--accent); justify-self: start; }
+  #settings { align-items: stretch; gap: 6px; }
   .srow input[type=range] { width: 100%; accent-color: var(--accent); }
-  .srow select { font: 13px var(--mono); background: rgba(0,0,0,.4); color: #fff; border: 1px solid rgba(255,255,255,.45); border-radius: 6px; padding: 3px 6px; }
+  .srow select { font: 15px var(--mono); background: rgba(0,0,0,.4); color: #fff; border: 1px solid rgba(255,255,255,.45); border-radius: 6px; padding: 5px 8px; justify-self: start; }
   .picker { display: flex; align-items: center; gap: 8px; }
-  .picker b { min-width: 74px; text-align: center; }
-  #creator { display: flex; gap: 22px; align-items: center; }
-  #preview { width: 260px; height: 260px; border-radius: 12px; background: radial-gradient(#3a4a60, #1d2533); cursor: grab; }
-  #creatorcontrols { display: flex; flex-direction: column; gap: 8px; }
-  #creatorcontrols .srow { grid-template-columns: 130px 170px; }
-  .swatches { display: grid; grid-template-columns: repeat(6, 28px); gap: 6px; margin-bottom: 4px; }
-  #overlay .swatch { width: 28px; height: 28px; padding: 0; border-radius: 50%; border: 2px solid transparent; }
+  .picker b { flex: 1; text-align: center; }
+  #creator { display: flex; gap: 28px; align-items: center; justify-content: center; flex-wrap: wrap; width: min(900px, 94vw); }
+  #preview { width: 320px; height: 320px; border-radius: 12px; background: radial-gradient(#3a4a60, #1d2533); cursor: grab; }
+  #creatorcontrols { display: flex; flex-direction: column; gap: 6px; flex: 1 1 400px; max-width: 470px; }
+  #creatorcontrols .srow { grid-template-columns: 150px 1fr; }
+  .swatches { display: flex; justify-content: space-between; }
+  #overlay .swatch { width: 32px; height: 32px; padding: 0; border-radius: 50%; border: 2px solid transparent; }
   #overlay .swatch.on { border-color: #fff; box-shadow: 0 0 0 2px var(--accent); }
   /* lobby */
-  #lobby { min-width: 680px; }
-  .lobbycols { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; width: 100%; }
-  .plist { display: flex; flex-direction: column; gap: 4px; }
-  .prow { display: flex; align-items: center; gap: 8px; font-size: 14px; }
+  #lobby { width: min(1080px, 96vw); }
+  .lobbycols { display: grid; grid-template-columns: 250px 1fr; gap: 26px; width: 100%; text-align: left; }
+  @media (max-width: 880px) { .lobbycols { grid-template-columns: 1fr; } }
+  .plist { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
+  .prow { display: flex; align-items: center; gap: 8px; font-size: 15px; flex-wrap: wrap; }
   .prow i { width: 12px; height: 12px; border-radius: 50%; display: inline-block; }
-  .tag { font-size: 10px; letter-spacing: 1px; padding: 0 6px; border-radius: 6px; background: rgba(255,255,255,.15); }
+  .tag { font-size: 11px; letter-spacing: 1px; padding: 0 6px; border-radius: 6px; background: rgba(255,255,255,.15); }
   .tag.host { background: var(--accent); }
   .tag.ready { background: #3f8f3a; }
   .tag.dc { background: #8f3a3a; }
-  .cfg { display: flex; flex-direction: column; gap: 8px; font-size: 13px; }
-  .cfg .line { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-  #roomcode { font-size: 28px; letter-spacing: 6px; color: var(--gold); font-weight: bold; }
+  .cfg { display: flex; flex-direction: column; gap: 14px; font-size: 15px; width: 100%; }
+  .cfg .line { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 40px; }
+  .cfg .opts { display: grid; grid-template-columns: 1fr 1fr; gap: 0 36px; }
+  @media (max-width: 640px) { .cfg .opts, .modepick { grid-template-columns: 1fr !important; } }
+  .cfg .line small { opacity: .6; font-size: 12px; }
+  #roomcode { font-size: 32px; letter-spacing: 6px; color: var(--gold); font-weight: bold; }
   /* results */
-  #results .board { min-width: 520px; }
+  #results .board { min-width: 560px; font-size: 15px; }
   #results .row { grid-template-columns: 1fr 50px 50px 70px 60px; }
   #results .mvp { color: var(--gold); }
   .fun { display: flex; flex-direction: column; gap: 2px; font-size: 13px; opacity: .9; text-align: center; }
@@ -199,7 +205,7 @@
     -webkit-text-stroke: 1.5px #2e3d08;
   }
   #overlay h1 span { display: block; font-size: .62em; letter-spacing: .32em; margin-top: .12em; color: #fff3c4; text-shadow: 0 3px 0 #a56a1e, 0 6px 0 #5a3410, 0 10px 18px rgba(0,0,0,.45); -webkit-text-stroke: 1.5px #5a3410; }
-  #overlay h2 { font: 400 30px/1 var(--display); letter-spacing: 2px; color: var(--gold); text-shadow: 0 3px 0 rgba(0,0,0,.45); }
+  #overlay h2 { margin: 0; font: 400 38px/1 var(--display); letter-spacing: 2px; color: var(--gold); text-shadow: 0 3px 0 rgba(0,0,0,.45); }
   #banner { font-family: var(--display); font-weight: 400; letter-spacing: 2px; text-shadow: 0 3px 0 rgba(0,0,0,.55), 0 0 14px rgba(0,0,0,.35); }
   #banner .sub { font-family: var(--mono); }
   .pop { font-family: var(--display); font-weight: 400; }
@@ -210,9 +216,9 @@
   #overlay.opaque.dim { background: rgba(10,18,32,.78); justify-content: center; padding-bottom: 20px; }
   #overlay.opaque.dim h1 { position: static; font-size: 44px; animation: none; }
   /* title menu: two big play buttons, three small ones under them — keeps the line-up in view */
-  #titlemenu { flex-direction: row; flex-wrap: wrap; justify-content: center; width: min(660px, 94vw); gap: 10px; }
-  #overlay #titlemenu > button { min-width: 0; flex: 1 1 30%; font-size: 15px; padding: 9px 10px; }
-  #overlay #titlemenu > button.primary { flex: 1 1 45%; font-size: 20px; padding: 14px 10px; }
+  #titlemenu { flex-direction: row; flex-wrap: wrap; justify-content: center; width: min(780px, 94vw); gap: 12px; }
+  #overlay #titlemenu > button { min-width: 0; flex: 1 1 30%; font-size: 17px; padding: 12px 10px; }
+  #overlay #titlemenu > button.primary { flex: 1 1 45%; font-size: 24px; padding: 18px 10px; }
   #overlay.opaque .menu > button { min-width: 280px; background: rgba(12,22,40,.72); backdrop-filter: blur(3px); }
   #overlay.opaque .menu > button.primary { background: var(--accent); }
   #overlay.opaque .menu > button:hover { background: rgba(255,255,255,.3); transform: scale(1.03); }
@@ -233,20 +239,18 @@
   body.title #lobbybtn, body.overlay-up #lobbybtn { display: none; }
   #lobbybtn small { opacity: .65; margin-left: 6px; }
   /* shared match setup module (solo + lobby): modes stacked left, description right, option lines under */
-  .cfg { width: min(560px, 90vw); }
   /* tall panels on short windows: stay scrollable from the very top */
   #overlay { justify-content: safe center; }
-  #overlay .line { min-height: 30px; }
-  .modepick { display: grid; grid-template-columns: 190px 1fr; gap: 12px; margin-bottom: 10px; }
-  .modepick .modes { display: flex; flex-direction: column; gap: 7px; }
-  #overlay .modepick .modes button { width: 100%; text-align: left; padding: 8px 12px; font-size: 13px; }
-  .modeinfo { min-height: 148px; box-sizing: border-box; background: rgba(0,0,0,.28); border: 1px solid rgba(255,255,255,.16); border-radius: 10px; padding: 10px 14px; text-align: left; }
-  .modeinfo b { display: block; font: 400 20px/1.1 var(--display); letter-spacing: 1px; color: var(--gold); margin-bottom: 6px; }
-  .modeinfo p { margin: 0; font-size: 13px; line-height: 1.5; opacity: .9; }
-  .modeinfo small { display: block; margin-top: 8px; opacity: .6; font-size: 11px; }
-  .howto { max-width: 640px; font-size: 13px; }
+  .modepick { display: grid; grid-template-columns: 250px 1fr; gap: 14px; }
+  .modepick .modes { display: flex; flex-direction: column; gap: 8px; }
+  #overlay .modepick .modes button { width: 100%; text-align: left; padding: 10px 14px; }
+  .modeinfo { min-height: 190px; box-sizing: border-box; background: rgba(0,0,0,.28); border: 1px solid rgba(255,255,255,.16); border-radius: 10px; padding: 14px 18px; text-align: left; }
+  .modeinfo b { display: block; font: 400 24px/1.1 var(--display); letter-spacing: 1px; color: var(--gold); margin-bottom: 8px; }
+  .modeinfo p { margin: 0; font-size: 15px; line-height: 1.5; opacity: .9; }
+  .modeinfo small { display: block; margin-top: 10px; opacity: .6; font-size: 13px; }
+  .howto { font-size: 14px; }
   .howto .keys { display: grid; grid-template-columns: auto 1fr; gap: 6px 14px; align-items: center; }
-  .howto kbd { font: bold 12px var(--mono); background: rgba(255,255,255,.14); border: 1px solid rgba(255,255,255,.4); border-bottom-width: 3px; border-radius: 6px; padding: 2px 9px; text-align: center; white-space: nowrap; }
+  .howto kbd { font: bold 13px var(--mono); background: rgba(255,255,255,.14); border: 1px solid rgba(255,255,255,.4); border-bottom-width: 3px; border-radius: 6px; padding: 2px 9px; text-align: center; white-space: nowrap; }
   .howto ul { margin: 14px 0 0; padding-left: 18px; opacity: .85; }
   #hint { position: fixed; left: 50%; bottom: 158px; transform: translateX(-50%); background: rgba(10,18,32,.72); padding: 6px 16px; border-radius: 10px; width: max-content; max-width: 92vw; text-align: center; transition: opacity .6s; }
 </style>
@@ -302,33 +306,33 @@
   <div id="solosetup" class="section">
     <h2>SOLO</h2>
     <div id="solocfg" class="panel"></div>
-    <div class="row"><button class="primary" id="startsolo">START</button><button data-go="back">BACK</button></div>
+    <div class="row actions"><button class="primary" id="startsolo">START</button><button data-go="back">BACK</button></div>
   </div>
 
   <div id="multiplayer" class="section">
     <h2>MULTIPLAYER</h2>
     <div class="panel section">
-      <div class="row" style="font-size:13px"><span style="opacity:.7">playing as</span> <b id="asname"></b> <button class="small" data-go="creator">CHANGE</button></div>
+      <div class="row"><span style="opacity:.7">playing as</span> <b id="asname"></b> <button class="small" data-go="creator">CHANGE</button></div>
       <button class="primary hidden" id="rejoin">REJOIN</button>
-      <div class="row"><button class="primary" id="quick">QUICK PLAY</button><button id="create">CREATE ROOM</button></div>
-      <div style="opacity:.65;font-size:12px;text-align:center">Quick Play drops you into a public free-for-all.<br>Create Room makes a private lobby with a code for friends.</div>
+      <div class="row actions"><button class="primary" id="quick">QUICK PLAY</button><button id="create">CREATE ROOM</button></div>
+      <div class="note">Quick Play drops you into a public free-for-all.<br>Create Room makes a private lobby with a code for friends.</div>
       <div class="label">join a friend</div>
       <div class="row"><input id="code" type="text" maxlength="5" placeholder="CODE" autocomplete="off" spellcheck="false"><button id="join">JOIN</button></div>
       <div id="menustatus"></div>
     </div>
-    <div class="row"><button data-go="back">BACK</button></div>
+    <div class="row actions"><button data-go="back">BACK</button></div>
   </div>
 
   <div id="creatorpanel" class="section">
     <h2>CHARACTER CREATOR</h2>
     <div id="creator" class="panel"><canvas id="preview"></canvas><div id="creatorcontrols"></div></div>
-    <div class="row"><button class="primary" data-go="back">DONE</button></div>
+    <div class="row actions"><button class="primary" data-go="back">DONE</button></div>
   </div>
 
   <div id="settingspanel" class="section">
     <h2>OPTIONS</h2>
     <div id="settings" class="panel section"></div>
-    <div class="row"><button class="primary" data-go="back">BACK</button></div>
+    <div class="row actions"><button class="primary" data-go="back">BACK</button></div>
   </div>
 
   <div id="howtopanel" class="section">
@@ -356,7 +360,7 @@
         <li>Jump pads launch you, slick floor has no grip, fans blow you (and gas) around. Pits are instant death.</li>
       </ul>
     </div>
-    <div class="row"><button class="primary" data-go="back">BACK</button></div>
+    <div class="row actions"><button class="primary" data-go="back">BACK</button></div>
   </div>
 
   <div id="pausemenu" class="section menu">

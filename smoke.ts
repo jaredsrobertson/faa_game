@@ -288,6 +288,16 @@ const inCrate = (x: number, y: number, z: number) => x > 8.75 && x < 11.25 && z 
   let apex = 0;
   for (let i = 0; i < 60; i++) { simStep(hs, [still()], hw!, DT, pev); apex = Math.max(apex, p.phys.y); }
   expect('jump-pad', pev.some((e) => e.type === 'pad') && apex > 4, `launched to ${apex.toFixed(1)}m`);
+  // pads launch you the way you were going
+  for (const [vx, vz] of [[6, 0], [0, -6], [-4, 4]]) {
+    place(p, pad.x, 0.5, pad.z);
+    p.phys.vx = vx; p.phys.vz = vz; p.phys.grounded = true;
+    const sim1: SimEvent[] = [];
+    let n = 0;
+    while (!sim1.some((e) => e.type === 'pad') && n++ < 10) simStep(hs, [still()], hw!, DT, sim1);
+    const sp = Math.hypot(p.phys.vx, p.phys.vz), dot = (p.phys.vx * vx + p.phys.vz * vz) / (sp * Math.hypot(vx, vz) || 1);
+    expect(`pad-direction ${vx},${vz}`, n <= 10 && p.phys.vy > 10 && dot > 0.97 && sp > 8, `launched at ${sp.toFixed(1)} m/s, ${(Math.acos(Math.min(1, dot)) * 57.3).toFixed(0)}° off the way in`);
+  }
   // slick floor: much less grip
   const sl = cellCenter(g, find(H.Slick));
   place(p, sl.x, 0.5, sl.z);
@@ -299,7 +309,13 @@ const inCrate = (x: number, y: number, z: number) => x > 8.75 && x < 11.25 && z 
   place(p, wc.x, 0.5, wc.z);
   for (let i = 0; i < 20; i++) simStep(hs, [still()], hw!, DT, []);
   const moved = (p.phys.x - wc.x) * g.hdx[wi] + (p.phys.z - wc.z) * g.hdz[wi];
-  expect('fan-wind', moved > 0.3, `pushed ${moved.toFixed(2)}m downwind in 0.67 s`);
+  expect('fan-wind', moved > 3, `carried ${moved.toFixed(2)}m downwind in 0.67 s`);
+  // ...and running straight into it doesn't get you upwind
+  place(p, wc.x, 0.5, wc.z);
+  const upYaw = Math.atan2(g.hdx[wi], g.hdz[wi]); // forward = -(sin, cos) = against the wind
+  for (let i = 0; i < 12; i++) simStep(hs, [{ ...still(upYaw), forward: 1 }], hw!, DT, []);
+  const held = (p.phys.x - wc.x) * g.hdx[wi] + (p.phys.z - wc.z) * g.hdz[wi];
+  expect('fan-upwind', held > 0, `running into the fan for 0.4 s: ${held.toFixed(2)}m (still pushed back)`);
   // fan housing is solid
   const fan = hw!.fans[0];
   expect('fan-solid', hw!.boxes.some((b) => b.kind === 'fan' && Math.abs((b.min.x + b.max.x) / 2 - fan.x) < 0.1), 'fan has a box');

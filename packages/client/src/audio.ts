@@ -27,6 +27,8 @@ export class GameAudio {
     }
     try {
       this.ctx = new AudioContext();
+      // created outside what the browser counts as a gesture: it starts suspended; the next gesture resumes it
+      if (this.ctx.state === 'suspended') this.ctx.resume().catch(() => {});
       this.master = this.ctx.createGain();
       this.master.gain.value = 0.7 * this.masterVol;
       const comp = this.ctx.createDynamicsCompressor(); // keeps 10 farters + a mega from clipping

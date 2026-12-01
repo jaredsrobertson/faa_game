@@ -30,44 +30,57 @@ const FLOOR_SHADES: Record<number, number[]> = {
 const hash2 = (x: number, z: number) => { const v = Math.sin(x * 127.1 + z * 311.7) * 43758.5453; return v - Math.floor(v); };
 const shade = (mat: number, x: number, z: number) => { const l = FLOOR_SHADES[mat]; return l[Math.floor(hash2(x, z) * l.length) % l.length]; };
 
-// grass: chunky low-poly tufts standing on the grass cells, swaying a little (visual only)
-function grassTufts(world: World): THREE.Object3D | null {
+// Grass: "shell" fur. A few see-through copies of the floor stacked a couple of cm apart; each one only
+// draws the blades (cells of a hashed grid) tall enough to reach it, thinner the higher up. Reads as dense
+// plush turf for ~12 triangles a cell and no per-blade geometry. Visual only; spheres sink into it a little.
+const GRASS_H = 0.15, GRASS_LAYERS = 7, GRASS_DENSITY = 15; // m tall, shells, blades per m
+function grassShells(world: World): THREE.Mesh | null {
   const g = world.grid;
   if (!g) return null;
-  const spots: number[] = [];
+  const pos: number[] = [], lay: number[] = [];
   for (let i = 0; i < g.n * g.n; i++) {
-    if (g.floor[i] !== FLOOR.Grass || g.type[i] !== C.Floor || g.haz[i] !== H.None) continue;
-    const c = cellCenter(g, i);
-    for (let k = 0; k < 9; k++) {
-      const hx = hash2(i + k * 7.3, k * 1.7), hz = hash2(k * 3.1, i + k * 5.9);
-      spots.push(c.x + (hx - 0.5) * CELL * 0.92, c.z + (hz - 0.5) * CELL * 0.92, 0.7 + hash2(i * 0.37, k) * 0.8);
+    if (g.floor[i] !== FLOOR.Grass || g.type[i] !== C.Floor || (g.haz[i] !== H.None && g.haz[i] !== H.Wind)) continue;
+    const c = cellCenter(g, i), y0 = cellSurface(g, i), h = CELL / 2;
+    for (let l = 1; l <= GRASS_LAYERS; l++) {
+      const k = l / GRASS_LAYERS, y = y0 + k * GRASS_H;
+      pos.push(c.x - h, y, c.z - h, c.x - h, y, c.z + h, c.x + h, y, c.z + h, c.x - h, y, c.z - h, c.x + h, y, c.z + h, c.x + h, y, c.z - h);
+      for (let v = 0; v < 6; v++) lay.push(k);
     }
   }
-  if (!spots.length) return null;
-  const geo = new THREE.ConeGeometry(0.07, 0.26, 4, 1).translate(0, 0.13, 0);
-  const mat = toon({ color: 0xffffff });
+  if (!pos.length) return null;
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geo.setAttribute('aLayer', new THREE.Float32BufferAttribute(lay, 1));
   const time = { value: 0 };
+  const mat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, depthWrite: false });
   mat.onBeforeCompile = (sh) => {
     sh.uniforms.uTime = time;
     sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', '#include <common>\nuniform float uTime;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\n#ifdef USE_INSTANCING\ntransformed.x += sin(uTime * 1.6 + instanceMatrix[3].x * 1.3 + instanceMatrix[3].z * 0.7) * 0.22 * position.y;\n#endif');
+      .replace('#include <common>', '#include <common>\nattribute float aLayer;\nvarying float vLayer;\nvarying vec2 vTurf;\nvarying float vFar;\nuniform float uTime;')
+      .replace('#include <begin_vertex>', `#include <begin_vertex>
+        vLayer = aLayer;
+        // blade tips lean with a slow wind (the lookup shifts, not the geometry)
+        vTurf = position.xz + vec2(sin(uTime * 1.3 + position.x * 0.7 + position.z * 0.5), cos(uTime * 1.1 + position.z * 0.8)) * 0.035 * aLayer * aLayer;
+        vFar = length((modelViewMatrix * vec4(position, 1.0)).xyz);`);
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', `#include <common>
+        varying float vLayer; varying vec2 vTurf; varying float vFar;
+        float turfHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }`)
+      .replace('#include <color_fragment>', `#include <color_fragment>
+        vec2 gp = vTurf * ${GRASS_DENSITY.toFixed(1)};
+        vec2 id = floor(gp);
+        vec2 f = fract(gp) - 0.5 - (vec2(turfHash(id + 7.1), turfHash(id + 3.7)) - 0.5) * 0.45;
+        float rnd = turfHash(id);
+        float len = (0.4 + 0.6 * rnd) * (1.0 - smoothstep(20.0, 38.0, vFar)); // far away: blades shrink into the flat floor (no shimmer)
+        float up = vLayer / max(len, 0.001);
+        float rad = 0.46 * (1.0 - up * up);
+        if (up > 1.0 || dot(f, f) > rad * rad) discard;
+        diffuseColor.rgb = mix(vec3(0.035, 0.17, 0.06), vec3(0.17, 0.46, 0.15), up) * (0.86 + 0.28 * turfHash(id + 1.3));`);
   };
-  const n = spots.length / 3;
-  const im = new THREE.InstancedMesh(geo, mat, n);
-  const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), p = new THREE.Vector3(), sc = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0);
-  const tint = new THREE.Color();
-  for (let k = 0; k < n; k++) {
-    const s = spots[k * 3 + 2];
-    p.set(spots[k * 3], 0, spots[k * 3 + 1]);
-    q.setFromAxisAngle(up, s * 9);
-    sc.set(s, s * (0.8 + hash2(k, 3.3) * 0.7), s);
-    im.setMatrixAt(k, m4.compose(p, q, sc));
-    im.setColorAt(k, tint.setHex(k % 3 === 0 ? 0x5fc46e : k % 3 === 1 ? 0x4fb062 : 0x6fd07a));
-  }
-  im.computeBoundingSphere();
-  im.userData.tick = (t: number) => { time.value = t; };
-  return im;
+  const mesh = new THREE.Mesh(geo, mat);
+  mesh.renderOrder = 1; // after the other see-through floor decals
+  mesh.userData.tick = (t: number) => { time.value = t; };
+  return mesh;
 }
 const IRON = 0x2b2f38;
 const SKY_TOP = 0x2f7fe0;
@@ -240,7 +253,7 @@ export function buildWorldMeshes(world: World): WorldView {
     for (const b of world.boxes) if (b.kind === 'floor') floor.quad([b.min.x, 0, b.max.z], [b.max.x, 0, b.max.z], [b.max.x, 0, b.min.z], [b.min.x, 0, b.min.z], 0x8f9298);
   }
   if (floor.p.length) g.add(floor.mesh(toon({ vertexColors: true })));
-  const tufts = grassTufts(world);
+  const tufts = grassShells(world);
   if (tufts) g.add(tufts);
   if (solid.p.length) g.add(solid.mesh(toon({ vertexColors: true })));
 
@@ -269,15 +282,12 @@ export function buildWorldMeshes(world: World): WorldView {
       animators.push((_dt, t) => { mat.opacity = 0.5 + Math.sin(t * 2.2) * 0.07; });
     }
 
-    // ---- jump pads: glowing disc + chevron pointing at the arena center ----
+    // ---- jump pads: glowing disc + rising rings ----
     const padMat = new THREE.MeshBasicMaterial({ color: 0x4fd8ff, transparent: true, opacity: 0.85, depthWrite: false });
     const ringMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.6, depthWrite: false });
     const padGeo = new THREE.CircleGeometry(0.95, 32).rotateX(-Math.PI / 2);
     const ringGeo = new THREE.RingGeometry(0.9, 1.1, 32).rotateX(-Math.PI / 2);
-    const chevShape = new THREE.Shape();
-    chevShape.moveTo(-0.45, -0.15); chevShape.lineTo(0, 0.3); chevShape.lineTo(0.45, -0.15);
-    chevShape.lineTo(0.45, -0.38); chevShape.lineTo(0, 0.07); chevShape.lineTo(-0.45, -0.38);
-    const chevGeo = new THREE.ShapeGeometry(chevShape).rotateX(-Math.PI / 2);
+    const chevGeo = new THREE.RingGeometry(0.34, 0.5, 24).rotateX(-Math.PI / 2); // launches whichever way you're going: no arrow
     const chevMat = new THREE.MeshBasicMaterial({ color: 0x0b2c45, depthWrite: false, transparent: true });
     const rings: THREE.Mesh[] = [];
     for (let i = 0; i < grid.n * grid.n; i++) {
@@ -288,7 +298,6 @@ export function buildWorldMeshes(world: World): WorldView {
       pad.add(new THREE.Mesh(padGeo, padMat));
       const ch = new THREE.Mesh(chevGeo, chevMat);
       ch.position.y = 0.005;
-      ch.rotation.y = Math.atan2(-c.x, -c.z) + Math.PI; // chevron "up" (local -z after rotateX) points at the center
       pad.add(ch);
       const r = new THREE.Mesh(ringGeo, ringMat.clone());
       r.position.y = 0.01;

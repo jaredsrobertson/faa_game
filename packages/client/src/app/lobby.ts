@@ -4,11 +4,11 @@ import { MODE_NAMES, type Mode, type MatchConfig, type Results } from '../../../
 import { TEAM_COLORS, faceColor } from '../../../shared/src/face';
 import { NetGame } from '../net';
 import { st } from './state';
-import { $, esc, hex, lobbyEl, resultsEl } from './dom';
+import { esc, hex, lobbyEl, resultsEl } from './dom';
 import { netOf, refreshMenu } from './menus';
 import { src } from './session';
 import { configHtml, configPatch, leaveOnline, startSolo, toTitle } from './setup';
-import { input, settings } from './stage';
+import { input } from './stage';
 
 // ---------- lobby (private online rooms) ----------
 export const KILL_STEPS: Record<Mode, number[]> = {
@@ -49,17 +49,17 @@ export function renderLobby(net: NetGame, force = false): void {
   const meReady = room.ready.includes(net.me);
   lobbyEl.innerHTML = `
     <div class="row">ROOM <span id="roomcode">${esc(net.code)}</span> <button class="small" data-act="copy">COPY INVITE LINK</button></div>
-    <div style="opacity:.7;font-size:12px">friends open the link or type the code &middot; free play in the arena while you wait</div>
+    <div class="note">friends open the link or type the code &middot; free play in the arena while you wait</div>
     <div class="lobbycols">
       <div><div class="label">players (${live.length}/${cfg.maxPlayers})</div><div class="plist">${rows}</div></div>
-      <div><div class="label">match${host ? '' : ' (host decides)'}</div>${cfgHtml}</div>
+      <div>${host ? '' : '<div class="label" style="margin-bottom:8px">the host decides</div>'}${cfgHtml}</div>
     </div>
-    <div class="row">
+    <div class="row actions">
       ${host ? `<button class="primary" data-act="start"${waiting ? ' disabled' : ''}>${waiting ? `WAITING FOR PLAYERS (${readyCount}/${humans.length} ready)` : 'START MATCH'}</button>`
         : `<button class="${meReady ? 'on' : 'primary'}" data-act="ready">${meReady ? 'READY ✓' : 'READY UP'}</button>`}
       <button data-act="warm">FREE PLAY</button><button data-act="settings">OPTIONS</button><button data-act="leave">LEAVE</button>
     </div>
-    <div style="opacity:.6;font-size:12px">press ENTER to chat</div>`;
+    <div class="note">press ENTER to chat</div>`;
 }
 
 lobbyEl.addEventListener('click', (e) => {
@@ -109,7 +109,7 @@ export function renderResults(r: Results): void {
     ${teamLine}
     <div class="board"><div class="row head"><span>${MODE_NAMES[r.mode]}</span><span>${lss ? 'RNDS' : 'K'}</span><span>${lss ? 'K' : 'D'}</span><span>DMG</span><span>STRK</span></div>${rows}</div>
     <div class="fun">${fun}</div>
-    <div class="row">${buttons}</div>
+    <div class="row actions">${buttons}</div>
     <div style="opacity:.5;font-size:11px">arena #${s.seed}</div>`;
 }
 resultsEl.addEventListener('click', (e) => {

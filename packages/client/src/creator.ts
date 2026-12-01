@@ -72,7 +72,7 @@ export class Creator {
       `<div class="srow"><span>${label}</span><span class="picker"><button data-step="${k}" data-d="-1">&#9664;</button><b data-name="${k}"></b><button data-step="${k}" data-d="1">&#9654;</button></span></div>`;
     this.controls.innerHTML = `
       <label class="srow"><span>Name</span><input type="text" id="name" maxlength="16" placeholder="your name" autocomplete="off" spellcheck="false"></label>
-      <div class="swatches">${swatches}</div>
+      <div class="srow"><span>Color</span><div class="swatches">${swatches}</div></div>
       ${picker('eyes', 'Eyes')}
       ${slider('eyeSpacing', 'Eye spacing', 0, 1)}
       ${slider('eyeHeight', 'Eye position', 0, 1)}
@@ -80,9 +80,9 @@ export class Creator {
       ${slider('mouthHeight', 'Mouth position', 0, 1)}
       ${slider('mouthCurve', 'Frown ↔ Smile', -1, 1)}
       ${slider('butt', 'Butt size', 0.6, 1.6)}
-      <div class="row"><button id="randomface">RANDOMIZE</button>
-        <label class="spin"><input type="checkbox" id="spintoggle"> spin</label></div>
-      <div style="opacity:.55;font-size:11px;text-align:center">drag the preview to turn it</div>`;
+      <div class="srow" style="margin-top:8px"><span></span><span class="picker"><button id="randomface">RANDOMIZE</button>
+        <label class="spin"><input type="checkbox" id="spintoggle"> spin</label></span></div>
+      <div class="note" style="margin-top:4px">drag the preview to turn it</div>`;
     this.controls.querySelector<HTMLInputElement>('#spintoggle')!.addEventListener('change', (e) => {
       this.autoSpin = (e.target as HTMLInputElement).checked;
     });

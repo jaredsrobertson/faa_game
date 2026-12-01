@@ -43,19 +43,8 @@ const r = (v: number) => Math.round(v * 1000) / 1000;
 
 const r2 = (v: number) => Math.round(v * 100) / 100;
 
+// player array layout (built by snapshot.ts decodeSnapshot):
 // [x,y,z,vx,vy,vz,yaw,flags,hp,bar,respawnT,eggT,chiliT,stunT,kills,deaths,megaReqT,lastDamager,fartAcc,team,turdCd,slipT,slipKind,protT,streak,hop,groundT,rocketT,poopT,special]
-export function packPlayer(p: SimPlayer): number[] {
-  const ph = p.phys;
-  const fl = (ph.grounded ? 1 : 0) | (p.alive ? 2 : 0) | (p.farting ? 4 : 0) | (p.gone ? 8 : 0);
-  return [
-    r(ph.x), r(ph.y), r(ph.z), r2(ph.vx), r2(ph.vy), r2(ph.vz), Math.round(ph.yaw * 1e4) / 1e4, fl,
-    r2(p.hp), r2(p.bar), r2(p.respawnT), r2(p.eggT), r2(p.chiliT), r(p.stunT),
-    p.kills, p.deaths, r(p.megaReqT), p.lastDamager, r(p.fartAcc), p.team,
-    r2(p.turdCd), r(p.slipT), p.slipKind, r2(p.protT), p.streak, r(ph.hop), r(Math.min(ph.groundT, 1)),
-    r2(p.rocketT), r2(p.poopT), p.special,
-  ];
-}
-
 export function unpackPlayer(a: number[], p: SimPlayer): void {
   const ph = p.phys;
   ph.x = a[0]; ph.y = a[1]; ph.z = a[2];

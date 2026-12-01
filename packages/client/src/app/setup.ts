@@ -9,8 +9,7 @@ import { $, fmtTime, menuStatus, session, store } from './dom';
 import { KILL_STEPS, ROUND_STEPS, TIME_STEPS, step } from './lobby';
 import { netOf, playerName, refreshMenu } from './menus';
 import { setSource, solo, src } from './session';
-import { codeEl, creator, gas, input, nameEl } from './stage';
-import { clock } from '../main';
+import { codeEl, creator, input, nameEl } from './stage';
 
 const saveSolo = () => store.set('faa.solo', JSON.stringify(solo));
 
@@ -31,20 +30,31 @@ export function configHtml(cfg: MatchConfig, o: { modes: string[]; sel: string; 
   const info = MODE_INFO[o.sel];
   const rules = free ? 'no limits' : cfg.mode === 'lss' ? `best of ${cfg.rounds} · ${fmtTime(cfg.timeLimit)} rounds`
     : `${cfg.mode === 'tdm' ? 'team ' : ''}first to ${cfg.killLimit} · ${fmtTime(cfg.timeLimit)}`;
+  const line = (label: string, control: string) => `<div class="line"><span>${label}</span><span>${control}</span></div>`;
+  const toggle = (k: string, label: string, on: boolean) => line(label, btn(k, on ? 'ON' : 'OFF', on));
+  const blank = '<div class="line"></div>'; // free play has no limits: keep the rows' space so the panel never changes size
   return `<div class="cfg">
     <div class="modepick">
       <div class="modes">${o.modes.map((m) => `<button class="${m === o.sel ? 'on' : ''}" data-act="mode:${m}"${dis}>${MODE_INFO[m].name}</button>`).join('')}</div>
       <div class="modeinfo"><b>${info.name}</b><p>${info.blurb}</p><small>${rules}</small></div>
     </div>
-    ${free ? '' : cfg.mode === 'lss' ? stepper('rounds', 'Best of', String(cfg.rounds)) : stepper('kills', cfg.mode === 'tdm' ? 'Team kill limit' : 'Kill limit', String(cfg.killLimit))}
-    ${free ? '' : stepper('time', cfg.mode === 'lss' ? 'Round time' : 'Time limit', fmtTime(cfg.timeLimit))}
-    ${o.online ? stepper('maxp', 'Max players', String(cfg.maxPlayers)) : ''}
-    ${stepper('bots', 'Bots', String(cfg.bots))}
-    <div class="line"><span>Bot skill</span><span>${['EASY', 'NORMAL', 'HARD'].map((n, i) => btn(`diff:${i}`, n, cfg.difficulty === i)).join(' ')}</span></div>
-    <div class="line"><span>Special attacks</span><span>${btn('specials', cfg.specials !== false ? 'ON' : 'OFF', cfg.specials !== false)}</span></div>
-    <div class="line"><span>Hazards <small style="opacity:.6">fans, pads, slick</small></span><span>${btn('hazards', cfg.hazards !== false ? 'ON' : 'OFF', cfg.hazards !== false)}</span></div>
-    <div class="line"><span>Low gravity</span><span>${btn('lowgrav', cfg.lowGravity ? 'ON' : 'OFF', cfg.lowGravity)}</span></div>
-    ${o.online && o.editable ? '<div class="line"><span>Arena</span><span><button class="small" data-act="newmap">NEW ARENA</button></span></div>' : ''}
+    <div class="opts">
+      <div>
+        <div class="label">match</div>
+        ${stepper('bots', 'Bots', String(cfg.bots))}
+        ${line('Bot skill', ['EASY', 'NORMAL', 'HARD'].map((n, i) => btn(`diff:${i}`, n, cfg.difficulty === i)).join(' '))}
+        ${o.online ? stepper('maxp', 'Max players', String(cfg.maxPlayers)) : ''}
+        ${free ? blank : cfg.mode === 'lss' ? stepper('rounds', 'Best of', String(cfg.rounds)) : stepper('kills', cfg.mode === 'tdm' ? 'Team kill limit' : 'Kill limit', String(cfg.killLimit))}
+        ${free ? blank : stepper('time', cfg.mode === 'lss' ? 'Round time' : 'Time limit', fmtTime(cfg.timeLimit))}
+      </div>
+      <div>
+        <div class="label">arena</div>
+        ${toggle('specials', 'Special attacks', cfg.specials !== false)}
+        ${toggle('hazards', 'Hazards <small>fans, pads, slick</small>', cfg.hazards !== false)}
+        ${toggle('lowgrav', 'Low gravity', cfg.lowGravity)}
+        ${o.online && o.editable ? line('Layout', '<button class="small" data-act="newmap">NEW ARENA</button>') : ''}
+      </div>
+    </div>
   </div>`;
 }
 

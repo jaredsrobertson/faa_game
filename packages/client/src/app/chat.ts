@@ -2,7 +2,7 @@
 
 import { faceColor } from '../../../shared/src/face';
 import { NetGame } from '../net';
-import { $, chatBox, chatInput, chatLog, esc, hex } from './dom';
+import { chatBox, chatInput, chatLog, esc, hex } from './dom';
 import { netAlive, netOf } from './menus';
 import { src } from './session';
 import { audio, input } from './stage';
@@ -57,7 +57,8 @@ export function drainChat(net: NetGame): void {
 // Browsers keep audio locked until the first click or key press anywhere on the page.
 // Unlock on that very first gesture (not only on menu buttons), so the title line-up is heard at once.
 audio.ensure();
-for (const ev of ['pointerdown', 'keydown', 'touchstart'] as const) window.addEventListener(ev, () => audio.ensure(), { capture: true });
+// browsers only start audio on a real user gesture, and they disagree on which events count: listen to all of them
+for (const ev of ['pointerdown', 'pointerup', 'mousedown', 'click', 'keydown', 'touchend'] as const) window.addEventListener(ev, () => audio.ensure(), { capture: true });
 
 // tab hidden: the frame loop stops, so silence every looping voice (otherwise farts drone on)
 document.addEventListener('visibilitychange', () => { if (document.hidden) audio.stopAll(); });

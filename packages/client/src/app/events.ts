@@ -8,7 +8,7 @@ import { SPECIAL_NAMES } from '../../../shared/src/sim';
 import type { Pos } from '../audio';
 import type { GameSource, RenderPos } from '../game';
 import { st } from './state';
-import { $ } from './dom';
+
 import { PICKUP_POP, SPECIAL_HELP, banner, feed, hitMarker, pop, pun, showDamageDir } from './hud';
 import { meshes } from './session';
 import { announcer, audio, cam, fx, input, killcam, popups } from './stage';

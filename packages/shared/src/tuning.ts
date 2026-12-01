@@ -127,9 +127,10 @@ export const TUNING = {
   },
   hazards: {
     padUp: 19,            // m/s launch up
-    padForward: 12,       // m/s launch toward the arena center
+    padForward: 12,       // m/s launch along your direction of travel (at least; faster if you came in faster)
     slickAccel: 0.12,     // fraction of normal grip on slick floor
-    fanForce: 20,         // m/s^2 push in the wind zone
+    fanWind: 11,          // m/s the air moves in a fan lane: carries anyone in it (faster than you can run)
+    fanForce: 40,         // m/s^2 extra shove on a knocked-down player in the lane
     fanReach: 5,          // cells of wind in front of a fan
     fanHeight: 4,         // m above the floor the wind reaches
   },

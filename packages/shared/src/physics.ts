@@ -161,8 +161,11 @@ export function stepPlayer(s: PlayerState, inp: PlayerInput, world: World, dt: n
     s.hop = Math.min(P.hopMax, s.hop + P.hopStep);
   }
   const run = P.runSpeed + (f > 0 ? s.hop : 0);
-  const tx = fx * (f * run + boost) + rx * st * P.runSpeed;
-  const tz = fz * (f * run + boost) + rz * st * P.runSpeed;
+  let tx = fx * (f * run + boost) + rx * st * P.runSpeed;
+  let tz = fz * (f * run + boost) + rz * st * P.runSpeed;
+  // fan lane: the air itself is moving, so it carries you (run against it and you barely hold your ground)
+  const windy = haz === H.Wind && s.y - P.radius < surf + HZ.fanHeight;
+  if (windy) { tx += hdx * HZ.fanWind; tz += hdz * HZ.fanWind; }
 
   if (inp.stunned) {
     // knocked: slide, light friction on the ground only (turd slides: none)
@@ -187,17 +190,18 @@ export function stepPlayer(s: PlayerState, inp: PlayerInput, world: World, dt: n
   }
 
   // ---- hazards ----
-  if (haz === H.Wind && s.y - P.radius < surf + HZ.fanHeight) {
+  if (windy && inp.stunned) { // knocked down: no footing at all, the wind just takes you
     s.vx += hdx * HZ.fanForce * dt;
     s.vz += hdz * HZ.fanForce * dt;
   }
   if (haz === H.Pad && s.grounded && s.vy <= 0.5) {
-    // launch up and toward the arena center
-    const d = Math.hypot(s.x, s.z);
-    const ux = d > 0.5 ? -s.x / d : 0, uz = d > 0.5 ? -s.z / d : 0;
+    // launch up and onward the way you were going (standing still: straight up)
+    const sp = Math.hypot(s.vx, s.vz);
     s.vy = HZ.padUp * Math.sqrt(gscale);
-    s.vx = s.vx * 0.3 + ux * HZ.padForward;
-    s.vz = s.vz * 0.3 + uz * HZ.padForward;
+    if (sp > 1) {
+      const k = Math.max(HZ.padForward, sp) / sp;
+      s.vx *= k; s.vz *= k;
+    }
     s.grounded = false;
     flags |= STEP_PAD;
   }
