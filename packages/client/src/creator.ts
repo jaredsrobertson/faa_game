@@ -100,7 +100,6 @@ export class Creator {
         ${options('mouth', MOUTH_STYLES)}
         ${slider('mouthSize', 'Size', SIZE_MIN, SIZE_MAX)}
         ${slider('mouthHeight', 'Position', 0, 1)}
-        ${slider('mouthCurve', 'Frown · Smile', -1, 1)}
       </div>`;
     this.root.querySelector<HTMLInputElement>('#spintoggle')!.addEventListener('change', (e) => {
       this.autoSpin = (e.target as HTMLInputElement).checked;
@@ -149,8 +148,6 @@ export class Creator {
       el.setAttribute('aria-pressed', String(this.face[k] === i));
       if (redraw) el.replaceChildren(drawThumb(k, i, faceColor(this.face)));
     }
-    // the open mouth has no smile / frown
-    this.root.querySelector('[data-row="mouthCurve"]')!.classList.toggle('off', MOUTH_STYLES[this.face.mouth] === 'open');
   }
 
   frame(dt: number): void {

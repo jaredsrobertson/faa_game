@@ -36,6 +36,37 @@ function ellipse(ctx: CanvasRenderingContext2D, x: number, y: number, rx: number
   ctx.ellipse(x, y, rx, ry, 0, 0, Math.PI * 2);
 }
 
+// white eyeball with an ink rim / a solid ink dot
+function white(ctx: CanvasRenderingContext2D, x: number, y: number, rx: number, ry: number): void {
+  ctx.fillStyle = '#fff';
+  ellipse(ctx, x, y, rx, ry);
+  ctx.fill();
+  ctx.strokeStyle = INK;
+  ctx.lineWidth = 5;
+  ctx.stroke();
+}
+function dot(ctx: CanvasRenderingContext2D, x: number, y: number, r: number): void {
+  ctx.fillStyle = INK;
+  ellipse(ctx, x, y, r, r);
+  ctx.fill();
+}
+// an eye under a straight lid / brow running from yo (outer end) to yi (inner end)
+function lidded(ctx: CanvasRenderingContext2D, x: number, y: number, side: number, yo: number, yi: number, lw: number): void {
+  const rx = 34, ry = 32, xo = x + side * 42, xi = x - side * 42;
+  ctx.save();
+  ctx.beginPath(); // everything below the lid line
+  ctx.moveTo(xo, y + yo); ctx.lineTo(xi, y + yi); ctx.lineTo(xi, y + 70); ctx.lineTo(xo, y + 70);
+  ctx.clip();
+  white(ctx, x, y, rx, ry);
+  dot(ctx, x - side * 3, y + Math.max(yo, yi) / 2 + 10, 15);
+  ctx.restore();
+  ctx.strokeStyle = INK;
+  ctx.lineWidth = lw;
+  ctx.beginPath();
+  ctx.moveTo(xo, y + yo); ctx.lineTo(xi, y + yi);
+  ctx.stroke();
+}
+
 function eye(ctx: CanvasRenderingContext2D, style: number, x: number, y: number, side: number, body: string, hurt: boolean): void {
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
@@ -49,6 +80,7 @@ function eye(ctx: CanvasRenderingContext2D, style: number, x: number, y: number,
     ctx.stroke();
     return;
   }
+  ctx.strokeStyle = ctx.fillStyle = INK;
   switch (style) {
     case 0: // dots
       ctx.fillStyle = INK;
@@ -112,6 +144,90 @@ function eye(ctx: CanvasRenderingContext2D, style: number, x: number, y: number,
       ctx.stroke();
       return;
     }
+    case 5: { // lashes
+      white(ctx, x, y, 30, 32);
+      dot(ctx, x, y + 2, 16);
+      ctx.lineWidth = 6;
+      ctx.beginPath();
+      for (const a of [0.3, 0.5, 0.7]) {
+        const cx = Math.cos(a * Math.PI), sy = Math.sin(a * Math.PI);
+        ctx.moveTo(x + cx * 36, y + sy * 38); ctx.lineTo(x + cx * 50, y + sy * 52);
+      }
+      ctx.stroke();
+      return;
+    }
+    case 6: lidded(ctx, x, y, side, 0, 0, 5); return;                 // sleepy
+    case 7: // shiny: big pupil with a highlight
+      white(ctx, x, y, 34, 36);
+      dot(ctx, x, y + 4, 23);
+      ctx.fillStyle = '#fff';
+      ellipse(ctx, x - 8, y - 8, 9, 9);
+      ctx.fill();
+      return;
+    case 8: // squint
+      white(ctx, x, y, 36, 11);
+      ctx.fillStyle = INK;
+      ctx.fillRect(x - 10, y - 9, 20, 18);
+      return;
+    case 9: lidded(ctx, x, y, side, -30, -2, 10); return;             // angry: brow down toward the middle
+    case 10: lidded(ctx, x, y, side, 0, -28, 10); return;             // sad: brow down toward the outside
+    case 11: // teary
+      white(ctx, x, y, 30, 32);
+      dot(ctx, x, y + 2, 15);
+      ctx.fillStyle = '#9fd8ff';
+      ellipse(ctx, x + side * 24, y + 36, 9, 13);
+      ctx.fill();
+      ctx.lineWidth = 4;
+      ctx.stroke();
+      return;
+    case 12: // tired: flat lid and a bag underneath
+      lidded(ctx, x, y, side, -6, -6, 9);
+      ctx.lineWidth = 5;
+      ctx.beginPath();
+      ctx.arc(x, y + 4, 44, Math.PI * 0.22, Math.PI * 0.78);
+      ctx.stroke();
+      return;
+    case 13: // cat: almond with a slit
+      ctx.beginPath();
+      ctx.moveTo(x - 40, y); ctx.quadraticCurveTo(x, y - 46, x + 40, y); ctx.quadraticCurveTo(x, y + 46, x - 40, y);
+      ctx.fillStyle = '#fff';
+      ctx.fill();
+      ctx.lineWidth = 5;
+      ctx.stroke();
+      ctx.fillStyle = INK;
+      ellipse(ctx, x, y, 8, 20);
+      ctx.fill();
+      return;
+    case 14: // pinprick
+      white(ctx, x, y, 34, 36);
+      dot(ctx, x, y, 7);
+      return;
+    case 15: { // sparkle: dark eye, four-point glint
+      dot(ctx, x, y, 32);
+      ctx.fillStyle = '#fff';
+      ctx.beginPath();
+      for (let k = 0; k < 8; k++) {
+        const r = k % 2 ? 6 : 24, a = (k * Math.PI) / 4;
+        ctx.lineTo(x + Math.cos(a) * r, y + Math.sin(a) * r);
+      }
+      ctx.fill();
+      return;
+    }
+    case 16: // glare: solid wedge
+      ctx.save();
+      ctx.beginPath();
+      ctx.moveTo(x + side * 44, y - 26); ctx.lineTo(x - side * 44, y + 2); ctx.lineTo(x - side * 44, y + 60); ctx.lineTo(x + side * 44, y + 60);
+      ctx.clip();
+      dot(ctx, x, y, 34);
+      ctx.restore();
+      return;
+    case 17: // hollow: dark ring
+      ctx.fillStyle = '#fff';
+      ellipse(ctx, x, y, 28, 30);
+      ctx.fill();
+      ctx.lineWidth = 14;
+      ctx.stroke();
+      return;
     default: { // googly: white oval, plain pupil resting at the bottom
       const rx = 32, ry = 34, pr = 15;
       ctx.fillStyle = '#fff';
@@ -127,37 +243,169 @@ function eye(ctx: CanvasRenderingContext2D, style: number, x: number, y: number,
   }
 }
 
-function mouth(ctx: CanvasRenderingContext2D, style: number, y: number, curve: number, hurt: boolean): void {
-  const w = 92;
-  ctx.strokeStyle = INK;
-  ctx.lineCap = 'round';
-  ctx.lineJoin = 'round';
-  if (style === 3 && !hurt) {
-    // open "O": unaffected by the bend
-    ctx.fillStyle = '#2a0b0b';
-    ellipse(ctx, C, y, 30, 38);
-    ctx.fill();
-    ctx.lineWidth = 7;
-    ctx.stroke();
-    ctx.fillStyle = '#b8434a';
-    ellipse(ctx, C, y + 22, 17, 10);
-    ctx.fill();
-    return;
-  }
-  const kind = hurt ? 1 : style;
-  const bend = hurt ? -0.3 : curve;
+// a bendy line mouth: bend > 0 smiles, < 0 frowns; kind 1 wavy, 2 spiky
+function lineMouth(ctx: CanvasRenderingContext2D, kind: number, bend: number, w: number): void {
   const n = kind === 2 ? 10 : 48;
-  ctx.lineWidth = 9;
   ctx.beginPath();
   for (let i = 0; i <= n; i++) {
     const u = (i / n) * 2 - 1;
-    let yy = y + bend * 40 * (1 - u * u); // smile: middle sags, corners up
+    let yy = bend * 40 * (1 - u * u);
     if (kind === 1) yy += Math.sin((u + 1) * Math.PI * 2) * 9;
     if (kind === 2) yy += (i % 2 ? -13 : 13) * (1 - 0.3 * u * u);
-    const x = C + u * w;
-    if (i === 0) ctx.moveTo(x, yy); else ctx.lineTo(x, yy);
+    if (i === 0) ctx.moveTo(u * w, yy); else ctx.lineTo(u * w, yy);
   }
   ctx.stroke();
+}
+function capsule(ctx: CanvasRenderingContext2D, w: number, h: number): void {
+  ctx.beginPath();
+  ctx.roundRect(-w, -h, w * 2, h * 2, h);
+}
+
+const TOOTH = '#fff6dc', GUM = '#2a0b0b';
+function mouth(ctx: CanvasRenderingContext2D, style: number, y: number, hurt: boolean): void {
+  ctx.save();
+  ctx.translate(C, y);
+  ctx.strokeStyle = ctx.fillStyle = INK;
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  ctx.lineWidth = 9;
+  switch (hurt ? -1 : style) {
+    case -1: lineMouth(ctx, 1, -0.3, 92); break;
+    case 0: lineMouth(ctx, 0, 0.7, 92); break;       // smile
+    case 1: lineMouth(ctx, 1, 0.15, 92); break;      // wavy
+    case 2: lineMouth(ctx, 2, 0, 92); break;         // spiky
+    case 3: // open "O"
+      ctx.fillStyle = GUM;
+      ellipse(ctx, 0, 0, 30, 38);
+      ctx.fill();
+      ctx.lineWidth = 7;
+      ctx.stroke();
+      ctx.fillStyle = '#b8434a';
+      ellipse(ctx, 0, 22, 17, 10);
+      ctx.fill();
+      break;
+    case 4: ctx.translate(0, 24); lineMouth(ctx, 0, -0.9, 92); break; // frown
+    case 5: ctx.translate(0, 8); lineMouth(ctx, 0, -0.45, 34); break; // pout
+    case 6: // unimpressed: flat, with a little dash under it
+      ctx.beginPath();
+      ctx.moveTo(-52, -8); ctx.lineTo(52, -8);
+      ctx.moveTo(-12, 14); ctx.lineTo(12, 14);
+      ctx.stroke();
+      break;
+    case 7: // smirk
+      ctx.beginPath();
+      ctx.moveTo(-62, 8); ctx.quadraticCurveTo(30, 16, 66, -20);
+      ctx.stroke();
+      break;
+    case 8: // kitty
+      ctx.beginPath();
+      ctx.arc(-27, -6, 27, 0, Math.PI);
+      ctx.moveTo(54, -6);
+      ctx.arc(27, -6, 27, 0, Math.PI);
+      ctx.stroke();
+      break;
+    case 9: // kiss
+      ctx.beginPath();
+      ctx.arc(-4, -15, 15, -Math.PI * 0.75, Math.PI / 2);
+      ctx.arc(-4, 15, 15, -Math.PI / 2, Math.PI * 0.75);
+      ctx.stroke();
+      break;
+    case 10: ellipse(ctx, 0, 0, 13, 13); ctx.fill(); break; // dot
+    case 11: // grin: a row of teeth
+    case 12: { // gritted: two rows
+      const w = style === 11 ? 58 : 80, h = style === 11 ? 22 : 30;
+      capsule(ctx, w, h);
+      ctx.fillStyle = TOOTH;
+      ctx.fill();
+      ctx.lineWidth = 8;
+      ctx.stroke();
+      ctx.save();
+      ctx.clip();
+      ctx.lineWidth = 6;
+      ctx.beginPath();
+      const n = style === 11 ? 4 : 5;
+      for (let i = 1; i < n; i++) { const x = -w + (i * 2 * w) / n; ctx.moveTo(x, -h); ctx.lineTo(x, h); }
+      if (style === 12) { ctx.moveTo(-w, 0); ctx.lineTo(w, 0); }
+      ctx.stroke();
+      ctx.restore();
+      break;
+    }
+    case 13: // toothy: open, top teeth showing
+      ctx.beginPath();
+      ctx.moveTo(-54, -16); ctx.lineTo(54, -16);
+      ctx.ellipse(0, -16, 54, 50, 0, 0, Math.PI);
+      ctx.closePath();
+      ctx.fillStyle = GUM;
+      ctx.fill();
+      ctx.save();
+      ctx.clip();
+      ctx.fillStyle = TOOTH;
+      for (let i = 0; i < 4; i++) { ctx.beginPath(); ctx.roundRect(-47 + i * 24, -22, 22, 22, 6); ctx.fill(); }
+      ctx.restore();
+      ctx.lineWidth = 8;
+      ctx.stroke();
+      break;
+    case 14: // fangs
+      ctx.fillStyle = TOOTH;
+      ctx.lineWidth = 6;
+      for (const sx of [-40, 40]) {
+        ctx.beginPath();
+        ctx.moveTo(sx - 12, 0); ctx.lineTo(sx, 26); ctx.lineTo(sx + 12, 0);
+        ctx.fill();
+        ctx.stroke();
+      }
+      ctx.lineWidth = 9;
+      ctx.beginPath();
+      ctx.moveTo(-66, 0); ctx.lineTo(66, 0);
+      ctx.stroke();
+      break;
+    case 15: // tongue out
+      ctx.fillStyle = '#e8455a';
+      ctx.lineWidth = 6;
+      ctx.beginPath();
+      ctx.roundRect(22, -2, 34, 42, 17);
+      ctx.fill();
+      ctx.stroke();
+      ctx.lineWidth = 9;
+      ctx.beginPath();
+      ctx.moveTo(-62, -6); ctx.quadraticCurveTo(10, 6, 68, -10);
+      ctx.stroke();
+      break;
+    case 16: { // sawtooth: a grin full of points
+      const at = (u: number): [number, number] => [u * 84, 26 * (1 - u * u) - 12];
+      ctx.fillStyle = TOOTH;
+      ctx.lineWidth = 6;
+      for (let i = 0; i < 6; i++) {
+        const [x0, y0] = at(-1 + i / 3), [x1, y1] = at(-1 + (i + 1) / 3);
+        ctx.beginPath();
+        ctx.moveTo(x0, y0); ctx.lineTo((x0 + x1) / 2, (y0 + y1) / 2 + 22); ctx.lineTo(x1, y1);
+        ctx.fill();
+        ctx.stroke();
+      }
+      ctx.translate(0, -12);
+      ctx.lineWidth = 9;
+      lineMouth(ctx, 0, 0.65, 84);
+      break;
+    }
+    case 17: // caret
+      ctx.lineWidth = 15;
+      ctx.beginPath();
+      ctx.moveTo(-28, 14); ctx.lineTo(0, -14); ctx.lineTo(28, 14);
+      ctx.stroke();
+      break;
+    default: // drool
+      ctx.fillStyle = TOOTH;
+      ctx.lineWidth = 7;
+      ctx.beginPath();
+      ctx.roundRect(22, -4, 16, 40, 8);
+      ctx.fill();
+      ctx.stroke();
+      capsule(ctx, 46, 13);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillRect(25, 0, 10, 12); // join the drip to the lip
+  }
+  ctx.restore();
 }
 
 export function drawFace(face: Face, bodyColor: number, hurt = false): HTMLCanvasElement {
@@ -174,7 +422,7 @@ export function drawFace(face: Face, bodyColor: number, hurt = false): HTMLCanva
     ctx.restore();
   }
   ctx.translate(C, C + my); ctx.scale(face.mouthSize, face.mouthSize); ctx.translate(-C, 0);
-  mouth(ctx, face.mouth, 0, face.mouthCurve, hurt);
+  mouth(ctx, face.mouth, 0, hurt);
   return c;
 }
 
@@ -189,13 +437,13 @@ export function drawThumb(kind: 'eyes' | 'mouth', style: number, bodyColor: numb
   if (kind === 'eyes') {
     for (const side of [-1, 1]) {
       ctx.save();
-      ctx.translate(66 + side * 30, 44); ctx.scale(0.62, 0.62);
+      ctx.translate(66 + side * 31, 44); ctx.scale(0.56, 0.56);
       eye(ctx, style, 0, 0, side, body, false);
       ctx.restore();
     }
   } else {
-    ctx.translate(66, style === 3 ? 44 : 36); ctx.scale(0.55, 0.55); ctx.translate(-C, 0);
-    mouth(ctx, style, 0, 0.7, false);
+    ctx.translate(66, 42); ctx.scale(0.52, 0.52); ctx.translate(-C, 0);
+    mouth(ctx, style, 0, false);
   }
   return c;
 }

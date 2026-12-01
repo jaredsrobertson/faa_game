@@ -8,7 +8,6 @@ export interface Face {
   mouth: number;       // index into MOUTH_STYLES
   mouthHeight: number; // 0..1
   mouthSize: number;   // 0.6..1.5
-  mouthCurve: number;  // -1 frown .. +1 smile (open mouth ignores it)
   butt: number;        // BUTT_MIN..BUTT_MAX cheek size
 }
 
@@ -24,15 +23,18 @@ export const BODY_COLORS = [
 ];
 export const TEAM_COLORS = [0xe0503c, 0x3c78e0];
 export const TEAM_NAMES = ['RED', 'BLUE'];
-export const EYE_STYLES = ['dots', 'googly', 'spiral', 'stoned', 'star'];
-export const MOUTH_STYLES = ['line', 'wavy', 'spiky', 'open'];
+// new styles go on the END of these lists: saved faces store the index
+export const EYE_STYLES = ['dots', 'googly', 'spiral', 'stoned', 'star', 'lashes', 'sleepy', 'shiny', 'squint', 'angry', 'sad',
+  'teary', 'tired', 'cat', 'pinprick', 'sparkle', 'glare', 'hollow'];
+export const MOUTH_STYLES = ['smile', 'wavy', 'spiky', 'open', 'frown', 'pout', 'unimpressed', 'smirk', 'kitty', 'kiss', 'dot',
+  'grin', 'gritted', 'toothy', 'fangs', 'tongue', 'sawtooth', 'caret', 'drool'];
 
 export const BUTT_MIN = 0.85, BUTT_MAX = 1.2;   // always visible, never huge
 export const SIZE_MIN = 0.6, SIZE_MAX = 1.5;    // eye / mouth size
 
 export const DEFAULT_FACE: Face = {
   color: 0, eyes: 1, eyeSpacing: 0.45, eyeHeight: 0.55, eyeSize: 1,
-  mouth: 0, mouthHeight: 0.5, mouthSize: 1, mouthCurve: 0.7, butt: 1,
+  mouth: 0, mouthHeight: 0.5, mouthSize: 1, butt: 1,
 };
 
 const clamp = (v: number, lo: number, hi: number) => (v < lo ? lo : v > hi ? hi : v);
@@ -53,23 +55,22 @@ export function sanitizeFace(raw: unknown): Face {
     mouth: int('mouth', MOUTH_STYLES.length - 1),
     mouthHeight: num('mouthHeight', 0, 1),
     mouthSize: num('mouthSize', SIZE_MIN, SIZE_MAX),
-    mouthCurve: num('mouthCurve', -1, 1),
     butt: num('butt', BUTT_MIN, BUTT_MAX),
   };
 }
 
+// the whole range of every setting: no two should look alike
 export function randomFace(rng: () => number): Face {
   return {
     color: Math.floor(rng() * BODY_COLORS.length),
     eyes: Math.floor(rng() * EYE_STYLES.length),
-    eyeSpacing: 0.2 + rng() * 0.6,
-    eyeHeight: 0.3 + rng() * 0.5,
+    eyeSpacing: rng(),
+    eyeHeight: rng(),
     mouth: Math.floor(rng() * MOUTH_STYLES.length),
-    mouthHeight: 0.25 + rng() * 0.5,
-    mouthCurve: rng() * 2 - 0.7,
+    mouthHeight: rng(),
     butt: BUTT_MIN + rng() * (BUTT_MAX - BUTT_MIN),
-    eyeSize: 0.8 + rng() * 0.5,
-    mouthSize: 0.8 + rng() * 0.5,
+    eyeSize: SIZE_MIN + rng() * (SIZE_MAX - SIZE_MIN),
+    mouthSize: SIZE_MIN + rng() * (SIZE_MAX - SIZE_MIN),
   };
 }
 

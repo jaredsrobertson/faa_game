@@ -177,13 +177,12 @@
   #overlay .ctabs button { width: 96px; padding: 14px 0; letter-spacing: 1px; }
   .ctab { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
   .ctab .srow { grid-template-columns: 120px 1fr; }
-  .optgrid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; max-height: 236px; overflow-y: auto; padding: 4px; margin-bottom: 6px;
+  .optgrid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; max-height: 250px; overflow-y: auto; padding: 4px; margin-bottom: 6px;
     background: rgba(0,0,0,.25); border: 1px solid rgba(255,255,255,.14); border-radius: 10px; }
   #overlay .opt { padding: 0; border: 3px solid transparent; border-radius: 10px; overflow: hidden; background: none; line-height: 0; }
   #overlay .opt canvas { width: 100%; height: auto; display: block; }
   #overlay .opt:hover { border-color: rgba(255,255,255,.5); }
   #overlay .opt.on { border-color: #fff; box-shadow: 0 0 0 2px var(--accent); }
-  .srow.off { opacity: .35; pointer-events: none; }
   .swatches { display: flex; justify-content: space-between; }
   #overlay .swatch { width: 26px; height: 26px; padding: 0; border-radius: 50%; border: 2px solid transparent; }
   #overlay .swatch.on { border-color: #fff; box-shadow: 0 0 0 2px var(--accent); }
