@@ -56,7 +56,6 @@ export function applyDamage(
 }
 
 const teamSide = (p: SimPlayer) => (p.team === 0 ? -1 : p.team === 1 ? 1 : 0);
-
 export const scratchSample: GasSample = { d: 0, top: 0, surf: 0, owner: -1 };
 
 // Respawn point: own side (teams), farthest from living enemies, clear of gas.

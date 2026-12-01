@@ -1,0 +1,110 @@
+// The stage: renderer, scene, camera and the long-lived singletons (audio, input, effects...), plus settings.
+
+import * as THREE from 'three';
+import type { SimPlayer } from '../../../shared/src/sim';
+import { Input } from '../input';
+import { Effects } from '../fx';
+import { Announcer } from '../announcer';
+import { KillCam } from '../killcam';
+import { TitleScene } from '../titleScene';
+import { Popups } from '../popups';
+import { GasMesh } from '../gasMesh';
+import { GasFog } from '../gasFog';
+import { GameAudio } from '../audio';
+import { TurdMeshes } from '../turdMesh';
+import { Creator } from '../creator';
+import { loadSettings, buildSettingsPanel, type Settings } from '../settings';
+import { st } from './state';
+import { $ } from './dom';
+
+// ---------- renderer / scene ----------
+const canvas = $('game') as HTMLCanvasElement;
+export const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+renderer.setPixelRatio(Math.min(2, window.devicePixelRatio));
+
+export const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x9ec7e8);
+scene.fog = new THREE.Fog(0x9ec7e8, 70, 160);
+
+const sun = new THREE.DirectionalLight(0xffffff, 2.2);
+sun.position.set(20, 40, 10);
+scene.add(sun, new THREE.AmbientLight(0xcfd8e6, 1.1));
+
+export const cam = new THREE.PerspectiveCamera(85, 1, 0.1, 300);
+
+function resize(): void {
+  const w = window.innerWidth, h = window.innerHeight;
+  renderer.setSize(w, h, false);
+  cam.aspect = w / h;
+  cam.updateProjectionMatrix();
+}
+window.addEventListener('resize', resize);
+// GPU reset / laptop sleep: let three.js rebuild its state instead of leaving a dead canvas
+canvas.addEventListener('webglcontextlost', (e) => e.preventDefault());
+canvas.addEventListener('webglcontextrestored', () => { resize(); });
+resize();
+
+export const gas = new GasMesh(scene);
+export const gasFog = new GasFog(renderer, scene);
+export const turdMeshes = new TurdMeshes(scene);
+export const fx = new Effects(scene);
+export const audio = new GameAudio();
+export const input = new Input(canvas);
+export const announcer = new Announcer();
+export const killcam = new KillCam();
+export const title = new TitleScene(scene);
+export const popups = new Popups(scene);
+export const NOBODY: SimPlayer[] = [];
+
+// stench ring wall
+export const ringMesh = new THREE.Mesh(
+  new THREE.CylinderGeometry(1, 1, 9, 72, 1, true),
+  new THREE.MeshBasicMaterial({ color: 0x8fbf3a, transparent: true, opacity: 0.28, side: THREE.DoubleSide, depthWrite: false }),
+);
+ringMesh.position.y = 3;
+ringMesh.visible = false;
+scene.add(ringMesh);
+
+// ---------- settings ----------
+export const settings: Settings = loadSettings();
+
+// render scale: quality sets the ceiling, dynamic resolution backs off when frames run long
+let resScale = 1;
+const basePixelRatio = () => (settings.quality === 'low' ? 0.6 : settings.quality === 'medium' ? 0.85 : 1) * Math.min(2, window.devicePixelRatio);
+
+function applyPixelRatio(): void {
+  renderer.setPixelRatio(basePixelRatio() * resScale);
+  resize();
+}
+
+function applySettings(s: Settings): void {
+  input.sens = s.sens;
+  input.invertY = s.invertY;
+  cam.fov = s.fov;
+  st.fovNow = s.fov;
+  cam.updateProjectionMatrix();
+  audio.setVolumes(s.master, s.farts);
+  gasFog.setQuality(s.quality);
+  gasFog.ink = s.ink;
+  announcer.enabled = s.announcer;
+  announcer.voice = s.voice;
+  resScale = 1;
+  applyPixelRatio();
+}
+applySettings(settings);
+buildSettingsPanel($('settings'), settings, applySettings);
+
+// ---------- character ----------
+export const creator = new Creator($('preview') as HTMLCanvasElement, $('creatorcontrols'), () => { /* saved inside */ });
+export const nameEl = $('name') as HTMLInputElement, codeEl = $('code') as HTMLInputElement;
+let frameAvg = 16;
+let resT = 0;
+
+// dynamic resolution: drop render scale when frames run long, recover when there's headroom
+export function adaptResolution(rawDt: number): void {
+  frameAvg += (rawDt * 1000 - frameAvg) * 0.05;
+  resT += rawDt;
+  if (resT < 2) return;
+  if (frameAvg > 24 && resScale > 0.6) { resScale = Math.max(0.6, resScale - 0.1); resT = 0; applyPixelRatio(); }
+  else if (frameAvg < 13 && resScale < 1) { resScale = Math.min(1, resScale + 0.1); resT = 0; applyPixelRatio(); }
+}

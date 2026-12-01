@@ -28,13 +28,14 @@ Online play needs the page served by this server (browsers block game sockets fr
 
 - **Gas** flies out as puffs (soft smoke sprites, contact hits), then settles as a heavy volumetric fog (raymarched per pixel; a noise sheet on low graphics): it spreads on the floor, pours off platforms, pools in pits, stops at walls, gets blown by fans, fades over ~6 s. Standing in an enemy's gas hurts (more the thicker it is); jump or climb above it to escape. Team gas is tinted; your own reads pale.
 - **Arena edge:** a wrought-iron fence (2.6 m: a plain jump can't clear it; fart-boosting or low gravity can — your own fault) with two mirrored 7.5 m gaps per side. Get pushed through a gap or over the fence and you fall off: an edge kill for whoever hit you last. Outside is open sky.
-- **Floors:** each arena mixes 2-3 of concrete, grass and sand in big mirrored patches. Sand is lumpy: gentle sphere-sized rises (up to 22 cm) you roll over.
+- **Floors:** each arena mixes 2-3 of concrete, grass and sand in big mirrored patches. Sand is lumpy: gentle sphere-sized rises (up to 22 cm) you roll over. Grass has little swaying tufts; every floor is mottled in a few shades.
 - **Hazards:** jump pads (launch you ~7 m up and well toward the middle), slick floor (almost no grip), wall fans (push you and the gas down their lane; the housing is solid).
 - **Collisions:** spheres push each other, you can stand on heads, and ramming someone above ~8.5 m/s body-checks them (shove + short stun + kill credit if they fall in a pit). Mega needs line of sight — crates block it. Turds bounce off walls and land on crates. Stepping on one: feet fly out, backflip, back on your feet in 1 s (some turds also send you skidding 7 m, leaving a brown skid mark).
 - **Pacing:** 2 s respawn, 1.5 s spawn protection (attacking ends it), spawns avoid thick gas. Run speed 8.5 m/s; hold SPACE while running to bunny hop (each chained jump adds top speed, up to +5 m/s; it bleeds off when you stay grounded). Arenas are 70 m (45 m for 4 or fewer); pickups keep 10 m apart.
 - **Pickups:** first-aid kit (+40 HP), bean (+50% gas), egg (gas damage x1.75 for 12 s), chili (fart power x1.6 for 12 s), red ? box (a special attack). A small icon + label pops above whoever grabs one.
 - **Special attacks (E):** thrown where you look; after 3 m they home on the nearest enemy. MATCH ignites gas within 3 m of where it lands and the fire spreads through any touching gas (burns everyone in it, you included, and uses the gas up). POOP STORM: the target poops 3 turds a second for 5 s (they're your turds). ROCKET BUTT: the target farts uncontrollably at triple thrust for 5 s. One special held at a time; lost on death.
-- **Feedback:** hit markers + tick, kill ding and +1, announcer callouts with voice (FIRST WHIFF, DOUBLE DUTCH, TRIPLE TOOT, GASSING SPREE, AIRED OUT, PAYBACK…), a highlight reel of the match's best kills (mega kills, push-offs, multi-kills, yours) playing behind the results scoreboard, mega shockwave, FOV kick + speed lines, stereo-panned sound.
+- **Feedback:** hit markers + tick, kill ding and +1, announcer callouts with voice (FIRST WHIFF, DOUBLE DUTCH, TRIPLE TOOT, GASSING SPREE, AIRED OUT, PAYBACK…), a highlight reel of the match's best kills (mega kills, push-offs, multi-kills, yours) playing behind the results scoreboard (slow motion at the kill, orbiting camera, letterboxed; clips include the gas, turds, thrown specials and fire), your camera follows your killer while you wait to respawn, an icon floats over any enemy holding a special, mega shockwave, FOV kick + speed lines, stereo-panned sound.
+- **Host / solo toggles:** special attacks on/off, hazards on/off, low gravity.
 - **Options:** sensitivity, invert Y, FOV, volumes, announcer + voice, speed effects, graphics quality (dynamic resolution backs off automatically when frames run long).
 
 ## Deploy (Fly.io)
@@ -62,8 +63,13 @@ WASD move · mouse look · SPACE jump · hold LEFT CLICK fart · RIGHT CLICK meg
 
 ```
 packages/shared/src   tuning, physics, sim, gas field, match rules, mapgen, bots, face, protocol   (runs on client AND server)
+  sim.ts              the tick (stepOnePlayer, collisions, simStep); re-exports sim/*
+  sim/                types, setup (slots, pickups), combat (damage, death, spawns), gas (puffs, turds), attacks (mega, specials)
 packages/server/src   Node http + ws: rooms, codes, quick play, 30 Hz authoritative sim
 packages/client/src   three.js render, input, audio, creator, settings, solo + net game sources
+  main.ts             frame loop + bootstrap
+  app/                dom (elements), state (shared mutable state), stage (renderer + singletons), session (current match + meshes),
+                      menus, setup (match config, start solo/online), lobby (+ results), chat, hud, events (sim events -> sound/fx/HUD)
 packages/client/index.html   page template (menus, lobby, results, HUD); build inlines the bundle
 smoke.ts / nettest.ts headless tests (npm test)
 ```

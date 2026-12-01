@@ -18,7 +18,6 @@ export interface Puff {
 }
 
 export const puffRadius = (p: Puff): number => p.r0 + (p.r1 - p.r0) * Math.min(1, p.age / p.life);
-
 export const puffStrength = (p: Puff): number => Math.max(0, 1 - p.age / p.life);
 
 export interface Turd {
@@ -39,7 +38,6 @@ export const PICKUP_KINDS: PickupKind[] = ['pill', 'egg', 'chili', 'bean', 'box'
 
 // special attacks (from the ? box)
 export const SPECIAL_NONE = 0, SPECIAL_MATCH = 1, SPECIAL_POOP = 2, SPECIAL_ROCKET = 3;
-
 export const SPECIAL_NAMES = ['', 'MATCH', 'POOP STORM', 'ROCKET BUTT'];
 
 // a thrown special: flies straight, then homes on the nearest enemy

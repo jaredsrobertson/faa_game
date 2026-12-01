@@ -136,7 +136,10 @@ async function main(): Promise<void> {
 
   // ---------- combat: place B 1.7 m behind A (A faces -Z) ----------
   const g = room.world.grid!;
-  const cell = openCell(room.world);
+  // A's own thrust shoves it toward -Z: start at the far (+Z) end of a clear lane so it has room to slide
+  let cell = openCell(room.world, 5);
+  const clear = (c: number) => [c - 1, c, c + 1].every((k) => g.type[k] === C.Floor && g.haz[k] === 0);
+  for (let k = 0; k < 4 && clear(cell + g.n) && clear(cell + 2 * g.n); k++) cell += g.n;
   const ca = cellCenter(g, cell), cb = { x: ca.x, z: ca.z + 1.7 }; // B right behind A's butt
   const sb = room.sim.players[1];
   sa.phys = createPlayer(ca.x, 0.5, ca.z); sb.phys = createPlayer(cb.x, 0.5, cb.z);

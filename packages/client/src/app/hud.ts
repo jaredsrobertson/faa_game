@@ -1,0 +1,198 @@
+// In-match HUD: bars, feed, banner, scoreboard, hit feedback.
+
+import type { DeathCause, PickupKind } from '../../../shared/src/sim';
+import { MODE_NAMES } from '../../../shared/src/match';
+import { TEAM_COLORS, TEAM_NAMES, faceColor } from '../../../shared/src/face';
+import { iconUrl, SPECIAL_ICON, type IconName } from '../icons';
+import type { GameSource } from '../game';
+import { $, bannerEl, boardEl, buffsEl, deathEl, dmgDir, esc, fartBar, fartFill, feedEl, fmtTime, hex, hitEl, hpFill, lobbyBtn, matchBar, popsEl, put, ringWarn, roomEl, scoreEl, specIcon, specSlot, turdCd, turdSlot, width } from './dom';
+import { deathText, rp2 } from './events';
+import { netOf } from './menus';
+import { announcer, audio, gas, input } from './stage';
+
+lobbyBtn.addEventListener('click', () => input.pause());
+
+($('turdicon') as HTMLImageElement).src = iconUrl('turd');
+
+let shownSpecial = 0;
+
+const PUNS: Record<DeathCause, string[]> = {
+  gas: ['{k} crop-dusted {v}', '{k} gassed {v}', '{v} inhaled {k}\'s finest', '{k} dutch-ovened {v}', '{v} choked on {k}\'s cloud'],
+  mega: ['{k} mega-blasted {v}', '{v} got thunderclapped by {k}', '{k} detonated on {v}'],
+  pit: ['{k} sent {v} down the hole', '{v} took the plunge, courtesy of {k}'],
+  fire: ['{k} lit {v} up', '{k} flambéed {v}', '{v} went up in {k}\'s flames', '{k} struck a match near {v}'],
+  edge: ['{k} shoved {v} off the edge', '{k} showed {v} the door', '{v} got bounced out by {k}'],
+  ring: ['{v} got trapped in the stench, thanks to {k}', '{k} herded {v} into the ring'],
+  turd: ['{v} slipped on {k}\'s turd and fell in', '{k}\'s turd sent {v} down the hole', '{v} rode {k}\'s turd into the pit'],
+};
+
+const SOLO: Record<DeathCause, string[]> = {
+  gas: ['{v} succumbed to the fumes'], mega: ['{v} blew up'],
+  pit: ['{v} took the pit plunge', '{v} fell in. classic.'],
+  fire: ['{v} played with matches', '{v} lit their own fart'],
+  edge: ['{v} left the arena. permanently.', '{v} fell off the edge'],
+  ring: ['{v} lingered in the stench ring', '{v} was out-smelled by the ring'],
+  turd: ['{v} slipped into the pit'],
+};
+
+export const PICKUP_POP: Record<PickupKind, [IconName, string, string]> = {
+  pill: ['pill', '+HP', '#6dff6a'], bean: ['bean', '+GAS', '#ff5a4a'], egg: ['egg', '+DMG', '#ff5a4a'],
+  chili: ['chili', '+PWR', '#ff5a4a'], box: ['box', '?', '#ffd27a'],
+};
+
+export const SPECIAL_HELP = ['', 'MATCH — E to throw: ignites gas', 'POOP STORM — E to throw: they poop everywhere', 'ROCKET BUTT — E to throw: they fart out of control'];
+
+export const pun = (cause: DeathCause, k: string | null, v: string, roll: number) => {
+  const list = k ? PUNS[cause] : SOLO[cause];
+  return list[Math.floor(roll * list.length)].replace('{k}', k ?? '').replace('{v}', v);
+};
+
+export function feed(text: string, mine: boolean): void {
+  const el = document.createElement('div');
+  el.className = mine ? 'entry mine' : 'entry';
+  el.textContent = text;
+  feedEl.prepend(el);
+  while (feedEl.children.length > 6) feedEl.lastChild!.remove();
+  setTimeout(() => el.classList.add('fade'), 4500);
+  setTimeout(() => el.remove(), 5200);
+}
+
+// banners queue up so multi-callouts (FIRST WHIFF + DOUBLE DUTCH) each get their moment
+let bannerT = 0;
+export const bannerQueue: { text: string; sub: string; secs: number }[] = [];
+
+function showBanner(text: string, sub: string, secs: number): void {
+  bannerEl.innerHTML = `${esc(text)}${sub ? `<span class="sub">${esc(sub)}</span>` : ''}`;
+  bannerEl.classList.add('on');
+  bannerT = secs;
+}
+
+export function banner(text: string, secs = 2.2, sub = '', queue = false): void {
+  if (queue && bannerT > 0.4) { if (bannerQueue.length < 4) bannerQueue.push({ text, sub, secs }); return; }
+  showBanner(text, sub, secs);
+}
+
+let hitT = 0;
+
+export function hitMarker(kill: boolean): void {
+  hitEl.classList.toggle('kill', kill);
+  hitEl.style.opacity = '1';
+  hitEl.style.transform = `scale(${kill ? 1.5 : 1})`;
+  hitT = kill ? 0.35 : 0.12;
+}
+
+export function pop(text: string, big = false): void {
+  const el = document.createElement('div');
+  el.className = big ? 'pop big' : 'pop';
+  el.textContent = text;
+  popsEl.append(el);
+  setTimeout(() => el.remove(), 950);
+}
+
+let dmgTimer: ReturnType<typeof setTimeout> | null = null;
+
+export function showDamageDir(s: GameSource): void {
+  const me = s.players[s.me];
+  const by = me.lastDamager;
+  if (by < 0 || by === s.me || !s.players[by]) return;
+  s.pos(by, rp2);
+  const bearing = Math.atan2(rp2.x - me.phys.x, rp2.z - me.phys.z);
+  const facing = Math.atan2(-Math.sin(input.yaw), -Math.cos(input.yaw));
+  const rel = bearing - facing;
+  dmgDir.style.transform = `rotate(${-rel}rad)`;
+  dmgDir.classList.add('on');
+  if (dmgTimer) clearTimeout(dmgTimer);
+  dmgTimer = setTimeout(() => dmgDir.classList.remove('on'), 150);
+}
+
+let lastCount = -1;
+
+export function updateHud(s: GameSource, dt: number): void {
+  const me = s.players[s.me];
+  const m = s.match, cfg = s.config;
+  width(hpFill, me.hp);
+  width(fartFill, me.bar);
+  fartBar.classList.toggle('ready', me.bar >= 100);
+  put(scoreEl, m.phase === 'warmup' ? '' : cfg.mode === 'lss' ? `ROUNDS ${m.roundWins[s.me] ?? 0}  K ${me.kills}` : `K ${me.kills}   D ${me.deaths}`);
+  const net = netOf(s);
+  if (net) {
+    let humans = 0;
+    for (const p of s.players) if (!p.gone && !p.isBot) humans++;
+    put(roomEl, `room ${net.code} · ${humans} human${humans === 1 ? '' : 's'} · ${Math.round(net.rtt * 1000)} ms`);
+  } else put(roomEl, '');
+
+  // match bar
+  const live = s.players.filter((p) => !p.gone);
+  let bar = '';
+  lobbyBtn.classList.toggle('hidden', !(net && !net.room.isPublic && m.phase === 'warmup' && input.active));
+  if (m.phase === 'warmup') bar = net ? (net.room.isPublic ? '' : 'FREE PLAY · waiting for the host to start') : 'FREE PLAY';
+  else if (m.phase === 'sudden') bar = `SUDDEN DEATH · ${fmtTime(m.t)}`;
+  else if (m.phase === 'playing' || m.phase === 'countdown' || m.phase === 'roundEnd') {
+    if (cfg.mode === 'tdm') {
+      const mine = me.team >= 0 ? ` · you: <span class="${me.team ? 'blue' : 'red'}">${TEAM_NAMES[me.team]}</span>` : '';
+      bar = `<span class="red">RED ${m.teamScore[0]}</span> — <span class="blue">${m.teamScore[1]} BLUE</span> · ${fmtTime(m.t)} · to ${cfg.killLimit}${mine}`;
+    } else if (cfg.mode === 'lss') {
+      const alive = live.filter((p) => p.alive).length;
+      bar = `ROUND ${m.round}/${cfg.rounds} · ${fmtTime(m.phase === 'playing' ? m.t : cfg.timeLimit)} · ${alive} alive${m.ring > 0 ? ' · RING CLOSING' : ''}`;
+    } else {
+      const top = [...live].sort((a, b) => b.kills - a.kills)[0];
+      bar = `${fmtTime(m.phase === 'playing' ? m.t : cfg.timeLimit)} · leader ${esc(top?.name ?? '-')} ${top?.kills ?? 0}/${cfg.killLimit}`;
+    }
+  }
+  put(matchBar, bar, true);
+
+  // countdown beeps
+  if (m.phase === 'countdown') {
+    const n = Math.ceil(m.t);
+    if (n !== lastCount && n > 0) { banner(String(n), 1); audio.beep(false); lastCount = n; announcer.reset(); }
+  } else if (lastCount > 0) { audio.beep(true); lastCount = -1; }
+
+  bannerT -= dt;
+  if (bannerT <= 0) {
+    const next = bannerQueue.shift();
+    if (next) showBanner(next.text, next.sub, next.secs);
+    else bannerEl.classList.remove('on');
+  }
+  hitT -= dt;
+  if (hitT <= 0) hitEl.style.opacity = '0';
+
+  // turd (Q) + special (E) slots
+  const turdReady = me.turdCd <= 0;
+  turdSlot.classList.toggle('ready', turdReady);
+  turdSlot.classList.toggle('wait', !turdReady);
+  put(turdCd, turdReady ? '' : String(Math.ceil(me.turdCd)));
+  if (me.special !== shownSpecial) {
+    shownSpecial = me.special;
+    specSlot.classList.toggle('ready', me.special > 0);
+    if (me.special > 0) specIcon.src = iconUrl(SPECIAL_ICON[me.special]);
+  }
+
+  put(buffsEl, (me.rocketT > 0 ? `<span class="buff chili">ROCKET BUTT ${me.rocketT.toFixed(0)}s</span>` : '')
+    + (me.poopT > 0 ? `<span class="buff egg" style="background:#6b3f1d">POOP STORM ${me.poopT.toFixed(0)}s</span>` : '')
+    + (me.eggT > 0 ? `<span class="buff egg">+DMG ${me.eggT.toFixed(0)}s</span>` : '')
+    + (me.chiliT > 0 ? `<span class="buff chili">+PWR ${me.chiliT.toFixed(0)}s</span>` : ''), true);
+
+  const spectating = !me.alive && cfg.mode === 'lss' && m.phase !== 'warmup' && m.phase !== 'results';
+  if (!me.alive && !spectating && m.phase !== 'results' && !me.gone) {
+    deathEl.classList.remove('hidden');
+    put(deathEl, `${esc(deathText || 'Spawning')}<br><small>respawning in ${Math.max(0, me.respawnT).toFixed(1)}</small>`, true);
+  } else deathEl.classList.add('hidden');
+
+  ringWarn.classList.toggle('on', m.ring > 0 && me.alive && Math.hypot(me.phys.x, me.phys.z) > m.ring);
+
+  const showBoard = input.keys.has('Tab');
+  boardEl.classList.toggle('hidden', !showBoard);
+  if (showBoard) {
+    const lss = cfg.mode === 'lss';
+    const rows = [...live].sort((a, b) => (lss ? (m.roundWins[b.id] ?? 0) - (m.roundWins[a.id] ?? 0) : 0) || b.kills - a.kills || a.deaths - b.deaths);
+    put(boardEl, `<div class="row head"><span>${MODE_NAMES[cfg.mode]}</span><span>${lss ? 'RND' : ''}</span><span>K</span><span>D</span></div>` +
+      rows.map((p) => {
+        const color = p.team >= 0 ? TEAM_COLORS[p.team] : faceColor(s.faces[p.id]);
+        const tag = p.isBot ? ' <em>bot</em>' : net?.dc[p.id] ? ' <em>reconnecting</em>' : '';
+        return `<div class="row${p.id === s.me ? ' mine' : ''}${p.team >= 0 ? ` t${p.team}` : ''}"><span><i style="background:${hex(color)}"></i>${esc(p.name)}${tag}</span><span>${lss ? m.roundWins[p.id] ?? 0 : ''}</span><span>${p.kills}</span><span>${p.deaths}</span></div>`;
+      }).join(''), true);
+  }
+
+  const next = document.getElementById('nextin');
+  if (next) next.textContent = `${Math.ceil(m.t)}s`;
+}

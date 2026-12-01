@@ -1,0 +1,114 @@
+// Which menu panel is showing, and moving between them.
+// Title flow (black): title -> new game -> solo setup | multiplayer; creator, options, exit.
+// In game (translucent): pause (solo), net menu / lobby (online), results.
+
+import { TUNING } from '../../../shared/src/tuning';
+import type { GameSource } from '../game';
+import { SoloGame } from '../solo';
+import { NetGame } from '../net';
+import { st, type Screen, type SubPanel } from './state';
+import { $, chatInput, hintEl, lookBadge, menuStatus, overlay, seedEl, session, store } from './dom';
+import { renderLobby, renderResults } from './lobby';
+import { src } from './session';
+import { renderSolo } from './setup';
+import { audio, creator, input, nameEl, title } from './stage';
+
+nameEl.value = store.get('faa.name') ?? '';
+nameEl.addEventListener('change', () => store.set('faa.name', nameEl.value));
+
+export const playerName = () => nameEl.value.trim() || 'You';
+
+type Panel = Screen | 'pausemenu' | 'lobby' | 'netmenu' | 'results';
+
+const PANELS: Panel[] = ['titlemenu', 'solosetup', 'multiplayer', 'creatorpanel', 'settingspanel', 'howtopanel', 'pausemenu', 'lobby', 'netmenu', 'results'];
+const SUB: Record<string, SubPanel> = { creator: 'creatorpanel', options: 'settingspanel', howto: 'howtopanel' };
+
+let cameFrom: Screen = 'titlemenu';   // where BACK returns to from character / options / how to play
+
+export const netOf = (s: GameSource | null) => (s instanceof NetGame ? s : null);
+export const netAlive = (n: NetGame | null) => !!n && (n.status === 'live' || n.status === 'connecting' || n.status === 'reconnecting');
+
+export function currentPanel(): Panel {
+  if (st.sub) return st.sub;
+  const net = netOf(src);
+  if (!src || (net && !netAlive(net))) return st.screen;
+  const phase = src.ready ? src.match.phase : null;
+  if (src.ready && phase === 'results' && src.results) return 'results';
+  if (net) return !net.room.isPublic && phase === 'warmup' ? 'lobby' : 'netmenu';
+  return 'pausemenu';
+}
+
+export let shownPanel: Panel | '' = '';
+
+export function refreshMenu(): void {
+  const panel = currentPanel();
+  const changed = panel !== shownPanel;
+  shownPanel = panel;
+  const inTitle = !src || (netOf(src) !== null && !netAlive(netOf(src)));
+  overlay.classList.toggle('hidden', input.active && st.sub === null);
+  overlay.classList.toggle('opaque', inTitle);
+  overlay.classList.toggle('dim', inTitle && panel !== 'titlemenu'); // sub-screens get a backdrop so text reads
+  for (const id of PANELS) $(id).classList.toggle('hidden', id !== panel);
+  $('title').classList.toggle('hidden', panel !== 'titlemenu' && panel !== 'pausemenu' && panel !== 'netmenu');
+  $('asname').textContent = playerName();
+  if (!src) title.show(); else title.hide();
+  document.body.classList.toggle('title', !src);
+  seedEl.classList.toggle('hidden', inTitle);
+  document.body.classList.toggle('overlay-up', !input.active);
+
+  if (panel === 'solosetup') renderSolo();
+
+  const net = netOf(src);
+  $('netroom').textContent = net ? `room ${net.code}` : '';
+  $('netresume').textContent = src?.ready && src.match.phase === 'countdown' ? 'PLAY' : 'RESUME';
+  if (net && (net.status === 'error' || net.status === 'closed')) menuStatus.textContent = net.statusText;
+  const sess = session.get();
+  const canRejoin = !!sess && Date.now() - sess.t < TUNING.net.reconnectGrace * 1000 && !netAlive(net);
+  $('rejoin').classList.toggle('hidden', !canRejoin);
+  if (canRejoin) $('rejoin').textContent = `REJOIN ROOM ${sess!.code}`;
+  lookBadge.textContent = input.locked ? 'look: mouse' : input.fallback ? 'look: cursor-steer' : '';
+  if (panel === 'lobby' && net) renderLobby(net, changed);
+  if (panel === 'results' && src?.results) renderResults(src.results);
+  creator.show(panel === 'creatorpanel');
+}
+
+let hintsLeft = Math.max(0, 2 - Number(store.get('faa.hints') ?? 0));
+let hintTimer = 0;
+
+function maybeHint(): void {
+  if (hintsLeft <= 0 || !input.active || !src || hintTimer) return;
+  hintsLeft--;
+  store.set('faa.hints', String(2 - hintsLeft));
+  hintEl.classList.remove('hidden');
+  hintEl.style.opacity = '1';
+  hintTimer = window.setTimeout(() => {
+    hintEl.style.opacity = '0';
+    window.setTimeout(() => { hintEl.classList.add('hidden'); hintTimer = 0; }, 700);
+  }, 14000);
+}
+input.onStateChange = () => { audio.ensure(); refreshMenu(); maybeHint(); };
+
+const SUB_SCREENS = new Set<Screen>(['creatorpanel', 'settingspanel', 'howtopanel']);
+
+function go(where: string): void {
+  if (where === 'back') {
+    if (st.sub) st.sub = null;
+    else if (SUB_SCREENS.has(st.screen)) st.screen = cameFrom;
+    else st.screen = 'titlemenu';
+  } else if (SUB[where]) {
+    if ((src && netAlive(netOf(src))) || src instanceof SoloGame) st.sub = SUB[where];
+    else { if (!SUB_SCREENS.has(st.screen)) cameFrom = st.screen; st.screen = SUB[where]; }
+  } else if (where === 'solo') st.screen = 'solosetup';
+  else if (where === 'multi') { st.screen = 'multiplayer'; menuStatus.textContent = ''; }
+  refreshMenu();
+}
+overlay.addEventListener('click', (e) => {
+  const b = (e.target as HTMLElement).closest<HTMLElement>('[data-go]');
+  if (b) { audio.ensure(); go(b.dataset.go!); }
+});
+// ESC walks back through the title screens
+window.addEventListener('keydown', (e) => {
+  if (e.key !== 'Escape' || input.active || e.target === chatInput) return;
+  if (e.target instanceof HTMLInputElement) e.target.blur();
+  if (st.sub || (!src && st.screen !== 'titlemenu')) go('back');
+});
