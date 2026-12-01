@@ -18,17 +18,19 @@ const inFace = (dx: number, dy: number) => Math.cos(dx * RAD) * Math.cos(dy * RA
 
 // Where the eyes and mouth go: slider values -> offsets from the face centre, pulled in until every part
 // of them (at their size) is inside the face area.
+const EYE_TOP = 125, MOUTH_LOW = 150; // furthest the eye / mouth centres go from the midline (well short of the face edge: no long faces)
 // The midline (face centre) keeps them apart: eyes stay above it, the mouth below.
 export function faceLayout(f: Face): { ex: number; ey: number; my: number } {
   const es = f.eyeSize, ms = f.mouthSize;
   const ew = 42 * es, eh = 40 * es, exMin = 36 * es + 3;       // eye half-extents; eyes may touch, not overlap
   const eLow = -(54 * es + 4);                                  // lowest eye centre: lashes / bags / tears clear the midline
-  let ex = Math.max(exMin, 36 + f.eyeSpacing * 124), ey = eLow - f.eyeHeight * (190 + eLow);
+  let ex = Math.max(exMin, 36 + f.eyeSpacing * 124), ey = eLow - f.eyeHeight * Math.max(0, EYE_TOP + eLow);
   for (let i = 0; i < 80 && !(inFace(ex + ew, ey - eh) && inFace(ex + ew, ey + eh)); i++) {
     ex = Math.max(exMin, ex * 0.97); ey = Math.min(eLow, ey * 0.97);
   }
   const mw = 98 * ms, mh = 46 * ms, mHigh = mh + 4;             // highest mouth centre
-  let my = 215 - f.mouthHeight * (215 - mHigh);
+  const mLow = Math.max(mHigh, MOUTH_LOW);
+  let my = mLow - f.mouthHeight * (mLow - mHigh);
   for (let i = 0; i < 80 && my > mHigh && !(inFace(mw, my - mh) && inFace(mw, my + mh)); i++) my = Math.max(mHigh, my * 0.97);
   return { ex, ey, my };
 }

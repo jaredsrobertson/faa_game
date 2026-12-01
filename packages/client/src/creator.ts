@@ -100,6 +100,7 @@ export class Creator {
         ${options('mouth', MOUTH_STYLES)}
         ${slider('mouthSize', 'Size', SIZE_MIN, SIZE_MAX)}
         ${slider('mouthHeight', 'Position', 0, 1)}
+        <div class="srow blank"></div>
       </div>`;
     this.root.querySelector<HTMLInputElement>('#spintoggle')!.addEventListener('change', (e) => {
       this.autoSpin = (e.target as HTMLInputElement).checked;
