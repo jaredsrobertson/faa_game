@@ -8,6 +8,7 @@ import { createBrain, botInput, findPath } from './packages/shared/src/bots';
 import { MatchController, defaultConfig, type MatchConfig } from './packages/shared/src/match';
 import { cleanName } from './packages/shared/src/protocol';
 import { TUNING } from './packages/shared/src/tuning';
+import { encodeShared, encodeHead, decodeSnapshot } from './packages/shared/src/snapshot';
 
 const DT = TUNING.tickDt;
 const sandbox = sandboxWorld();
@@ -875,6 +876,31 @@ expect('bot-difficulty', hardK > easyK * 1.05, `hard killed easy ${hardK}x, easy
     slips += mev.filter((e) => e.type === 'slip').length;
   }
   expect('bots-turd', drops >= 6 && easyDrops >= 1, `${drops} turds dropped (${easyDrops} by easy bots), ${slips} slips in 2 min`);
+}
+
+// ---------- host toggles ----------
+{
+  let haz = 0, base = 0;
+  for (let seed = 1; seed <= 12; seed++) {
+    const off = generateWorld(seed, 10, false), on = generateWorld(seed, 10, true);
+    haz += off.fans.length + Array.from(off.grid!.haz).filter((h) => h !== H.None).length;
+    base += on.fans.length + Array.from(on.grid!.haz).filter((h) => h !== H.None).length;
+  }
+  expect('hazards-off', haz === 0 && base > 0, `${haz} hazard cells/fans with hazards off, ${base} with them on (12 maps)`);
+
+  const sx = matchWith(2, { mode: 'ffa', killLimit: 99, specials: false });
+  sx.m.start(mev);
+  tickMatch(sx, 12);
+  const boxes = sx.s.pickups.filter((k) => k.kind === 'box');
+  expect('specials-off', boxes.length > 0 && boxes.every((k) => !k.active) && sx.s.players.every((q) => q.special === 0), `${boxes.length} ? boxes, none active`);
+
+  const sp = createSim(sandbox, 1);
+  addPlayer(sp, sandbox, 'A', 0, false); addPlayer(sp, sandbox, 'B', 0, false);
+  sp.players[1].special = 3; sp.players[1].team = 1;
+  const sh = encodeShared(sp.players, [], '', null), hd = encodeHead(sh.flags, 7, 0, sp.players[0]);
+  const buf = new Uint8Array(hd.length + sh.bytes.length); buf.set(hd); buf.set(sh.bytes, hd.length);
+  const snap = decodeSnapshot(buf.buffer, 0)!;
+  expect('snapshot-special', snap.p[1][29] === 3 && snap.p[1][19] === 1 && snap.p[0][29] === 0, `remote special ${snap.p[1][29]}, team ${snap.p[1][19]}`);
 }
 
 expect('name-filter', cleanName('xXfuckXx') === 'Player' && cleanName('Grapes') === 'Grapes' && cleanName('  Jared  ') === 'Jared', 'blocklist on, false positives off');

@@ -21,11 +21,54 @@ export const THEMES: Theme[] = [
 ];
 const FAN_COLOR = 0x3b3f47;
 // [light, dark] checker per floor material. Grass is a deep blue-green: nothing like the gas.
-const FLOOR_COLORS: Record<number, [number, number]> = {
-  [FLOOR.Concrete]: [0x9a9da3, 0x7c7f86],
-  [FLOOR.Grass]: [0x3f9a5a, 0x35894e],
-  [FLOOR.Sand]: [0xe6cf94, 0xd9c083],
+const FLOOR_SHADES: Record<number, number[]> = {
+  [FLOOR.Concrete]: [0x8e9197, 0x888b91, 0x94979d, 0x7f8288, 0x9b9ea4, 0x85888e], // mottled grays
+  [FLOOR.Grass]: [0x3c9456, 0x398e52, 0x3f9a5a],
+  [FLOOR.Sand]: [0xe2ca8e, 0xdcc487, 0xe7d097, 0xd6bd80],
 };
+// cheap stable hash -> 0..1 (same arena always gets the same speckle)
+const hash2 = (x: number, z: number) => { const v = Math.sin(x * 127.1 + z * 311.7) * 43758.5453; return v - Math.floor(v); };
+const shade = (mat: number, x: number, z: number) => { const l = FLOOR_SHADES[mat]; return l[Math.floor(hash2(x, z) * l.length) % l.length]; };
+
+// grass: chunky low-poly tufts standing on the grass cells, swaying a little (visual only)
+function grassTufts(world: World): THREE.Object3D | null {
+  const g = world.grid;
+  if (!g) return null;
+  const spots: number[] = [];
+  for (let i = 0; i < g.n * g.n; i++) {
+    if (g.floor[i] !== FLOOR.Grass || g.type[i] !== C.Floor || g.haz[i] !== H.None) continue;
+    const c = cellCenter(g, i);
+    for (let k = 0; k < 9; k++) {
+      const hx = hash2(i + k * 7.3, k * 1.7), hz = hash2(k * 3.1, i + k * 5.9);
+      spots.push(c.x + (hx - 0.5) * CELL * 0.92, c.z + (hz - 0.5) * CELL * 0.92, 0.7 + hash2(i * 0.37, k) * 0.8);
+    }
+  }
+  if (!spots.length) return null;
+  const geo = new THREE.ConeGeometry(0.07, 0.26, 4, 1).translate(0, 0.13, 0);
+  const mat = toon({ color: 0xffffff });
+  const time = { value: 0 };
+  mat.onBeforeCompile = (sh) => {
+    sh.uniforms.uTime = time;
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nuniform float uTime;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\n#ifdef USE_INSTANCING\ntransformed.x += sin(uTime * 1.6 + instanceMatrix[3].x * 1.3 + instanceMatrix[3].z * 0.7) * 0.22 * position.y;\n#endif');
+  };
+  const n = spots.length / 3;
+  const im = new THREE.InstancedMesh(geo, mat, n);
+  const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), p = new THREE.Vector3(), sc = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0);
+  const tint = new THREE.Color();
+  for (let k = 0; k < n; k++) {
+    const s = spots[k * 3 + 2];
+    p.set(spots[k * 3], 0, spots[k * 3 + 1]);
+    q.setFromAxisAngle(up, s * 9);
+    sc.set(s, s * (0.8 + hash2(k, 3.3) * 0.7), s);
+    im.setMatrixAt(k, m4.compose(p, q, sc));
+    im.setColorAt(k, tint.setHex(k % 3 === 0 ? 0x5fc46e : k % 3 === 1 ? 0x4fb062 : 0x6fd07a));
+  }
+  im.computeBoundingSphere();
+  im.userData.tick = (t: number) => { time.value = t; };
+  return im;
+}
 const IRON = 0x2b2f38;
 const SKY_TOP = 0x2f7fe0;
 const BAR_STEP = 0.3; // m between fence bars
@@ -181,24 +224,24 @@ export function buildWorldMeshes(world: World): WorldView {
       const i = z * n + x;
       if (grid0.type[i] === C.Pit) continue;
       const x0 = grid0.origin + x * CELL, z0 = grid0.origin + z * CELL;
-      const col = FLOOR_COLORS[grid0.floor[i]][(x + z) & 1];
+      const mat = grid0.floor[i];
       const m = n + 1, c = z * m + x;
       const lumpy = grid0.sandW[c] | grid0.sandW[c + 1] | grid0.sandW[c + m] | grid0.sandW[c + m + 1];
-      if (!lumpy) {
-        floor.quad([x0, 0, z0 + CELL], [x0 + CELL, 0, z0 + CELL], [x0 + CELL, 0, z0], [x0, 0, z0], col);
-        continue;
-      }
-      const d = CELL / SUB;
-      const h = (px: number, pz: number) => sandHeight(world, px, pz);
-      for (let a = 0; a < SUB; a++) for (let b2 = 0; b2 < SUB; b2++) {
+      // every cell is a few patches, each its own shade: reads as texture, not as a checkerboard
+      const sub = lumpy ? SUB : mat === FLOOR.Grass ? 2 : 4;
+      const d = CELL / sub;
+      const h = (px: number, pz: number) => (lumpy ? sandHeight(world, px, pz) : 0);
+      for (let a = 0; a < sub; a++) for (let b2 = 0; b2 < sub; b2++) {
         const xa = x0 + a * d, xb = xa + d, za = z0 + b2 * d, zb = za + d;
-        floor.quad([xa, h(xa, zb), zb], [xb, h(xb, zb), zb], [xb, h(xb, za), za], [xa, h(xa, za), za], col);
+        floor.quad([xa, h(xa, zb), zb], [xb, h(xb, zb), zb], [xb, h(xb, za), za], [xa, h(xa, za), za], shade(mat, x * sub + a, z * sub + b2));
       }
     }
   } else {
     for (const b of world.boxes) if (b.kind === 'floor') floor.quad([b.min.x, 0, b.max.z], [b.max.x, 0, b.max.z], [b.max.x, 0, b.min.z], [b.min.x, 0, b.min.z], 0x8f9298);
   }
   if (floor.p.length) g.add(floor.mesh(toon({ vertexColors: true })));
+  const tufts = grassTufts(world);
+  if (tufts) g.add(tufts);
   if (solid.p.length) g.add(solid.mesh(toon({ vertexColors: true })));
 
   // pits: the void below the floor reads as a dark shaft
@@ -318,7 +361,7 @@ export function buildWorldMeshes(world: World): WorldView {
   return {
     group: g,
     sky: theme.sky,
-    update(dt, t) { for (const a of animators) a(dt, t); },
+    update(dt, t) { for (const a of animators) a(dt, t); tufts?.userData.tick(t); },
   };
 }
 

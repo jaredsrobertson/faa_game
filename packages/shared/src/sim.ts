@@ -155,6 +155,7 @@ export interface Sim {
   respawn: boolean;      // false in Last Sphere Standing rounds
   ring: number;          // stench ring safe radius; <= 0 = no ring
   gscale: number;        // gravity multiplier (low gravity mutator)
+  specials?: boolean;    // false: ? boxes stay away (host toggle)
   field: GasField | null;
   // client prediction only: turds to collide with (server's), and ones we already stepped on
   hazardTurds?: Turd[];
@@ -885,6 +886,7 @@ export function simStep(
 
   // ---- pickups ----
   for (const pk of sim.pickups) {
+    if (pk.kind === 'box' && sim.specials === false) { pk.active = false; continue; }
     if (!pk.active) {
       pk.t -= dt;
       if (pk.t <= 0) placePickup(sim, world, pk);

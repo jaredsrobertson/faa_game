@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { TUNING } from '../../shared/src/tuning';
 import type { World } from '../../shared/src/world';
 import { puffRadius, puffStrength, type SimPlayer, type SimEvent, type DeathCause, type PickupKind } from '../../shared/src/sim';
-import { sampleField } from '../../shared/src/gasfield';
+import { sampleField, unpackField } from '../../shared/src/gasfield';
 import type { PlayerInput } from '../../shared/src/physics';
 import { MODE_NAMES, MODE_DEFAULTS, defaultConfig, type Mode, type MatchConfig, type Results } from '../../shared/src/match';
 import { TEAM_COLORS, TEAM_NAMES, faceColor } from '../../shared/src/face';
@@ -327,6 +327,8 @@ function configHtml(cfg: MatchConfig, o: { modes: string[]; sel: string; editabl
     ${o.online ? stepper('maxp', 'Max players', String(cfg.maxPlayers)) : ''}
     ${stepper('bots', 'Bots', String(cfg.bots))}
     <div class="line"><span>Bot skill</span><span>${['EASY', 'NORMAL', 'HARD'].map((n, i) => btn(`diff:${i}`, n, cfg.difficulty === i)).join(' ')}</span></div>
+    <div class="line"><span>Special attacks</span><span>${btn('specials', cfg.specials !== false ? 'ON' : 'OFF', cfg.specials !== false)}</span></div>
+    <div class="line"><span>Hazards <small style="opacity:.6">fans, pads, slick</small></span><span>${btn('hazards', cfg.hazards !== false ? 'ON' : 'OFF', cfg.hazards !== false)}</span></div>
     <div class="line"><span>Low gravity</span><span>${btn('lowgrav', cfg.lowGravity ? 'ON' : 'OFF', cfg.lowGravity)}</span></div>
     ${o.online && o.editable ? '<div class="line"><span>Arena</span><span><button class="small" data-act="newmap">NEW ARENA</button></span></div>' : ''}
   </div>`;
@@ -344,6 +346,8 @@ function configPatch(cfg: MatchConfig, act: string, minBots: number): Partial<Ma
     case 'bots': return { bots: Math.max(minBots, Math.min(9, cfg.bots + d)) };
     case 'diff': return { difficulty: d };
     case 'lowgrav': return { lowGravity: !cfg.lowGravity };
+    case 'specials': return { specials: cfg.specials === false };
+    case 'hazards': return { hazards: cfg.hazards === false };
   }
   return null;
 }
@@ -688,7 +692,7 @@ function handleEvents(s: GameSource, events: SimEvent[]): void {
   const me = s.players[s.me];
   for (const e of events) {
     if (e.type === 'announce') { banner(e.text, e.big ? 2.4 : 1.6, '', true); continue; }
-    if (e.type === 'ignite') { igniteFx(s, e.x, e.y, e.z, e.cells); continue; }
+    if (e.type === 'ignite') { killcam.ignition(e.x, e.y, e.z, e.cells); igniteFx(s, e.x, e.y, e.z, e.cells); continue; }
     const mesh = meshes[e.id];
     if (!mesh) continue;
     switch (e.type) {
@@ -729,7 +733,7 @@ function handleEvents(s: GameSource, events: SimEvent[]): void {
           audio.death();
           const t = pun(e.cause, k?.name ?? null, 'you', roll);
           deathText = t.charAt(0).toUpperCase() + t.slice(1);
-          specId = e.by;
+          specId = e.by !== e.id ? e.by : -1;
         } else if (e.by === s.me) {
           audio.kill();
           hitMarker(true);
@@ -799,7 +803,7 @@ function handleEvents(s: GameSource, events: SimEvent[]): void {
 
 // ---------- kill cam ----------
 // burning gas: fireballs spread outward from where the match landed
-function igniteFx(s: GameSource, x: number, y: number, z: number, cells: number[]): void {
+function igniteFx(s: GameSource, x: number, y: number, z: number, cells: number[], inReplay = false): void {
   const f = s.field;
   fx.fire(x, y, z, 1.2, 0, 5);
   if (f) {
@@ -809,6 +813,7 @@ function igniteFx(s: GameSource, x: number, y: number, z: number, cells: number[
       fx.fire(cx, f.surf[i] + 0.3, cz, f.cell * 1.3, Math.hypot(cx - x, cz - z) * 0.03, per);
     }
   }
+  if (inReplay) return;
   audio.boom(at(x, z, 70), cells.length);
   const me = s.players[s.me];
   const d = Math.hypot(x - me.phys.x, z - me.phys.z);
@@ -816,13 +821,14 @@ function igniteFx(s: GameSource, x: number, y: number, z: number, cells: number[
 }
 
 // ---------- highlight reel (results screen) ----------
-const killcamEl = $('killcam');
+const killcamEl = $('killcam'), reelFade = $('reelfade');
+let reelField: GasField | null = null; // settled gas as recorded, shown during the reel
 const lastKillBy: number[] = [];
 let reelCaption = '';
 function showReel(on: boolean): void {
   document.body.classList.toggle('killcam', on);
   overlay.classList.toggle('reel', on);
-  if (!on) { killcamEl.classList.add('hidden'); reelCaption = ''; }
+  if (!on) { killcamEl.classList.add('hidden'); reelCaption = ''; reelFade.style.opacity = '0'; }
 }
 
 function showDamageDir(s: GameSource): void {
@@ -977,7 +983,6 @@ let frameAvg = 16;
 let resT = 0;
 const speedEl = $('speedlines'), vignetteEl = $('vignette');
 const frameEvents: SimEvent[] = [];
-const NO_SHOTS: never[] = [];
 const TITLE_POS: Pos = { vol: 0.3, pan: 0 };
 const farD: number[] = [], farSort: number[] = [];
 const gasSample = { d: 0, top: 0, surf: 0, owner: -1 };
@@ -1089,12 +1094,24 @@ function frame(now: number): void {
   }
 
   const replay = phase === 'results' ? killcam.step(dt) : null;
-  const clip = replay ? killcam.clip : null;
-  const cap = clip ? `REPLAY · ${clip.caption}` : '';
+  const cap = replay ? replay.clip.caption : '';
   if (cap !== reelCaption) {
     reelCaption = cap;
     killcamEl.textContent = cap;
     killcamEl.classList.toggle('hidden', !cap);
+  }
+  // animation time: slow motion in the reel slows everything on screen
+  const adt = replay ? dt * replay.speed : dt;
+  if (replay) {
+    reelFade.style.opacity = replay.fade.toFixed(2);
+    for (const g of replay.ignitions) igniteFx(s, g.x, g.y, g.z, g.cells, true);
+    if (s.field && (!reelField || reelField.n !== s.field.n)) {
+      reelField = { ...s.field, d: new Float32Array(s.field.d.length), owner: new Int8Array(s.field.owner.length) };
+    }
+    if (reelField && replay.gasNew) {
+      if (replay.gas) unpackField(replay.gas, reelField.d, reelField.owner);
+      else { reelField.d.fill(0); reelField.owner.fill(-1); }
+    }
   }
 
   let mx = 0, my = 0, mz = 0;
@@ -1107,7 +1124,7 @@ function frame(now: number): void {
     let slip = p.alive ? p.slipKind : 0;
     if (i === s.me) { mx = rp.x; my = rp.y; mz = rp.z; }
     if (replay) {
-      const q = KillCam.pose(replay, i);
+      const q = killcam.poseOf(replay, i);
       if (q) { rp.x = q.x; rp.y = q.y; rp.z = q.z; yaw = q.yaw; visible = q.visible; slip = q.slip; }
       else visible = false;
     }
@@ -1115,10 +1132,11 @@ function frame(now: number): void {
     mesh.setVisible(visible);
     mesh.setStatus(!replay && p.alive && p.protT > 0);
     if (!replay) popups.follow(i, rp.x, rp.y, rp.z);
+    popups.held(i, visible && !replay && i !== s.me ? p.special : 0, rp.x, rp.y, rp.z, clock);
     // sliding on a turd leaves a brown skid mark
     if (!replay && p.alive && p.slipKind === 1 && p.phys.grounded) fx.skid(i, rp.x, rp.y - TUNING.player.radius, rp.z);
     else fx.endSkid(i);
-    mesh.update(rp.x, rp.y, rp.z, yaw, p.phys.vx, p.phys.vz, p.phys.grounded, dt, s.world, cam.position, slip);
+    mesh.update(rp.x, rp.y, rp.z, yaw, p.phys.vx, p.phys.vz, p.phys.grounded, adt, s.world, cam.position, slip);
     mesh.setHp(p.hp / TUNING.hp.max);
   }
 
@@ -1131,57 +1149,38 @@ function frame(now: number): void {
       out[o + 3] = i === s.me ? input.yaw : rp2.yaw;
       out[o + 4] = p.alive && !p.gone ? 1 : 0;
       out[o + 5] = p.alive ? p.slipKind : 0;
-    }, s.puffs, puffRadius, puffStrength);
+    }, s.puffs, puffRadius, puffStrength, s.turds, s.shots, s.field);
   }
 
   gas.update(replay ? killcam.puffs(replay) : s.puffs, s.players, s.me, clock);
   if (s.field !== fogField) { fogField = s.field; gasFog.setField(fogField); }
-  gasFog.update(replay ? null : s.field, s.players, s.me, s.config.mode === 'tdm', clock);
-  turdMeshes.update(s.turds, clock);
+  gasFog.update(replay ? reelField : s.field, s.players, s.me, s.config.mode === 'tdm', clock);
+  turdMeshes.update(replay ? killcam.turds(replay) : s.turds, clock);
   pickupMeshes?.update(s.pickups, clock);
   worldView?.update(dt, clock);
-  fx.update(dt);
+  fx.update(adt);
   popups.update(dt);
-  popups.shotsUpdate(replay ? NO_SHOTS : s.shots, dt, clock);
+  popups.shotsUpdate(replay ? killcam.shots(replay) : s.shots, dt, clock);
   ringMesh.visible = s.match.ring > 0;
   if (ringMesh.visible) ringMesh.scale.set(s.match.ring, 1, s.match.ring);
   updateHud(s, dt);
 
-  // spectate (LSS, dead): orbit a living player
+  // dead: watch someone else until the respawn — your killer, or (last sphere standing) a survivor
   let camMode = input.camMode;
   spectateEl.textContent = '';
-  if (!me.alive && s.config.mode === 'lss' && phase !== 'warmup' && phase !== 'results') {
-    const alive = s.players.filter((p) => p.alive && !p.gone);
-    if (!alive.some((p) => p.id === specId)) specId = alive[0]?.id ?? -1;
-    if (specId >= 0) {
+  if (!me.alive && phase !== 'results') {
+    const ok = (id: number) => id >= 0 && id !== s.me && !!s.players[id]?.alive && !s.players[id].gone;
+    if (s.config.mode === 'lss' && phase !== 'warmup' && !ok(specId)) specId = s.players.find((p) => ok(p.id))?.id ?? -1;
+    if (ok(specId)) {
       s.pos(specId, rp);
       mx = rp.x; my = rp.y; mz = rp.z;
       camMode = 'third';
-      spectateEl.textContent = `spectating ${s.players[specId].name}`;
+      spectateEl.textContent = `watching ${s.players[specId].name}`;
     }
   }
 
-  if (replay) {
-    // reel: frame the killer in the foreground, looking at the victim
-    const k = clip && KillCam.pose(replay, clip.killer), v = clip && KillCam.pose(replay, clip.victim);
-    if (k && v) {
-      // stand on the arena-center side of the pair (never outside the fence), back far enough for both
-      const mx2 = (k.x + v.x) / 2, mz2 = (k.z + v.z) / 2, my2 = (k.y + v.y) / 2;
-      let ux = -mx2, uz = -mz2;
-      const ul = Math.hypot(ux, uz);
-      if (ul < 1) { ux = k.x - v.x; uz = k.z - v.z; } // pair at the center: look along the kill instead
-      const l = Math.hypot(ux, uz) || 1;
-      const back = Math.max(4.5, Math.hypot(k.x - v.x, k.z - v.z) * 0.9 + 3);
-      cam.position.set(mx2 + (ux / l) * back, Math.max(k.y, v.y) + 2.2, mz2 + (uz / l) * back);
-      // scoreboard sits on the left: aim left of the pair so the action lands right of center
-      const fx2 = -ux / l, fz2 = -uz / l; // camera forward (flat)
-      const rx2 = -fz2, rz2 = fx2;        // camera right
-      const shift = back * 0.38;
-      cam.lookAt(mx2 - rx2 * shift, my2 + 0.2, mz2 - rz2 * shift);
-    }
-  } else {
-    updateCamera(cam, camMode, mx, Math.max(my, -2), mz, input.yaw, input.pitch, s.world, dt);
-  }
+  if (replay) killcam.camera(cam, replay, dt);
+  else updateCamera(cam, camMode, mx, Math.max(my, -2), mz, input.yaw, input.pitch, s.world, dt);
   if (shakeT > 0) {
     shakeT -= dt;
     const k = shakeT * 0.5;

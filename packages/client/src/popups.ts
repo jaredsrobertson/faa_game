@@ -10,12 +10,15 @@ function popTexture(name: IconName, text: string, color: string): THREE.CanvasTe
   const key = `${name}|${text}|${color}`;
   let t = texCache.get(key);
   if (t) return t;
+  const FONT = '400 62px Gassy, "Arial Rounded MT Bold", Arial, sans-serif';
+  const probe = document.createElement('canvas').getContext('2d')!;
+  probe.font = FONT;
+  const w = probe.measureText(text).width;
   const c = document.createElement('canvas');
-  c.width = 384; c.height = 128;
+  c.width = Math.ceil(100 + 10 + w + 28); c.height = 128; // as wide as the label needs
   const ctx = c.getContext('2d')!;
-  ctx.font = '400 62px Gassy, "Arial Rounded MT Bold", Arial, sans-serif';
-  const w = ctx.measureText(text).width;
-  const x0 = (384 - (100 + 10 + w)) / 2;
+  ctx.font = FONT;
+  const x0 = 14;
   ctx.drawImage(icon(name), x0, 14, 100, 100);
   ctx.textBaseline = 'middle';
   ctx.lineJoin = 'round';
@@ -44,6 +47,7 @@ export class Popups {
   private pool: THREE.Sprite[] = [];
   private shots = new Map<number, { sprite: THREE.Sprite; seen: boolean }>();
   private group = new THREE.Group();
+  private helds = new Map<number, { sprite: THREE.Sprite; kind: number }>();
 
   constructor(scene: THREE.Scene) { scene.add(this.group); }
 
@@ -73,10 +77,25 @@ export class Popups {
       const k = p.t / LIFE;
       const grow = Math.min(1, p.t / 0.12);
       p.sprite.position.set(x, y + 0.95 + k * 0.7, z);
-      p.sprite.scale.set(2.7 * grow, 0.9 * grow, 1);
+      const img = (p.sprite.material as THREE.SpriteMaterial).map!.image as HTMLCanvasElement;
+      p.sprite.scale.set(0.9 * (img.width / img.height) * grow, 0.9 * grow, 1);
       (p.sprite.material as THREE.SpriteMaterial).opacity = k < 0.55 ? 1 : 1 - (k - 0.55) / 0.45;
       p.sprite.visible = true;
     }
+  }
+
+  // a special someone is holding, bobbing over their head (kind 0: nothing)
+  held(id: number, kind: number, x: number, y: number, z: number, time: number): void {
+    let h = this.helds.get(id);
+    if (h && h.kind !== kind) { this.release(h.sprite); this.helds.delete(id); h = undefined; }
+    if (!kind) return;
+    if (!h) {
+      h = { sprite: this.sprite(iconTexture(SPECIAL_ICON[kind] ?? 'box')), kind };
+      this.helds.set(id, h);
+    }
+    const s = 0.5 + Math.sin(time * 5 + id) * 0.04;
+    h.sprite.scale.set(s, s, 1);
+    h.sprite.position.set(x, y + 1.7 + Math.sin(time * 3 + id) * 0.06, z);
   }
 
   // thrown specials: ease toward the latest known spot
@@ -113,5 +132,7 @@ export class Popups {
     this.pops.length = 0;
     for (const e of this.shots.values()) this.release(e.sprite);
     this.shots.clear();
+    for (const h of this.helds.values()) this.release(h.sprite);
+    this.helds.clear();
   }
 }

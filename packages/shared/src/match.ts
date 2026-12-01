@@ -26,6 +26,8 @@ export interface MatchConfig {
   difficulty: number;  // 0 easy, 1 normal, 2 hard
   maxPlayers: number;
   lowGravity: boolean; // mutator
+  specials: boolean;   // ? boxes and special attacks
+  hazards: boolean;    // fans, jump pads, slick floor (changes the arena)
 }
 
 export const MODE_DEFAULTS: Record<Mode, Pick<MatchConfig, 'killLimit' | 'timeLimit' | 'rounds'>> = {
@@ -35,7 +37,7 @@ export const MODE_DEFAULTS: Record<Mode, Pick<MatchConfig, 'killLimit' | 'timeLi
 };
 
 export function defaultConfig(mode: Mode = 'ffa', bots = 5): MatchConfig {
-  return { mode, ...MODE_DEFAULTS[mode], bots, difficulty: 1, maxPlayers: 10, lowGravity: false };
+  return { mode, ...MODE_DEFAULTS[mode], bots, difficulty: 1, maxPlayers: 10, lowGravity: false, specials: true, hazards: true };
 }
 
 const clampInt = (v: unknown, lo: number, hi: number, d: number) => {
@@ -56,6 +58,8 @@ export function sanitizeConfig(raw: unknown, base: MatchConfig): MatchConfig {
     difficulty: clampInt(r.difficulty ?? def.difficulty, 0, 2, def.difficulty),
     maxPlayers: clampInt(r.maxPlayers ?? def.maxPlayers, 2, 10, def.maxPlayers),
     lowGravity: r.lowGravity === undefined ? !!def.lowGravity : !!r.lowGravity,
+    specials: r.specials === undefined ? def.specials !== false : !!r.specials,
+    hazards: r.hazards === undefined ? def.hazards !== false : !!r.hazards,
   };
 }
 
@@ -121,6 +125,7 @@ export class MatchController implements MatchView {
 
   applyMutators(): void {
     this.sim.gscale = gravityScale(this.config);
+    this.sim.specials = this.config.specials !== false;
   }
 
   get ring(): number { return this.sim.ring; }

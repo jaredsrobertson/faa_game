@@ -77,6 +77,7 @@ export class Room {
   private lastPickups = '';
   private lastTurds = '';
   private hadShots = false;
+  private hazards = true;
 
   constructor(
     readonly code: string,
@@ -86,7 +87,8 @@ export class Room {
     seed = (Math.random() * 1e9) | 0,
   ) {
     this.seed = seed;
-    this.world = generateWorld(seed, MAP_PLAYERS);
+    this.hazards = config.hazards !== false;
+    this.world = generateWorld(seed, MAP_PLAYERS, this.hazards);
     this.sim = createSim(this.world, seed);
     this.match = new MatchController(this.sim, this.world, config);
     this.syncBots();
@@ -237,7 +239,7 @@ export class Room {
     this.lastTurds = '';
     return {
       t: 'welcome', code: this.code, you: id, token: this.slots[id].token,
-      seed: this.seed, mapPlayers: MAP_PLAYERS, tick: this.tick,
+      seed: this.seed, mapPlayers: MAP_PLAYERS, hz: this.hazards, tick: this.tick,
       roster: this.roster(), room: this.info(), match: packMatch(this.match),
       results: this.match.phase === 'results' ? this.match.results : null,
       kinds: this.sim.pickups.map((pk) => pk.kind),
@@ -248,17 +250,19 @@ export class Room {
 
   configChanged(): void {
     this.match.applyMutators();
+    if ((this.config.hazards !== false) !== this.hazards) this.newMap(this.seed); // same arena, with / without hazards
   }
 
   // new arena: same players, same pickup list
   newMap(seed = (Math.random() * 1e9) | 0): void {
     this.seed = seed;
-    this.world = generateWorld(seed, MAP_PLAYERS);
+    this.hazards = this.config.hazards !== false;
+    this.world = generateWorld(seed, MAP_PLAYERS, this.hazards);
     this.match.world = this.world;
     resetWorld(this.sim, this.world);
     this.lastPickups = '';
     this.lastTurds = '';
-    this.broadcast(JSON.stringify({ t: 'map', seed, mapPlayers: MAP_PLAYERS }));
+    this.broadcast(JSON.stringify({ t: 'map', seed, mapPlayers: MAP_PLAYERS, hz: this.hazards }));
   }
 
   startMatch(): void {

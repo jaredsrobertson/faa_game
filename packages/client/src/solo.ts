@@ -31,7 +31,7 @@ export class SoloGame implements GameSource {
   // free: no match — just the arena (and any bots), forever
   constructor(readonly seed: number, readonly config: MatchConfig, name: string, face: Face, readonly free = false) {
     const n = config.bots + 1;
-    this.world = generateWorld(seed, n);
+    this.world = generateWorld(seed, n, config.hazards !== false);
     this.sim = createSim(this.world, seed);
     this.faces = [face];
     addPlayer(this.sim, this.world, name, faceColor(face), false);

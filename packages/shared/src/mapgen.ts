@@ -21,18 +21,19 @@ function emptyGrid(n: number): Grid {
   };
 }
 
-export function generateWorld(seed: number, players: number): World {
+// hazards=false: same kind of arena without fans, jump pads or slick floor
+export function generateWorld(seed: number, players: number, hazards = true): World {
   const n = players <= 4 ? 18 : 28; // 45 m / 70 m arenas
   const rng = mulberry32(seed);
   const fourWay = rng() < 0.5;
   for (let attempt = 0; attempt < 80; attempt++) {
-    const g = tryGrid(n, rng, fourWay);
+    const g = tryGrid(n, rng, fourWay, hazards);
     if (validateGrid(g)) return buildWorld(g, seed, rng);
   }
   return buildWorld(emptyGrid(n), seed, rng); // fallback: open room
 }
 
-function tryGrid(n: number, rng: () => number, fourWay: boolean): Grid {
+function tryGrid(n: number, rng: () => number, fourWay: boolean, hazards: boolean): Grid {
   const g = emptyGrid(n);
   const qx = n / 2, qz = fourWay ? n / 2 : n;
   const ri = (a: number, b: number) => a + Math.floor(rng() * (b - a + 1));
@@ -151,6 +152,7 @@ function tryGrid(n: number, rng: () => number, fourWay: boolean): Grid {
     }
   }
 
+  if (hazards) {
   // ---- fan: housing on the arena edge, wind blowing inward ----
   if (rng() < 0.65) {
     for (let tries = 0; tries < 20; tries++) {
@@ -191,6 +193,7 @@ function tryGrid(n: number, rng: () => number, fourWay: boolean): Grid {
     break;
   }
 
+  }
   return g;
 }
 

@@ -38,7 +38,7 @@ export function encodeShared(players: SimPlayer[], puffs: Puff[], json: string, 
   for (const p of players) {
     const ph = p.phys;
     v.setUint8(o, (ph.grounded ? 1 : 0) | (p.alive ? 2 : 0) | (p.farting ? 4 : 0) | (p.gone ? 8 : 0) | (p.protT > 0 ? 16 : 0) | ((p.slipKind & 3) << 5));
-    v.setUint8(o + 1, p.team + 1);
+    v.setUint8(o + 1, (p.team + 1) | ((p.special & 3) << 2));
     v.setInt16(o + 2, i16(ph.x * 100)); v.setInt16(o + 4, i16(ph.y * 100)); v.setInt16(o + 6, i16(ph.z * 100));
     v.setInt16(o + 8, i16(wrap(ph.yaw) * 10000));
     v.setInt8(o + 10, i8(ph.vx * 4)); v.setInt8(o + 11, i8(ph.vz * 4));
@@ -108,7 +108,8 @@ export function decodeSnapshot(buf: ArrayBuffer, me: number): Snapshot | null {
     a[8] = v.getUint8(o + 12);
     a[14] = v.getUint8(o + 13); a[15] = v.getUint8(o + 14);
     a[16] = -1; a[17] = -1;
-    a[19] = v.getUint8(o + 1) - 1;
+    a[19] = (v.getUint8(o + 1) & 3) - 1;
+    a[29] = (v.getUint8(o + 1) >> 2) & 3;
     a[22] = (fl >> 5) & 3;
     a[23] = fl & 16 ? 1 : 0;
     a[24] = v.getUint8(o + 15);

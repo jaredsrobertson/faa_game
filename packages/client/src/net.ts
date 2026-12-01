@@ -177,7 +177,7 @@ export class NetGame implements GameSource {
         if (Number(m.n) === this.pingN) { const v = (this.now() - this.pingAt) / 1000; this.rtt = this.rtt ? this.rtt + (v - this.rtt) * 0.3 : v; }
         return;
       }
-      case 'map': return this.setWorld(Number(m.seed), Number(m.mapPlayers));
+      case 'map': return this.setWorld(Number(m.seed), Number(m.mapPlayers), m.hz !== false);
       case 'chat': {
         const id = Number(m.id);
         this.chat.push({ id, name: id >= 0 ? this.players[id]?.name ?? '?' : '', text: String(m.text) });
@@ -192,10 +192,12 @@ export class NetGame implements GameSource {
     }
   }
 
-  private setWorld(seed: number, mapPlayers: number): void {
-    if (this.world && this.seed === seed) return;
+  private hazards = true;
+  private setWorld(seed: number, mapPlayers: number, hazards: boolean): void {
+    if (this.world && this.seed === seed && this.hazards === hazards) return;
     this.seed = seed;
-    this.world = generateWorld(seed, mapPlayers);
+    this.hazards = hazards;
+    this.world = generateWorld(seed, mapPlayers, hazards);
     this.puffs.length = 0;
     this.puffQueue.length = 0;
     this.snaps.length = 0;
@@ -219,7 +221,7 @@ export class NetGame implements GameSource {
   }
 
   private onWelcome(m: Record<string, unknown>): void {
-    this.setWorld(Number(m.seed), Number(m.mapPlayers));
+    this.setWorld(Number(m.seed), Number(m.mapPlayers), m.hz !== false);
     this.me = Number(m.you);
     this.code = String(m.code);
     this.token = String(m.token);
