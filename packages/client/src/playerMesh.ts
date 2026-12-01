@@ -75,7 +75,7 @@ export class PlayerMesh {
   private blink = false;
   private time = 0;
   private pivot = new THREE.Group();
-  private tilt = 0;
+  private flipT = -1; // s into a slip backflip; -1 = not flipping
   private faceGroup = new THREE.Group();
   private faceMat = toon({ transparent: true, depthWrite: false });
   private faceTex: THREE.Texture | null = null;
@@ -215,11 +215,16 @@ export class PlayerMesh {
     this.pivot.rotation.y = yaw;
     this.time += dt;
     this.bob.visible = !this.blink || Math.floor(this.time * 14) % 2 === 0;
-    // slip pose: 1 slide = pitched forward, 2 fall = sat on the butt, face up
-    const lean = slip === 1 ? -0.55 : slip === 2 ? 1.05 : 0;
-    this.tilt += (lean - this.tilt) * Math.min(1, dt * (slip ? 14 : 6));
-    this.pivot.rotation.x = this.tilt;
-    if (slip === 2) this.hurtT = Math.max(this.hurtT, 0.2);
+    // turd slip: feet out, full backflip, land on your feet (TUNING.turd.fallTime)
+    if (slip && this.flipT < 0) this.flipT = 0;
+    if (this.flipT >= 0) {
+      this.flipT += dt;
+      const k = Math.min(1, this.flipT / (TUNING.turd.fallTime * 0.85));
+      const e = k * k * (3 - 2 * k);
+      this.pivot.rotation.x = e * Math.PI * 2; // + = face tips up and over the back
+      this.hurtT = Math.max(this.hurtT, 0.15);
+      if (k >= 1 && !slip) { this.flipT = -1; this.pivot.rotation.x = 0; this.sq.y.v += 3; }
+    }
     const speed = Math.hypot(vx, vz);
 
     // bounce: idle breathing hop + speed-scaled hop, grounded only

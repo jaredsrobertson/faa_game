@@ -538,6 +538,28 @@ for (const seed of [777, 2, 3, 4, 5, 6]) {
 }
 expect('bot-difficulty', hardK > easyK * 1.05, `hard killed easy ${hardK}x, easy killed hard ${easyK}x`);
 
+// mega fires even while holding fart (the drain used to eat the full bar first)
+{
+  const ms = createSim(sandbox, 31);
+  const a1 = addPlayer(ms, sandbox, 'A', 0, false);
+  place(a1, 5, 0.5, 5); a1.bar = 100; a1.protT = 0;
+  const evm: SimEvent[] = [];
+  simStep(ms, [{ ...still(), fart: true, mega: true }], sandbox, DT, evm);
+  expect('mega-while-farting', evm.some((e) => e.type === 'mega') && a1.bar === 0, `mega fired, bar=${a1.bar}`);
+}
+
+// turd slip: control back in 1 s, with a hop for the backflip
+{
+  const ts = createSim(sandbox, 32);
+  const v1 = addPlayer(ts, sandbox, 'V', 0, false), o1 = addPlayer(ts, sandbox, 'O', 0, false);
+  place(v1, 5, 0.5, 5); place(o1, -20, 0.5, -20); v1.protT = 0;
+  ts.turds.push({ id: 1, owner: o1.id, x: 5, y: 0.2, z: 5, vx: 0, vy: 0, vz: 0, landed: true, bounced: true, kind: 2, life: 30 });
+  let t = 0, maxY = 0;
+  simStep(ts, [still(), null], sandbox, DT, []);
+  while (v1.slipKind !== 0 && t < 3) { simStep(ts, [still(), null], sandbox, DT, []); t += DT; maxY = Math.max(maxY, v1.phys.y); }
+  expect('slip-one-second', Math.abs(t - TUNING.turd.fallTime) < 0.07 && maxY > 0.9, `control back after ${t.toFixed(2)} s, hopped to ${maxY.toFixed(2)} m`);
+}
+
 // ---------- arena fence: gaps, jump height, edge kills ----------
 {
   let withGaps = 0;
@@ -559,10 +581,10 @@ expect('bot-difficulty', hardK > easyK * 1.05, `hard killed easy ${hardK}x, easy
   }
   const es = createSim(fw, 21);
   const p = addPlayer(es, fw, 'P', 0, false), q = addPlayer(es, fw, 'Q', 0, false);
-  // jumping + fart-gliding into the fence: stays in
-  place(p, fx, 0.5, -S + 1.2, 0); p.bar = 100; p.protT = 0;
+  // plain jumping into the fence: stays in (fart-boosting over it is allowed — your own fault)
+  place(p, fx, 0.5, -S + 1.2, 0); p.protT = 0;
   const ev1: SimEvent[] = [];
-  for (let i = 0; i < 60; i++) simStep(es, [{ ...still(0), forward: 1, jump: true, fart: true }, null], fw, DT, ev1);
+  for (let i = 0; i < 60; i++) simStep(es, [{ ...still(0), forward: 1, jump: true }, null], fw, DT, ev1);
   expect('fence-blocks-jump', p.alive && p.phys.z > -S, `still inside at z=${p.phys.z.toFixed(2)}`);
   // low gravity: hop the fence, fall off, edge death
   es.gscale = TUNING.mutators.lowGravity;

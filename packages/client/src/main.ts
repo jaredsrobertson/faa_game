@@ -141,7 +141,7 @@ function clearScene(): void {
   gasFog.setField(null); fogField = null;
   fx.clear();
   killcam.reset();
-  endKillcam();
+  showReel(false);
   announcer.reset();
   bannerQueue.length = 0;
 }
@@ -672,13 +672,21 @@ function handleEvents(s: GameSource, events: SimEvent[]): void {
         const v = s.players[e.id];
         const k = e.by >= 0 ? s.players[e.by] : null;
         const roll = Math.random();
-        feed(pun(e.cause, k?.name ?? null, v.name, roll), e.id === s.me || e.by === s.me);
+        const line = pun(e.cause, k?.name ?? null, v.name, roll);
+        feed(line, e.id === s.me || e.by === s.me);
+        // highlight reel: every credited kill is a candidate clip, the juicy ones score higher
+        if (k && e.by !== e.id && e.cause !== 'ring') {
+          const chain = clock - (lastKillBy[e.by] ?? -9) < 4;
+          lastKillBy[e.by] = clock;
+          const score = 1 + (e.cause === 'mega' ? 1 : 0) + (e.cause === 'edge' || e.cause === 'pit' || e.cause === 'turd' ? 2 : 0)
+            + (chain ? 2 : 0) + (e.id === s.me || e.by === s.me ? 3 : 0);
+          killcam.kill(e.by, e.id, line, score);
+        }
         if (e.id === s.me) {
           audio.death();
           const t = pun(e.cause, k?.name ?? null, 'you', roll);
           deathText = t.charAt(0).toUpperCase() + t.slice(1);
           specId = e.by;
-          if (k && e.by !== s.me && e.cause !== 'ring' && s.config.mode !== 'lss') startKillcam(e.by, e.id);
         } else if (e.by === s.me) {
           audio.kill();
           hitMarker(true);
@@ -690,7 +698,7 @@ function handleEvents(s: GameSource, events: SimEvent[]): void {
         break;
       }
       case 'respawn':
-        if (e.id === s.me) { input.yaw = s.players[e.id].phys.yaw; input.pitch = -0.15; endKillcam(); }
+        if (e.id === s.me) { input.yaw = s.players[e.id].phys.yaw; input.pitch = -0.15; }
         break;
       case 'jump': if (e.id === s.me) audio.jump(); break;
       case 'land': mesh.land(e.impact); break;
@@ -731,20 +739,15 @@ function handleEvents(s: GameSource, events: SimEvent[]): void {
 }
 
 // ---------- kill cam ----------
+// ---------- highlight reel (results screen) ----------
 const killcamEl = $('killcam');
-function startKillcam(killer: number, victim: number): void {
-  if (!killcam.begin(killer, victim)) return;
-  document.body.classList.add('killcam');
-  killcamEl.classList.remove('hidden');
-  killcamEl.innerHTML = `KILL CAM · ${esc(src?.players[killer]?.name ?? '?')}<br><small>click or space to skip</small>`;
+const lastKillBy: number[] = [];
+let reelCaption = '';
+function showReel(on: boolean): void {
+  document.body.classList.toggle('killcam', on);
+  overlay.classList.toggle('reel', on);
+  if (!on) { killcamEl.classList.add('hidden'); reelCaption = ''; }
 }
-function endKillcam(): void {
-  killcam.stop();
-  document.body.classList.remove('killcam');
-  killcamEl.classList.add('hidden');
-}
-window.addEventListener('mousedown', () => { if (killcam.active) endKillcam(); });
-window.addEventListener('keydown', (e) => { if (killcam.active && e.code === 'Space') endKillcam(); });
 
 function showDamageDir(s: GameSource): void {
   const me = s.players[s.me];
@@ -888,7 +891,7 @@ const TITLE_POS: Pos = { vol: 0.3, pan: 0 };
 const farD: number[] = [], farSort: number[] = [];
 const gasSample = { d: 0, top: 0, surf: 0, owner: -1 };
 const idle = (): PlayerInput => ({ forward: 0, strafe: 0, yaw: input.yaw, jump: false });
-const sample = (): PlayerInput => (input.active && document.activeElement !== chatInput && !killcam.active ? input.sample() : idle());
+const sample = (): PlayerInput => (input.active && document.activeElement !== chatInput ? input.sample() : idle());
 
 // dynamic resolution: drop render scale when frames run long, recover when there's headroom
 function adaptResolution(rawDt: number): void {
@@ -969,6 +972,8 @@ function frame(now: number): void {
   const phase = s.match.phase;
   if (phase !== lastPhase) {
     if (phase === 'results' && input.playing) input.pause();
+    if (phase === 'results') showReel(killcam.startReel());
+    else if (lastPhase === 'results') { killcam.reset(); showReel(false); }
     if (phase === 'countdown' || (phase === 'playing' && lastPhase === 'warmup')) announcer.reset();
     lastPhase = phase;
     refreshMenu();
@@ -992,8 +997,14 @@ function frame(now: number): void {
     audio.setFarting(p.id, on, on ? (p.id === s.me ? HERE : at(p.phys.x, p.phys.z)) : undefined);
   }
 
-  const replay = killcam.step(dt);
-  if (killcam.active === false && document.body.classList.contains('killcam')) endKillcam();
+  const replay = phase === 'results' ? killcam.step(dt) : null;
+  const clip = replay ? killcam.clip : null;
+  const cap = clip ? `REPLAY · ${clip.caption}` : '';
+  if (cap !== reelCaption) {
+    reelCaption = cap;
+    killcamEl.textContent = cap;
+    killcamEl.classList.toggle('hidden', !cap);
+  }
 
   let mx = 0, my = 0, mz = 0;
   for (let i = 0; i < s.players.length; i++) {
@@ -1019,8 +1030,8 @@ function frame(now: number): void {
     mesh.setHp(p.hp / TUNING.hp.max);
   }
 
-  // record what's on screen for the kill cam (not while replaying)
-  if (!replay) {
+  // record the match for the highlight reel
+  if (live) {
     killcam.record(dt, s.players.length, (i, out, o) => {
       const p = s.players[i];
       s.pos(i, rp2);
@@ -1033,7 +1044,7 @@ function frame(now: number): void {
 
   gas.update(replay ? killcam.puffs(replay) : s.puffs, s.players, s.me, clock);
   if (s.field !== fogField) { fogField = s.field; gasFog.setField(fogField); }
-  gasFog.update(s.field, s.players, s.me, s.config.mode === 'tdm', clock);
+  gasFog.update(replay ? null : s.field, s.players, s.me, s.config.mode === 'tdm', clock);
   turdMeshes.update(s.turds, clock);
   pickupMeshes?.update(s.pickups, clock);
   worldView?.update(dt, clock);
@@ -1057,15 +1068,22 @@ function frame(now: number): void {
   }
 
   if (replay) {
-    // frame the killer in the foreground, looking at the victim
-    const k = KillCam.pose(replay, killcam.killer), v = KillCam.pose(replay, killcam.victim);
+    // reel: frame the killer in the foreground, looking at the victim
+    const k = clip && KillCam.pose(replay, clip.killer), v = clip && KillCam.pose(replay, clip.victim);
     if (k && v) {
-      let dx = v.x - k.x, dz = v.z - k.z;
-      const d = Math.hypot(dx, dz) || 1;
-      dx /= d; dz /= d;
-      const side = 0.9;
-      cam.position.set(k.x - dx * 3.2 - dz * side, Math.max(k.y, v.y) + 1.8, k.z - dz * 3.2 + dx * side);
-      cam.lookAt((k.x + v.x) / 2, (k.y + v.y) / 2 + 0.3, (k.z + v.z) / 2);
+      // stand on the arena-center side of the pair (never outside the fence), back far enough for both
+      const mx2 = (k.x + v.x) / 2, mz2 = (k.z + v.z) / 2, my2 = (k.y + v.y) / 2;
+      let ux = -mx2, uz = -mz2;
+      const ul = Math.hypot(ux, uz);
+      if (ul < 1) { ux = k.x - v.x; uz = k.z - v.z; } // pair at the center: look along the kill instead
+      const l = Math.hypot(ux, uz) || 1;
+      const back = Math.max(4.5, Math.hypot(k.x - v.x, k.z - v.z) * 0.9 + 3);
+      cam.position.set(mx2 + (ux / l) * back, Math.max(k.y, v.y) + 2.2, mz2 + (uz / l) * back);
+      // scoreboard sits on the left: aim left of the pair so the action lands right of center
+      const fx2 = -ux / l, fz2 = -uz / l; // camera forward (flat)
+      const rx2 = -fz2, rz2 = fx2;        // camera right
+      const shift = back * 0.38;
+      cam.lookAt(mx2 - rx2 * shift, my2 + 0.2, mz2 - rz2 * shift);
     }
   } else {
     updateCamera(cam, camMode, mx, Math.max(my, -2), mz, input.yaw, input.pitch, s.world, dt);

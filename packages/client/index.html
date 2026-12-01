@@ -70,9 +70,13 @@
     -webkit-mask: radial-gradient(circle, transparent 38%, #000 75%); mask: radial-gradient(circle, transparent 38%, #000 75%);
   }
   #vignette { position: fixed; inset: 0; pointer-events: none; opacity: 0; box-shadow: inset 0 0 160px 50px rgba(110,140,40,.8); }
-  #killcam { position: fixed; left: 50%; bottom: 46px; text-align: center; transform: translateX(-50%); font-size: 16px; letter-spacing: 3px; padding: 4px 16px; border-radius: 8px; background: rgba(160,30,20,.7); }
+  #killcam { position: fixed; left: 50%; top: 18px; bottom: auto; z-index: 11; text-align: center; max-width: 80vw; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; transform: translateX(-50%); font-size: 16px; letter-spacing: 3px; padding: 4px 16px; border-radius: 8px; background: rgba(160,30,20,.7); }
   #killcam small { letter-spacing: 1px; opacity: .8; font-size: 11px; }
-  body.killcam #hud, body.killcam #crosshair { opacity: 0; }
+  body.killcam #hud, body.killcam #crosshair, body.killcam #matchbar, body.killcam #score, body.killcam #feed, body.killcam #banner, body.killcam #death { opacity: 0; }
+  /* results over the highlight reel: clear backdrop, scoreboard on its own panel low on screen */
+  #overlay.reel { background: linear-gradient(90deg, rgba(10,18,32,.7), rgba(10,18,32,0) 55%); justify-content: center; align-items: flex-start; padding-left: 3vw; }
+  #overlay.reel #seed { display: none; }
+  #overlay.reel #results { background: rgba(14,22,36,.82); border-radius: 14px; padding: 12px 22px; backdrop-filter: blur(2px); }
   #banner .sub { display: block; font-size: 15px; letter-spacing: 1px; opacity: .85; }
   #hud {
     position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%);

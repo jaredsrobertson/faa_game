@@ -332,7 +332,8 @@ export class GasFog {
   update(f: GasField | null, players: SimPlayer[], me: number, teams: boolean, time: number): void {
     this.uniforms.uTime.value = time;
     this.uniforms.uTeams.value = teams ? 1 : 0;
-    if (!f || !this.fieldTex || f.n !== this.n) return;
+    if (!f) { this.hasGas = false; if (this.sheet) this.sheet.visible = false; return; } // e.g. highlight reel
+    if (!this.fieldTex || f.n !== this.n) return;
     const data = this.fieldData, inv = 255 / G.maxDensity;
     let any = false;
     for (let i = 0; i < f.d.length; i++) {

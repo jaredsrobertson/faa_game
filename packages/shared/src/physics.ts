@@ -105,13 +105,6 @@ export function resolveWorld(s: PlayerState, world: World): void {
         if (m === 0) s.x = b.min.x - r; else if (m === 1) s.x = b.max.x + r;
         else if (m === 2) s.z = b.min.z - r; else if (m === 3) s.z = b.max.z + r;
         else s.y = b.max.y + r;
-      } else if (ny > 0 && ny < 0.7 * d && nx * nx + nz * nz > 1e-12) {
-        // a ledge edge below our center (fence top, crate rim): push straight out sideways.
-        // Pushing along the slanted normal would let speed into the edge climb us over it.
-        const hd = Math.hypot(nx, nz);
-        const out = Math.sqrt(r * r - ny * ny) - hd;
-        nx /= hd; nz /= hd; ny = 0;
-        s.x += nx * out; s.z += nz * out;
       } else {
         const push = (r - d) / d;
         s.x += nx * push; s.y += ny * push; s.z += nz * push;

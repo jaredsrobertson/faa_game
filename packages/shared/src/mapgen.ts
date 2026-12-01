@@ -322,25 +322,30 @@ function buildWorld(g: Grid, seed: number, rng: () => number): World {
   for (const c of chosen) spawns.push({ x: c.x, y: 1, z: c.z });
   if (spawns.length === 0) spawns.push({ x: 0, y: 1, z: 0 });
 
-  // fence gaps: two per side, mirrored, the same cells on all four sides (fair on symmetric maps).
-  // Only where the edge cell is plain floor, and not right next to a spawn.
+  // fence gaps: two 7.5 m openings per side, mirrored, the same cells on all four sides (fair on
+  // symmetric maps). Real hazards: wide enough to blast someone through. Not right next to a spawn.
+  const GAP = 3;
   const edgeCell = (side: number, k: number) => (side === 0 ? k : side === 1 ? (n - 1) * n + k : side === 2 ? k * n : k * n + n - 1);
-  const gapOk = (k: number, strict: boolean) => {
-    for (let side = 0; side < 4; side++) {
-      const i = edgeCell(side, k);
-      if (g.type[i] !== C.Floor || g.haz[i] !== H.None) return false;
-      if (strict) {
-        const c = cellCenter(g, i);
-        if (spawns.some((sp) => Math.hypot(sp.x - c.x, sp.z - c.z) < 4)) return false;
+  const spanOk = (k0: number, strict: boolean) => {
+    for (let k = k0; k < k0 + GAP; k++) {
+      for (let side = 0; side < 4; side++) {
+        const i = edgeCell(side, k);
+        if (g.type[i] !== C.Floor && g.type[i] !== C.Pit) return false; // open floor (or a pit) only
+        if (g.haz[i] !== H.None) return false;
+        if (strict) {
+          const c = cellCenter(g, i);
+          if (spawns.some((sp) => Math.hypot(sp.x - c.x, sp.z - c.z) < 4)) return false;
+        }
       }
     }
     return true;
   };
   const gaps = new Array<boolean>(n).fill(false);
-  const lo = 3, hi = Math.floor(n / 2) - 2;
-  const order = Array.from({ length: hi - lo + 1 }, (_, j) => lo + j).sort(() => rng() - 0.5);
-  const pick = order.find((k) => gapOk(k, true) && gapOk(n - 1 - k, true)) ?? order.find((k) => gapOk(k, false) && gapOk(n - 1 - k, false));
-  if (pick !== undefined) { gaps[pick] = true; gaps[n - 1 - pick] = true; }
+  const lo = 2, hi = Math.floor((n - GAP * 2) / 2) - 1; // the mirrored span never overlaps
+  const order = Array.from({ length: Math.max(0, hi - lo + 1) }, (_, j) => lo + j).sort(() => rng() - 0.5);
+  const mirror = (k: number) => n - GAP - k;
+  const pick = order.find((k) => spanOk(k, true) && spanOk(mirror(k), true)) ?? order.find((k) => spanOk(k, false) && spanOk(mirror(k), false));
+  if (pick !== undefined) for (let j = 0; j < GAP; j++) { gaps[pick + j] = true; gaps[mirror(pick) + j] = true; }
   boxes.push(...fenceBoxes(S, n, gaps));
 
   return { boxes, ramps, pits, fans, spawns, grid: g, seed, theme: Math.floor(rng() * THEME_COUNT) };

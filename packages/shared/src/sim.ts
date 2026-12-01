@@ -499,6 +499,8 @@ function turdStep(sim: Sim, p: SimPlayer, events: SimEvent[], predict: boolean):
       p.slipKind = SLIP_FALL;
       p.slipT = T.fallTime;
     }
+    p.phys.vy = T.flipHop; // feet fly out: hop for the backflip
+    p.phys.grounded = false;
     p.lastSlipT = sim.time;
     p.lastDamager = t.owner;
     p.lastDamageT = sim.time;
@@ -554,20 +556,23 @@ export function stepOnePlayer(
     events.push({ type: 'turd', id: p.id });
   }
 
-  // fart bar
-  p.farting = !!raw.fart && p.bar > 0;
-  if (p.farting) p.bar = Math.max(0, p.bar - (100 / F.drainTime) * dt);
-  else p.bar = Math.min(100, p.bar + (100 / F.chargeTime) * dt);
-
-  // mega request + input buffer
+  // mega request + input buffer. Checked BEFORE the fart drains the bar, so holding fart
+  // and right-clicking on a full bar always fires the mega.
+  let megaNow = false;
   if (raw.mega) p.megaReqT = 0;
   else if (p.megaReqT >= 0) p.megaReqT += dt;
   if (p.megaReqT >= 0 && p.megaReqT <= M.inputBuffer && p.bar >= 100) {
     fireMega(sim, p, world, events, predict);
     p.megaReqT = -1;
+    megaNow = true;
   } else if (p.megaReqT > M.inputBuffer) {
     p.megaReqT = -1;
   }
+
+  // fart bar
+  p.farting = !!raw.fart && p.bar > 0 && !megaNow;
+  if (p.farting) p.bar = Math.max(0, p.bar - (100 / F.drainTime) * dt);
+  else if (!megaNow) p.bar = Math.min(100, p.bar + (100 / F.chargeTime) * dt);
 
   // physics
   const chili = p.chiliT > 0 ? PK.chiliMul : 1;

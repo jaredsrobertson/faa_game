@@ -107,7 +107,7 @@ export class TitleScene {
     cam.lookAt(s.x, 0.75, s.z);
   }
 
-  // farts are a rare treat: ~10% as often as the old title screen, fading out after a while
+  // farts: ~30% as often as the original title screen, fading out after a while
   private fartChance(base: number): number {
     const k = Math.max(0, Math.min(1, (FART_STOP_AT - this.shownT) / FART_FADE));
     return base * k;
@@ -116,17 +116,17 @@ export class TitleScene {
   private start(c: Char): void {
     c.t = 0;
     const roll = Math.random();
-    if (roll < this.fartChance(0.02)) { c.act = 'fart'; return; }
+    if (roll < this.fartChance(0.06)) { c.act = 'fart'; return; }
     if (roll < 0.3) { c.act = 'spin'; c.spin = Math.PI * 2 * (Math.random() < 0.5 ? 1 : -1); }
     else if (roll < 0.62) {
       c.act = 'jump';
       c.vy = 7.5;
-      if (Math.random() < this.fartChance(0.03)) { c.vy = 9.5; c.farting = true; } // fart-boosted jump
+      if (Math.random() < this.fartChance(0.09)) { c.vy = 9.5; c.farting = true; } // fart-boosted jump
     } else {
       // turn around and show off the butt (sometimes with a fart aimed at the camera)
       c.act = 'moon';
       c.spin = wrapAngle(FACING + Math.PI - c.yaw);
-      c.moonFart = Math.random() < this.fartChance(0.06);
+      c.moonFart = Math.random() < this.fartChance(0.18);
     }
   }
 

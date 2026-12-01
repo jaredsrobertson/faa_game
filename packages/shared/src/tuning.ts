@@ -100,9 +100,10 @@ export const TUNING = {
     radius: 0.18,
     triggerR: 1.15,       // m: step this close (xz) to trigger
     slipChance: 0.5,      // chance of slide; otherwise fall on butt (rolled when dropped)
-    slideSpeed: 13,       // m/s, no control, no friction
-    slideDist: 7,         // m
-    fallTime: 2,          // s sitting on your butt, can't move
+    slideSpeed: 7,        // m/s, no control, no friction
+    slideDist: 7,         // m (= 1 s of sliding)
+    fallTime: 1,          // s from slip to control again (feet out, backflip, land)
+    flipHop: 5.5,         // m/s up when your feet fly out (the backflip's hang time)
     pitCredit: 3,         // s after slipping a pit death counts as a turd kill
   },
   hazards: {
