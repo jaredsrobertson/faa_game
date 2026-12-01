@@ -13,8 +13,8 @@ const CHEEK_R = 0.19;
 const HURT_TIME = 0.35;
 
 // shared across all players (never disposed per player)
-const BODY_GEO = new THREE.SphereGeometry(R, 24, 16);
-const CHEEK_GEO = new THREE.SphereGeometry(CHEEK_R, 14, 10);
+const BODY_GEO = new THREE.SphereGeometry(R, 40, 28); // smooth shading shows facets: more segments than before
+const CHEEK_GEO = new THREE.SphereGeometry(CHEEK_R, 24, 16);
 const FACE_GEO = facePatchGeometry(R * 1.006);
 const SHADOW_GEO = new THREE.CircleGeometry(R, 20);
 const BAR_GEO = new THREE.PlaneGeometry(0.9, 0.13);
@@ -25,7 +25,7 @@ const BAR_RIM = new THREE.MeshBasicMaterial({ color: 0x05070a, fog: false });
 
 // Lambert + fresnel rim so spheres pop off any background; uRim is the rim light color
 function rimMaterial(rim: { value: THREE.Color }): THREE.MeshToonMaterial {
-  const m = toon();
+  const m = toon({}, true);
   m.onBeforeCompile = (sh) => {
     sh.uniforms.uRim = rim;
     sh.fragmentShader = sh.fragmentShader
@@ -82,7 +82,7 @@ export class PlayerMesh {
   private pivot = new THREE.Group();
   private flipT = -1; // s into a slip backflip; -1 = not flipping
   private faceGroup = new THREE.Group();
-  private faceMat = toon({ transparent: true, depthWrite: false });
+  private faceMat = toon({ transparent: true, depthWrite: false }, true);
   private faceTex: THREE.Texture | null = null;
   private hurtTex: THREE.Texture | null = null;
   private face: Face | null = null;
