@@ -2,7 +2,7 @@
 // material) with world-space floor UVs. Hazards get their own small animated meshes.
 import * as THREE from 'three';
 import { toon } from './toon';
-import { CELL, H, cellCenter, cellSurface, type World, type Box, type Ramp, type BoxKind } from '../../shared/src/world';
+import { CELL, H, FENCE_H, cellCenter, cellSurface, type World, type Box, type Ramp, type BoxKind } from '../../shared/src/world';
 import { rampHeightAt } from '../../shared/src/physics';
 import { TUNING } from '../../shared/src/tuning';
 
@@ -20,6 +20,83 @@ export const THEMES: Theme[] = [
   { floor: ['#cfdce6', '#c1cfda'], wall: 0x5c7590, crate: 0xc9764a, chunk: 0x8aa2b8, platform: 0x7b6bd0, ramp: 0xd06a6a, sky: 0xbcd8ec },
 ];
 const FAN_COLOR = 0x3b3f47;
+const IRON = 0x2b2f38;
+const SKY_TOP = 0x2f7fe0;
+const BAR_STEP = 0.3; // m between fence bars
+
+// gradient sky dome (horizon = the theme's sky color) + a ring of puffy clouds
+function sky(low: number): THREE.Group {
+  const g = new THREE.Group();
+  const mat = new THREE.ShaderMaterial({
+    side: THREE.BackSide, depthWrite: false, fog: false,
+    uniforms: { top: { value: new THREE.Color(SKY_TOP) }, low: { value: new THREE.Color(low) } },
+    vertexShader: 'varying float h; void main() { h = normalize(position).y; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+    fragmentShader: 'uniform vec3 top; uniform vec3 low; varying float h;\nvoid main() { gl_FragColor = vec4(mix(low, top, smoothstep(0.0, 0.55, h)), 1.0);\n#include <colorspace_fragment>\n}',
+  });
+  const dome = new THREE.Mesh(new THREE.SphereGeometry(230, 24, 12), mat);
+  dome.renderOrder = -10;
+  g.add(dome);
+  const cmat = new THREE.MeshBasicMaterial({ color: 0xffffff, fog: false });
+  const cgeo = new THREE.SphereGeometry(1, 12, 8);
+  for (let i = 0; i < 9; i++) {
+    const cloud = new THREE.Group();
+    const lumps = 3 + Math.floor(Math.random() * 3);
+    for (let k = 0; k < lumps; k++) {
+      const m = new THREE.Mesh(cgeo, cmat);
+      const r = 3 + Math.random() * 3;
+      m.scale.set(r * 1.5, r * 0.75, r);
+      m.position.set((k - lumps / 2) * 4 + Math.random() * 2, Math.random() * 1.5, Math.random() * 2);
+      cloud.add(m);
+    }
+    const a = (i / 9) * Math.PI * 2 + Math.random() * 0.4, d = 90 + Math.random() * 50;
+    cloud.position.set(Math.cos(a) * d, 28 + Math.random() * 24, Math.sin(a) * d);
+    cloud.lookAt(0, cloud.position.y, 0);
+    g.add(cloud);
+  }
+  return g;
+}
+
+// wrought-iron fence: thin bars with spear tips, two rails, square posts at the ends of each run
+function fence(boxes: Box[], soup: Soup): THREE.Group {
+  const g = new THREE.Group();
+  const runs = boxes.filter((b) => b.kind === 'fence');
+  if (!runs.length) return g;
+  const bars: { x: number; z: number }[] = [];
+  for (const b of runs) {
+    const alongX = b.max.x - b.min.x > b.max.z - b.min.z;
+    const a0 = alongX ? b.min.x : b.min.z, a1 = alongX ? b.max.x : b.max.z;
+    // bars stand just inside the slab's inner face (the face nearer the arena center)
+    const lo = alongX ? b.min.z : b.min.x, hi = alongX ? b.max.z : b.max.x;
+    const inner = Math.abs(lo) < Math.abs(hi) ? lo : hi;
+    const c = inner - Math.sign(inner) * 0.15;
+    const count = Math.max(1, Math.round((a1 - a0) / BAR_STEP));
+    for (let k = 0; k <= count; k++) {
+      const a = a0 + ((a1 - a0) * k) / count;
+      bars.push(alongX ? { x: a, z: c } : { x: c, z: a });
+    }
+    const w = 0.05;
+    for (const y of [0.35, FENCE_H - 0.3]) {
+      soup.box(alongX
+        ? { kind: 'fence', min: { x: a0, y, z: c - w }, max: { x: a1, y: y + 0.09, z: c + w } }
+        : { kind: 'fence', min: { x: c - w, y, z: a0 }, max: { x: c + w, y: y + 0.09, z: a1 } }, IRON);
+    }
+    for (const a of [a0, a1]) {
+      const px = alongX ? a : c, pz = alongX ? c : a, p = 0.09;
+      soup.box({ kind: 'fence', min: { x: px - p, y: 0, z: pz - p }, max: { x: px + p, y: FENCE_H + 0.12, z: pz + p } }, IRON);
+    }
+  }
+  const mat = toon({ color: IRON });
+  const barGeo = new THREE.CylinderGeometry(0.03, 0.03, FENCE_H, 6).translate(0, FENCE_H / 2, 0);
+  const tipGeo = new THREE.ConeGeometry(0.065, 0.2, 6).translate(0, FENCE_H + 0.1, 0);
+  const m4 = new THREE.Matrix4();
+  for (const geo of [barGeo, tipGeo]) {
+    const im = new THREE.InstancedMesh(geo, mat, bars.length);
+    bars.forEach((p, i) => im.setMatrixAt(i, m4.makeTranslation(p.x, 0, p.z)));
+    im.computeBoundingSphere();
+    g.add(im);
+  }
+  return g;
+}
 
 function checker(a: string, b: string): THREE.CanvasTexture {
   const c = document.createElement('canvas');
@@ -91,7 +168,7 @@ export interface WorldView {
 export function buildWorldMeshes(world: World): WorldView {
   const theme = THEMES[world.theme % THEMES.length];
   const color: Record<BoxKind, number> = {
-    floor: 0xffffff, wall: theme.wall, crate: theme.crate, chunk: theme.chunk, platform: theme.platform, fan: FAN_COLOR,
+    floor: 0xffffff, wall: theme.wall, crate: theme.crate, chunk: theme.chunk, platform: theme.platform, fan: FAN_COLOR, fence: IRON,
   };
   const g = new THREE.Group();
 
@@ -99,9 +176,10 @@ export function buildWorldMeshes(world: World): WorldView {
   const floor = new Soup(), solid = new Soup();
   for (const b of world.boxes) {
     if (b.kind === 'floor') floor.box(b, 0xffffff);
-    else solid.box(b, color[b.kind]);
+    else if (b.kind !== 'fence') solid.box(b, color[b.kind]);
   }
   for (const r of world.ramps) solid.ramp(r, theme.ramp);
+  g.add(fence(world.boxes, solid), sky(theme.sky));
   if (floor.p.length) g.add(floor.mesh(toon({ map: checker(theme.floor[0], theme.floor[1]) })));
   if (solid.p.length) g.add(solid.mesh(toon({ vertexColors: true })));
 

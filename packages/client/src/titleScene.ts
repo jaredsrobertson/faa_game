@@ -4,57 +4,26 @@ import * as THREE from 'three';
 import { TUNING } from '../../shared/src/tuning';
 import { generateWorld } from '../../shared/src/mapgen';
 import { C, H, cellCenter, type World } from '../../shared/src/world';
-import { randomFace } from '../../shared/src/face';
+import { randomFace, BODY_COLORS, EYE_STYLES, MOUTH_STYLES, type Face } from '../../shared/src/face';
 import { stepPuffs, type Puff } from '../../shared/src/sim';
 import { buildWorldMeshes, disposeGroup, type WorldView } from './worldMesh';
 import { PlayerMesh } from './playerMesh';
 
 const R = TUNING.player.radius;
 const F = TUNING.fart;
-const SKY_TOP = 0x2f7fe0, SKY_LOW = 0xbfe6ff;
 const SPACING = 1.75;
 
-type Act = 'idle' | 'fart' | 'spin' | 'jump';
+type Act = 'idle' | 'fart' | 'spin' | 'jump' | 'moon';
+const FART_STOP_AT = 120;  // s on the title screen: after this the line-up stops farting
+const FART_FADE = 30;     // s of tapering before that
+const FACING = Math.PI;   // yaw that faces the camera
 interface Char {
   mesh: PlayerMesh;
   x: number; z: number; y: number; vy: number;
   yaw: number; spin: number;      // spin: radians still to turn
+  moonFart: boolean;              // will this moon come with a fart
   act: Act; t: number; wait: number;
   farting: boolean; puffAcc: number;
-}
-
-function skyDome(): THREE.Mesh {
-  const mat = new THREE.ShaderMaterial({
-    side: THREE.BackSide, depthWrite: false, fog: false,
-    uniforms: { top: { value: new THREE.Color(SKY_TOP) }, low: { value: new THREE.Color(SKY_LOW) } },
-    vertexShader: 'varying float h; void main() { h = normalize(position).y; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-    fragmentShader: 'uniform vec3 top; uniform vec3 low; varying float h;\nvoid main() { gl_FragColor = vec4(mix(low, top, smoothstep(0.0, 0.55, h)), 1.0);\n#include <colorspace_fragment>\n}',
-  });
-  const m = new THREE.Mesh(new THREE.SphereGeometry(220, 24, 12), mat);
-  m.renderOrder = -10;
-  return m;
-}
-
-function clouds(): THREE.Group {
-  const g = new THREE.Group();
-  const mat = new THREE.MeshBasicMaterial({ color: 0xffffff, fog: false });
-  const geo = new THREE.SphereGeometry(1, 12, 8);
-  for (let i = 0; i < 9; i++) {
-    const cloud = new THREE.Group();
-    const lumps = 3 + Math.floor(Math.random() * 3);
-    for (let k = 0; k < lumps; k++) {
-      const s = new THREE.Mesh(geo, mat);
-      const r = 3 + Math.random() * 3;
-      s.scale.set(r * 1.5, r * 0.75, r);
-      s.position.set((k - lumps / 2) * 4 + Math.random() * 2, Math.random() * 1.5, Math.random() * 2);
-      cloud.add(s);
-    }
-    const a = (i / 9) * Math.PI * 2 + Math.random() * 0.4, d = 70 + Math.random() * 50;
-    cloud.position.set(Math.cos(a) * d, 26 + Math.random() * 22, Math.sin(a) * d);
-    cloud.lookAt(0, cloud.position.y, 0);
-    g.add(cloud);
-  }
-  return g;
 }
 
 // an open, hazard-free patch 3 cells wide and 4 deep; the line stands at its back, the camera at its front
@@ -87,6 +56,7 @@ export class TitleScene {
   private chars: Char[] = [];
   private stage = { x: 0, z: 0 };
   private puffId = 1;
+  private shownT = 0;
 
   constructor(private scene: THREE.Scene) {}
 
@@ -95,16 +65,22 @@ export class TitleScene {
     this.active = true;
     this.world = generateWorld((Math.random() * 1e9) | 0, 4);
     this.view = buildWorldMeshes(this.world);
-    this.group.add(this.view.group, skyDome(), clouds());
+    this.group.add(this.view.group);
     this.scene.add(this.group);
-    (this.scene.background as THREE.Color).setHex(SKY_LOW);
-    (this.scene.fog as THREE.Fog).color.setHex(SKY_LOW);
+    (this.scene.background as THREE.Color).setHex(this.view.sky);
+    (this.scene.fog as THREE.Fog).color.setHex(this.view.sky);
     this.stage = findStage(this.world);
+    this.shownT = 0;
+    // four clearly different characters: no shared color, eyes or mouth
+    const pick = (len: number) => Array.from({ length: len }, (_, k) => k).sort(() => Math.random() - 0.5);
+    const colors = pick(BODY_COLORS.length), eyes = pick(EYE_STYLES.length), mouths = pick(MOUTH_STYLES.length);
+    const butts = [0.7, 1, 1.25, 1.55].sort(() => Math.random() - 0.5);
     for (let i = 0; i < 4; i++) {
-      const mesh = new PlayerMesh(this.scene, randomFace(Math.random));
+      const face: Face = { ...randomFace(Math.random), color: colors[i], eyes: eyes[i], mouth: mouths[i % mouths.length], butt: butts[i] };
+      const mesh = new PlayerMesh(this.scene, face);
       this.chars.push({
         mesh, x: this.stage.x + (i - 1.5) * SPACING, z: this.stage.z, y: R, vy: 0,
-        yaw: Math.PI + (Math.random() - 0.5) * 0.5, spin: 0,
+        yaw: FACING + (Math.random() - 0.5) * 0.5, spin: 0, moonFart: false,
         act: 'idle', t: 0, wait: 0.8 + i * 0.5 + Math.random(), farting: false, puffAcc: 0,
       });
     }
@@ -131,17 +107,32 @@ export class TitleScene {
     cam.lookAt(s.x, 0.75, s.z);
   }
 
+  // farts are a rare treat: ~10% as often as the old title screen, fading out after a while
+  private fartChance(base: number): number {
+    const k = Math.max(0, Math.min(1, (FART_STOP_AT - this.shownT) / FART_FADE));
+    return base * k;
+  }
+
   private start(c: Char): void {
-    const roll = Math.random();
     c.t = 0;
-    if (roll < 0.36) { c.act = 'fart'; }
-    else if (roll < 0.62) { c.act = 'spin'; c.spin = Math.PI * 2 * (Math.random() < 0.5 ? 1 : -1); }
-    else if (roll < 0.86) { c.act = 'jump'; c.vy = 7.5; }
-    else { c.act = 'jump'; c.vy = 9.5; c.farting = true; } // fart-boosted jump
+    const roll = Math.random();
+    if (roll < this.fartChance(0.02)) { c.act = 'fart'; return; }
+    if (roll < 0.3) { c.act = 'spin'; c.spin = Math.PI * 2 * (Math.random() < 0.5 ? 1 : -1); }
+    else if (roll < 0.62) {
+      c.act = 'jump';
+      c.vy = 7.5;
+      if (Math.random() < this.fartChance(0.03)) { c.vy = 9.5; c.farting = true; } // fart-boosted jump
+    } else {
+      // turn around and show off the butt (sometimes with a fart aimed at the camera)
+      c.act = 'moon';
+      c.spin = wrapAngle(FACING + Math.PI - c.yaw);
+      c.moonFart = Math.random() < this.fartChance(0.06);
+    }
   }
 
   update(dt: number, t: number, camPos: THREE.Vector3): void {
     if (!this.active || !this.world) return;
+    this.shownT += dt;
     this.view?.update(dt, t);
     for (let i = 0; i < this.chars.length; i++) {
       const c = this.chars[i];
@@ -152,6 +143,14 @@ export class TitleScene {
       } else if (c.act === 'fart') {
         c.farting = c.t < 0.8;
         if (c.t > 1.0) this.rest(c);
+      } else if (c.act === 'moon') {
+        // turn away, hold (maybe fart at the camera), wiggle, turn back
+        const step = Math.sign(c.spin) * Math.min(Math.abs(c.spin), dt * 10);
+        c.yaw += step; c.spin -= step;
+        c.farting = c.moonFart && c.t > 0.6 && c.t < 1.5;
+        if (c.t > 1.6 && c.t - dt <= 1.6) c.mesh.kickButt(1.2);
+        if (c.t > 2.2 && c.t - dt <= 2.2) c.spin = wrapAngle(FACING - c.yaw);
+        if (c.t > 2.2 && c.spin === 0) this.rest(c);
       } else if (c.act === 'spin') {
         const step = Math.sign(c.spin) * Math.min(Math.abs(c.spin), dt * 9);
         c.yaw += step; c.spin -= step;
@@ -189,6 +188,11 @@ export class TitleScene {
   private rest(c: Char): void {
     c.act = 'idle';
     c.farting = false;
+    c.moonFart = false;
     c.wait = 1 + Math.random() * 2.8;
   }
+}
+
+function wrapAngle(a: number): number {
+  return a - Math.PI * 2 * Math.floor((a + Math.PI) / (Math.PI * 2));
 }

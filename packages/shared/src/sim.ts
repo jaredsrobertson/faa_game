@@ -58,7 +58,7 @@ export interface Pickup {
   t: number; // respawn countdown while inactive
 }
 
-export type DeathCause = 'gas' | 'mega' | 'pit' | 'ring' | 'turd';
+export type DeathCause = 'gas' | 'mega' | 'pit' | 'edge' | 'ring' | 'turd';
 
 export const SLIP_NONE = 0, SLIP_SLIDE = 1, SLIP_FALL = 2;
 
@@ -382,7 +382,7 @@ function kill(sim: Sim, t: SimPlayer, cause: DeathCause, events: SimEvent[]): vo
     k.kills++;
     k.streak++;
     k.bestStreak = Math.max(k.bestStreak, k.streak);
-    if (cause === 'pit' || cause === 'turd') k.pitKills++;
+    if (cause === 'pit' || cause === 'edge' || cause === 'turd') k.pitKills++;
   }
   events.push({ type: 'death', id: t.id, by: k && !k.gone ? by : -1, cause });
 }
@@ -589,7 +589,9 @@ export function stepOnePlayer(
 
   // pit
   if (!predict && p.phys.y < HP.pitDeathY) {
-    kill(sim, p, 'pit', events);
+    // over the fence or through a gap: off the edge; anywhere else: a pit
+    const S = world.grid ? -world.grid.origin : Infinity;
+    kill(sim, p, Math.abs(p.phys.x) > S || Math.abs(p.phys.z) > S ? 'edge' : 'pit', events);
     return;
   }
 

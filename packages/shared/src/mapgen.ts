@@ -1,7 +1,7 @@
 // Seeded, mirrored arena generator. Same seed -> identical World on every machine.
 import { mulberry32 } from './rng';
 import {
-  C, H, CELL, FAN_HEIGHT, canStep, cellCenter, isWalkable, makeBox, wallBoxes,
+  C, H, CELL, FAN_HEIGHT, canStep, cellCenter, isWalkable, makeBox, fenceBoxes,
   type Box, type Fan, type Grid, type Ramp, type Rect, type V3, type World,
 } from './world';
 import { TUNING } from './tuning';
@@ -236,7 +236,7 @@ function bfs(g: Grid, start: number, reverse: boolean): number {
 function buildWorld(g: Grid, seed: number, rng: () => number): World {
   const n = g.n, o = g.origin, S = -o;
   const wx = (x: number) => o + x * CELL;
-  const boxes: Box[] = [...wallBoxes(S)];
+  const boxes: Box[] = [];
 
   // floor strips (row runs of non-pit cells)
   for (let z = 0; z < n; z++) {
@@ -321,6 +321,27 @@ function buildWorld(g: Grid, seed: number, rng: () => number): World {
   }
   for (const c of chosen) spawns.push({ x: c.x, y: 1, z: c.z });
   if (spawns.length === 0) spawns.push({ x: 0, y: 1, z: 0 });
+
+  // fence gaps: two per side, mirrored, the same cells on all four sides (fair on symmetric maps).
+  // Only where the edge cell is plain floor, and not right next to a spawn.
+  const edgeCell = (side: number, k: number) => (side === 0 ? k : side === 1 ? (n - 1) * n + k : side === 2 ? k * n : k * n + n - 1);
+  const gapOk = (k: number, strict: boolean) => {
+    for (let side = 0; side < 4; side++) {
+      const i = edgeCell(side, k);
+      if (g.type[i] !== C.Floor || g.haz[i] !== H.None) return false;
+      if (strict) {
+        const c = cellCenter(g, i);
+        if (spawns.some((sp) => Math.hypot(sp.x - c.x, sp.z - c.z) < 4)) return false;
+      }
+    }
+    return true;
+  };
+  const gaps = new Array<boolean>(n).fill(false);
+  const lo = 3, hi = Math.floor(n / 2) - 2;
+  const order = Array.from({ length: hi - lo + 1 }, (_, j) => lo + j).sort(() => rng() - 0.5);
+  const pick = order.find((k) => gapOk(k, true) && gapOk(n - 1 - k, true)) ?? order.find((k) => gapOk(k, false) && gapOk(n - 1 - k, false));
+  if (pick !== undefined) { gaps[pick] = true; gaps[n - 1 - pick] = true; }
+  boxes.push(...fenceBoxes(S, n, gaps));
 
   return { boxes, ramps, pits, fans, spawns, grid: g, seed, theme: Math.floor(rng() * THEME_COUNT) };
 }

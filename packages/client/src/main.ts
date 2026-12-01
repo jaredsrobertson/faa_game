@@ -556,12 +556,14 @@ const PUNS: Record<DeathCause, string[]> = {
   gas: ['{k} crop-dusted {v}', '{k} gassed {v}', '{v} inhaled {k}\'s finest', '{k} dutch-ovened {v}', '{v} choked on {k}\'s cloud'],
   mega: ['{k} mega-blasted {v}', '{v} got thunderclapped by {k}', '{k} detonated on {v}'],
   pit: ['{k} sent {v} down the hole', '{v} took the plunge, courtesy of {k}'],
+  edge: ['{k} shoved {v} off the edge', '{k} showed {v} the door', '{v} got bounced out by {k}'],
   ring: ['{v} got trapped in the stench, thanks to {k}', '{k} herded {v} into the ring'],
   turd: ['{v} slipped on {k}\'s turd and fell in', '{k}\'s turd sent {v} down the hole', '{v} rode {k}\'s turd into the pit'],
 };
 const SOLO: Record<DeathCause, string[]> = {
   gas: ['{v} succumbed to the fumes'], mega: ['{v} blew up'],
   pit: ['{v} took the pit plunge', '{v} fell in. classic.'],
+  edge: ['{v} left the arena. permanently.', '{v} fell off the edge'],
   ring: ['{v} lingered in the stench ring', '{v} was out-smelled by the ring'],
   turd: ['{v} slipped into the pit'],
 };

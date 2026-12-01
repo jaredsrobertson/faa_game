@@ -331,7 +331,7 @@ export class MatchController implements MatchView {
     const streak = best((r) => r.bestStreak);
     if (streak && streak.bestStreak >= 2) fun.push({ label: 'Longest crop-dust streak', id: streak.id, value: `${streak.bestStreak} kills` });
     const pit = best((r) => r.pitKills);
-    if (pit && pit.pitKills > 0) fun.push({ label: 'Pit pusher', id: pit.id, value: `${pit.pitKills} pit kill${pit.pitKills > 1 ? 's' : ''}` });
+    if (pit && pit.pitKills > 0) fun.push({ label: 'Pusher', id: pit.id, value: `${pit.pitKills} pit / edge kill${pit.pitKills > 1 ? 's' : ''}` });
     const dmg = best((r) => r.dmg);
     if (dmg && dmg.dmg > 0) fun.push({ label: 'Most gas delivered', id: dmg.id, value: `${dmg.dmg} damage` });
 

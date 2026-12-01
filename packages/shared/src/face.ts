@@ -10,13 +10,19 @@ export interface Face {
   butt: number;        // 0.6..1.6 cheek size
 }
 
+// 7 bold, far-apart colors. No black / white, and no green (the gas owns yellow-green).
 export const BODY_COLORS = [
-  0xff8a3d, 0x5c9ded, 0x7bc47f, 0xe0627a, 0xb48be0, 0xf2c94c,
-  0x4fc1c9, 0xe88a4f, 0x9aa0a6, 0xd977c4, 0xf4efe2, 0x5a6078,
+  0xff7a2e, // orange
+  0xe8413c, // red
+  0xff6eb4, // pink
+  0x9b5de5, // purple
+  0x3a86ff, // blue
+  0x22c3b5, // teal
+  0xffc93c, // gold
 ];
 export const TEAM_COLORS = [0xe0503c, 0x3c78e0];
 export const TEAM_NAMES = ['RED', 'BLUE'];
-export const EYE_STYLES = ['dots', 'googly', 'spiral', 'stoned'];
+export const EYE_STYLES = ['dots', 'googly', 'spiral', 'stoned', 'star'];
 export const MOUTH_STYLES = ['line', 'wavy', 'spiky', 'open'];
 
 export const DEFAULT_FACE: Face = {

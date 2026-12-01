@@ -3,7 +3,7 @@
 
 export interface V3 { x: number; y: number; z: number; }
 
-export type BoxKind = 'floor' | 'wall' | 'crate' | 'chunk' | 'platform' | 'fan';
+export type BoxKind = 'floor' | 'wall' | 'crate' | 'chunk' | 'platform' | 'fan' | 'fence';
 
 export interface Box {
   kind: BoxKind;
@@ -26,6 +26,8 @@ export interface Fan { x: number; z: number; dx: number; dz: number; }
 
 export const CELL = 2.5; // m per grid cell
 export const FAN_HEIGHT = 1.4; // m fan housing (solid, jumpable onto)
+export const FENCE_H = 2.6;    // m arena fence: a normal jump (even fart-gliding) can't clear it, low gravity can
+export const FENCE_T = 0.3;    // m collision thickness (bars drawn inside it; fast spheres are sub-stepped, see stepPlayer)
 
 // cell types (what the cell IS)
 export const C = { Floor: 0, Pit: 1, Crate: 2, Chunk: 3, Platform: 4, Ramp: 5, Fan: 6 } as const;
@@ -129,6 +131,29 @@ export function wallBoxes(S: number, H_ = 4, T = 1): Box[] {
   ];
 }
 
+// Arena fence: thin wrought-iron segments just outside the grid, with open gaps.
+// gaps[k] = true: the cell k along every side is open (same cells on all four sides).
+export function fenceBoxes(S: number, n: number, gaps: boolean[]): Box[] {
+  const out: Box[] = [];
+  const at = (k: number) => -S + k * CELL;
+  const T = FENCE_T;
+  for (let side = 0; side < 4; side++) {
+    let k = 0;
+    while (k < n) {
+      if (gaps[k]) { k++; continue; }
+      const k0 = k;
+      while (k < n && !gaps[k]) k++;
+      // runs touching a corner extend through it so corners are closed
+      const a = k0 === 0 ? -S - T : at(k0), b = k === n ? S + T : at(k);
+      if (side === 0) out.push(box('fence', a, 0, -S - T, b, FENCE_H, -S));
+      else if (side === 1) out.push(box('fence', a, 0, S, b, FENCE_H, S + T));
+      else if (side === 2) out.push(box('fence', -S - T, 0, a, -S, FENCE_H, b));
+      else out.push(box('fence', S, 0, a, S + T, FENCE_H, b));
+    }
+  }
+  return out;
+}
+
 export { box as makeBox };
 
 export function pointInBox(b: Box, x: number, y: number, z: number, pad = 0): boolean {
@@ -143,7 +168,7 @@ export function segmentBlocked(world: World, ax: number, ay: number, az: number,
     const t = s / steps;
     const x = ax + (bx - ax) * t, y = ay + (by - ay) * t, z = az + (bz - az) * t;
     for (const b of world.boxes) {
-      if (b.kind === 'floor') continue;
+      if (b.kind === 'floor' || b.kind === 'fence') continue; // fence bars don't stop a blast
       if (pointInBox(b, x, y, z)) return true;
     }
   }

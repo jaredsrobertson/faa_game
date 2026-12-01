@@ -13,10 +13,10 @@ npm start          # http://localhost:8080
 - **Solo vs bots:** pick a mode (Free-for-all, Teams, Last Sphere Standing), bot count and skill, optional LOW GRAVITY mutator, START.
 - **Quick Play:** always-on public free-for-all, 3-minute matches; results, then a fresh arena every match.
 - **Create Room:** private lobby with a 5-letter code. Warm up in the arena while the host sets mode, limits, max players, bots, bot skill and low gravity; players ready up; host starts. After results: Rematch (new arena) or Back to Lobby.
-- **Title screen:** a random arena under a blue sky with four random spheres idling, farting, spinning and jumping. PLAY SOLO, PLAY ONLINE, CHARACTER, HOW TO PLAY, OPTIONS. ESC steps back through menus; in a match ESC pauses (pause menu has How to Play and Options too).
+- **Title screen:** a random arena under a blue sky with four spheres that never share a color, eyes or mouth, idling, spinning, jumping and turning around to show off their butts. They fart rarely and stop after two minutes. PLAY SOLO, PLAY ONLINE, CHARACTER, HOW TO PLAY, OPTIONS. ESC steps back through menus; in a match ESC pauses (pause menu has How to Play and Options too).
 - **Look:** cel shading (stepped toon lighting + ink outlines; toggle outlines in Options). Display font: Modak (OFL), embedded at build time.
 - **Invite links:** the lobby's COPY INVITE LINK gives `…/?room=CODE`; opening it lands on the join screen with the code filled in.
-- **Character:** name, 12 colors, flat 2D faces (eyes: dots, googly, spiral, stoned; mouths: line, wavy, spiky, open O), eye spacing, eye/mouth position, smile-frown bend, butt size. Preview is still by default (spin toggle, drag to turn). Saved in your browser.
+- **Character:** name, 7 colors, flat 2D faces (eyes: dots, googly, spiral, stoned, star; mouths: line, wavy, spiky, open O), eye spacing, eye/mouth position, smile-frown bend, butt size. Preview is still by default (spin toggle, drag to turn). Saved in your browser.
 - Dropped connection or page refresh: you get 30 s to reclaim your sphere and score (auto, or the REJOIN button).
 - Idle 3 min mid-match = AFK kick (hiding is allowed). Alt-tab / hidden tab: your sphere stops instead of running on held keys. Host leaves = longest-present player becomes host.
 - **LAN play:** friends open `http://<your-ip>:8080`. Port and page path via `PORT` / `CLIENT_HTML` env vars.
@@ -27,6 +27,7 @@ Online play needs the page served by this server (browsers block game sockets fr
 ## The arena
 
 - **Gas** flies out as puffs (soft smoke sprites, contact hits), then settles as a heavy volumetric fog (raymarched per pixel; a noise sheet on low graphics): it spreads on the floor, pours off platforms, pools in pits, stops at walls, gets blown by fans, fades over ~6 s. Standing in an enemy's gas hurts (more the thicker it is); jump or climb above it to escape. Team gas is tinted; your own reads pale.
+- **Arena edge:** a wrought-iron fence (2.6 m: a normal jump, even fart-gliding, can't clear it; low gravity can) with two mirrored gaps per side. Get pushed through a gap or over the fence and you fall off: an edge kill for whoever hit you last. Outside is open sky.
 - **Hazards:** jump pads (launch you ~7 m up and well toward the middle), slick floor (almost no grip), wall fans (push you and the gas down their lane; the housing is solid).
 - **Collisions:** spheres push each other, you can stand on heads, and ramming someone above ~8.5 m/s body-checks them (shove + short stun + kill credit if they fall in a pit). Mega needs line of sight — crates block it. Turds bounce off walls and land on crates; sliding on one leaves a brown skid mark, falling on one splashes.
 - **Pacing:** 2 s respawn, 1.5 s spawn protection (attacking ends it), spawns avoid thick gas. Run speed 8.5 m/s; hold SPACE while running to bunny hop (each chained jump adds top speed, up to +5 m/s; it bleeds off when you stay grounded). Arenas are 70 m (45 m for 4 or fewer); pickups keep 10 m apart.

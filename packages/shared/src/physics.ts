@@ -25,6 +25,8 @@ export interface PlayerState {
   groundT: number; // s on the ground since landing
 }
 
+const MAX_STEP = 0.35; // m a sphere may move between collision checks
+
 // stepPlayer result flags
 export const STEP_PAD = 1;
 
@@ -93,8 +95,23 @@ export function resolveWorld(s: PlayerState, world: World): void {
       if (d2 >= r * r) continue;
       const d = Math.sqrt(d2);
       if (d < 1e-6) {
-        s.y = b.max.y + r; // center inside the box: eject through the top
-        nx = 0; ny = 1; nz = 0;
+        // center got inside (fast mover, thin box): leave through the nearest side or the top
+        const ex = [s.x - b.min.x, b.max.x - s.x, s.z - b.min.z, b.max.z - s.z, b.max.y - s.y];
+        let m = 0;
+        for (let k = 1; k < 5; k++) if (ex[k] < ex[m]) m = k;
+        nx = m === 0 ? -1 : m === 1 ? 1 : 0;
+        nz = m === 2 ? -1 : m === 3 ? 1 : 0;
+        ny = m === 4 ? 1 : 0;
+        if (m === 0) s.x = b.min.x - r; else if (m === 1) s.x = b.max.x + r;
+        else if (m === 2) s.z = b.min.z - r; else if (m === 3) s.z = b.max.z + r;
+        else s.y = b.max.y + r;
+      } else if (ny > 0 && ny < 0.7 * d && nx * nx + nz * nz > 1e-12) {
+        // a ledge edge below our center (fence top, crate rim): push straight out sideways.
+        // Pushing along the slanted normal would let speed into the edge climb us over it.
+        const hd = Math.hypot(nx, nz);
+        const out = Math.sqrt(r * r - ny * ny) - hd;
+        nx /= hd; nz /= hd; ny = 0;
+        s.x += nx * out; s.z += nz * out;
       } else {
         const push = (r - d) / d;
         s.x += nx * push; s.y += ny * push; s.z += nz * push;
@@ -187,15 +204,17 @@ export function stepPlayer(s: PlayerState, inp: PlayerInput, world: World, dt: n
   s.vy -= P.gravity * gscale * (1 - lift) * dt;
   if (s.vy < -P.maxFall) s.vy = -P.maxFall;
 
-  // ---- integrate ----
-  s.x += s.vx * dt;
-  s.y += s.vy * dt;
-  s.z += s.vz * dt;
+  // ---- integrate + collide (fast spheres in sub-steps, so they can't skip through thin fences) ----
   s.yaw = inp.yaw;
-
-  // ---- collide ----
   s.grounded = false;
-  resolveWorld(s, world);
+  const steps = Math.min(4, Math.max(1, Math.ceil((Math.hypot(s.vx, s.vy, s.vz) * dt) / MAX_STEP)));
+  const h = dt / steps;
+  for (let k = 0; k < steps; k++) {
+    s.x += s.vx * h;
+    s.y += s.vy * h;
+    s.z += s.vz * h;
+    resolveWorld(s, world);
+  }
   if (s.grounded && wasAir) s.groundT = 0; // just landed
 
   // safety net: far out of world -> reset (pit deaths are handled by the sim)

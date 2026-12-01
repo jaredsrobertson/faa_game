@@ -38,11 +38,11 @@ function eye(ctx: CanvasRenderingContext2D, style: number, x: number, y: number,
       ctx.strokeStyle = INK;
       ctx.lineWidth = 6;
       ctx.beginPath();
-      const turns = 3, steps = 120;
+      const turns = 1.75, steps = 80; // fewer, wider loops: reads clearly at a distance
       for (let i = 0; i <= steps; i++) {
         const t = i / steps;
         const a = t * turns * Math.PI * 2 * side;
-        const r = 3 + t * 34;
+        const r = 4 + t * 30;
         const px = x + Math.cos(a) * r, py = y + Math.sin(a) * r;
         if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
       }
@@ -78,18 +78,29 @@ function eye(ctx: CanvasRenderingContext2D, style: number, x: number, y: number,
       ctx.stroke();
       return;
     }
-    default: { // googly: tall white oval, black pupil
+    case 4: { // star outline
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 7;
+      ctx.beginPath();
+      for (let k = 0; k < 10; k++) {
+        const r = k % 2 ? 14 : 32, a = -Math.PI / 2 + (k * Math.PI) / 5;
+        const px = x + Math.cos(a) * r, py = y + 2 + Math.sin(a) * r;
+        if (k === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+      }
+      ctx.closePath();
+      ctx.stroke();
+      return;
+    }
+    default: { // googly: white oval, plain pupil resting at the bottom
+      const rx = 32, ry = 34, pr = 15;
       ctx.fillStyle = '#fff';
-      ellipse(ctx, x, y, 32, 42);
+      ellipse(ctx, x, y, rx, ry);
       ctx.fill();
       ctx.strokeStyle = INK;
       ctx.lineWidth = 5;
       ctx.stroke();
       ctx.fillStyle = INK;
-      ellipse(ctx, x - side * 7, y + 8, 15, 17);
-      ctx.fill();
-      ctx.fillStyle = '#fff';
-      ellipse(ctx, x - side * 7 - 5, y + 2, 4, 4);
+      ellipse(ctx, x - side * 5, y + ry - pr - 4, pr, pr);
       ctx.fill();
     }
   }

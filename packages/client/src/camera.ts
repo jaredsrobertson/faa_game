@@ -13,6 +13,7 @@ const MARGIN = 0.35;  // m: rest this far short of the nearest obstacle, so smal
 
 function pointBlocked(world: World, x: number, y: number, z: number): boolean {
   for (const b of world.boxes) {
+    if (b.kind === 'fence') continue; // see through the bars instead of zooming in
     if (
       x > b.min.x - PAD && x < b.max.x + PAD &&
       y > b.min.y - PAD && y < b.max.y + PAD &&

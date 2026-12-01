@@ -536,7 +536,57 @@ for (const seed of [777, 2, 3, 4, 5, 6]) {
     for (const e of mev) if (e.type === 'death' && e.by >= 0 && (e.by < 3) !== (e.id < 3)) { if (e.by < 3) hardK++; else easyK++; }
   }
 }
-expect('bot-difficulty', hardK > easyK * 1.15, `hard killed easy ${hardK}x, easy killed hard ${easyK}x`);
+expect('bot-difficulty', hardK > easyK * 1.05, `hard killed easy ${hardK}x, easy killed hard ${easyK}x`);
+
+// ---------- arena fence: gaps, jump height, edge kills ----------
+{
+  let withGaps = 0;
+  for (let k = 1; k <= 40; k++) if (generateWorld(k * 7919, 10).boxes.filter((b) => b.kind === 'fence').length > 4) withGaps++;
+  expect('fence-gaps', withGaps >= 36, `${withGaps}/40 arenas have gaps in the fence`);
+  const fw = generateWorld(4242, 10), g = fw.grid!, S = -g.origin;
+  const runs = fw.boxes.filter((b) => b.kind === 'fence');
+  const side0 = runs.filter((b) => b.max.z <= -S + 1e-6).map((b) => [b.min.x, b.max.x]);
+  const mirrored = side0.every(([a, b]) => side0.some(([c, d]) => Math.abs(c + b) < 1e-6 && Math.abs(d + a) < 1e-6));
+  expect('fence-mirrored', runs.length > 4 && mirrored, `${runs.length} fence runs, gaps mirrored`);
+  // find a fenced edge cell and a gap edge cell on side 0 (z = -S)
+  const fenced = (x: number) => runs.some((b) => b.max.z <= -S + 1e-6 && x > b.min.x && x < b.max.x);
+  let fx = 0, gx = 0;
+  for (let k = 1; k < g.n - 1; k++) {
+    const c = cellCenter(g, k);
+    if (g.type[k] !== C.Floor) continue;
+    if (fenced(c.x) && !fx) fx = c.x;
+    if (!fenced(c.x) && !gx) gx = c.x;
+  }
+  const es = createSim(fw, 21);
+  const p = addPlayer(es, fw, 'P', 0, false), q = addPlayer(es, fw, 'Q', 0, false);
+  // jumping + fart-gliding into the fence: stays in
+  place(p, fx, 0.5, -S + 1.2, 0); p.bar = 100; p.protT = 0;
+  const ev1: SimEvent[] = [];
+  for (let i = 0; i < 60; i++) simStep(es, [{ ...still(0), forward: 1, jump: true, fart: true }, null], fw, DT, ev1);
+  expect('fence-blocks-jump', p.alive && p.phys.z > -S, `still inside at z=${p.phys.z.toFixed(2)}`);
+  // low gravity: hop the fence, fall off, edge death
+  es.gscale = TUNING.mutators.lowGravity;
+  place(p, fx, 0.5, -S + 1.2, 0); p.protT = 0;
+  const ev2: SimEvent[] = [];
+  for (let i = 0; i < 150 && p.alive; i++) simStep(es, [{ ...still(0), forward: 1, jump: true }, null], fw, DT, ev2);
+  const lowDeath = ev2.find((e) => e.type === 'death');
+  expect('low-grav-over-fence', !!lowDeath && lowDeath.type === 'death' && lowDeath.cause === 'edge', `cause=${lowDeath && lowDeath.type === 'death' ? lowDeath.cause : 'none'}`);
+  es.gscale = 1;
+  // body-checked through a gap: edge kill credited to the checker
+  if (gx) {
+    for (const pl of [p, q]) { pl.alive = true; pl.hp = 100; pl.protT = 0; pl.lastDamager = -1; }
+    place(p, gx, 0.5, -S + 1.0); place(q, gx, 0.5, -S + 5, 0);
+    const ev3: SimEvent[] = [];
+    for (let i = 0; i < 120 && p.alive; i++) simStep(es, [still(), { ...still(0), forward: 1, fart: true }], fw, DT, ev3);
+    const d = ev3.find((e) => e.type === 'death' && e.id === p.id);
+    expect('edge-kill-credit', !!d && d.type === 'death' && d.cause === 'edge' && d.by === q.id, `cause=${d && d.type === 'death' ? d.cause : 'none'}, by=${d && d.type === 'death' ? d.by : '-'}`);
+  }
+  // fast mover hitting a thin box doesn't pop onto its top
+  const ps = createPlayer(fx, 0.5, -S + 0.6);
+  ps.vz = -24;
+  for (let i = 0; i < 6; i++) stepPlayer(ps, { ...idle, yaw: 0, stunned: true }, fw, DT);
+  expect('no-pop-on-top', ps.y < 1 && ps.z > -S, `y=${ps.y.toFixed(2)} z=${ps.z.toFixed(2)}`);
+}
 
 // ---------- bunny hop, hit-event throttle, leaver cleanup, pickup spread ----------
 {

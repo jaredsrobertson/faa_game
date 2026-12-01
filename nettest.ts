@@ -222,7 +222,7 @@ async function main(): Promise<void> {
     `guest sees ${L2.g.room.config.mode}/${L2.g.room.config.killLimit}, guest ready=${L2.g.room.ready.includes(L2.g.me)}, ${liveL.length} seated (non-host config ignored)`);
 
   L1.g.send({ t: 'start' });
-  await run(LS, 0.3);
+  await until(LS, () => L2.g.match.phase === 'countdown', 2);
   const teams = lroom.sim.players.filter((p) => !p.gone).map((p) => p.team);
   expect('start-countdown', L2.g.match.phase === 'countdown' && teams.filter((t) => t === 0).length === 3 && teams.filter((t) => t === 1).length === 3 && L1.g.players[L2.g.me].team >= 0,
     `phase ${L2.g.match.phase}, teams ${teams.join('')}, client sees teams`);
