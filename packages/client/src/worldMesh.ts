@@ -1,6 +1,7 @@
 // Level geometry. Static parts are merged into a handful of meshes (one draw call per
 // material) with world-space floor UVs. Hazards get their own small animated meshes.
 import * as THREE from 'three';
+import { toon } from './toon';
 import { CELL, H, cellCenter, cellSurface, type World, type Box, type Ramp, type BoxKind } from '../../shared/src/world';
 import { rampHeightAt } from '../../shared/src/physics';
 import { TUNING } from '../../shared/src/tuning';
@@ -101,8 +102,8 @@ export function buildWorldMeshes(world: World): WorldView {
     else solid.box(b, color[b.kind]);
   }
   for (const r of world.ramps) solid.ramp(r, theme.ramp);
-  if (floor.p.length) g.add(floor.mesh(new THREE.MeshLambertMaterial({ map: checker(theme.floor[0], theme.floor[1]) })));
-  if (solid.p.length) g.add(solid.mesh(new THREE.MeshLambertMaterial({ vertexColors: true })));
+  if (floor.p.length) g.add(floor.mesh(toon({ map: checker(theme.floor[0], theme.floor[1]) })));
+  if (solid.p.length) g.add(solid.mesh(toon({ vertexColors: true })));
 
   // pits: the void below the floor reads as a dark shaft
   const pit = new Soup();
@@ -170,7 +171,7 @@ export function buildWorldMeshes(world: World): WorldView {
 
     // ---- fans: spinning blades on the housing face + wind streaks down the lane ----
     const bladeGeo = new THREE.BoxGeometry(0.16, 1.05, 0.04);
-    const bladeMat = new THREE.MeshLambertMaterial({ color: 0xd9dde4 });
+    const bladeMat = toon({ color: 0xd9dde4 });
     const hubGeo = new THREE.CylinderGeometry(0.14, 0.14, 0.1, 12).rotateX(Math.PI / 2);
     const grilleGeo = new THREE.TorusGeometry(0.6, 0.04, 6, 24);
     const rotors: THREE.Group[] = [];
@@ -236,7 +237,7 @@ export function disposeGroup(g: THREE.Object3D): void {
   });
   for (const geo of geos) geo.dispose();
   for (const mat of mats) {
-    const map = (mat as THREE.MeshLambertMaterial).map;
+    const map = (mat as THREE.MeshToonMaterial).map;
     if (map) map.dispose();
     mat.dispose();
   }

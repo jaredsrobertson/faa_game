@@ -1,9 +1,10 @@
 import * as THREE from 'three';
+import { toon } from './toon';
 import type { Turd } from '../../shared/src/sim';
 
 // Soft-serve swirl from three squashed spheres + a tip. Pooled.
-const brown = new THREE.MeshLambertMaterial({ color: 0x6b3f1d });
-const dark = new THREE.MeshLambertMaterial({ color: 0x55301a });
+const brown = toon({ color: 0x6b3f1d });
+const dark = toon({ color: 0x55301a });
 const tiers: [number, number, THREE.Material][] = [[0.2, 0.0, brown], [0.15, 0.11, dark], [0.1, 0.2, brown]];
 
 function makeTurd(): THREE.Group {

@@ -11,11 +11,12 @@ export interface Settings {
   voice: boolean;     // speak them (browser text-to-speech)
   quality: Quality;   // render resolution + effects
   speedFx: boolean;   // FOV kick + speed lines
+  ink: boolean;       // cel-shading outlines (medium/high graphics)
 }
 
 export const DEFAULT_SETTINGS: Settings = {
   sens: 1, invertY: false, fov: 85, master: 0.8, farts: 1,
-  announcer: true, voice: true, quality: 'high', speedFx: true,
+  announcer: true, voice: true, quality: 'high', speedFx: true, ink: true,
 };
 
 const KEY = 'faa.settings';
@@ -33,6 +34,7 @@ export function loadSettings(): Settings {
     s.announcer = s.announcer !== false;
     s.voice = s.voice !== false;
     s.speedFx = s.speedFx !== false;
+    s.ink = s.ink !== false;
     if (!QUALITIES.includes(s.quality)) s.quality = 'high';
     return s;
   } catch {
@@ -57,6 +59,7 @@ export function buildSettingsPanel(el: HTMLElement, s: Settings, onChange: (s: S
     row('Announcer', check('announcer')),
     row('Announcer voice', check('voice')),
     row('Speed effects', check('speedFx')),
+    row('Cartoon outlines', check('ink')),
     row('Graphics', `<select data-k="quality">${QUALITIES.map((q) => `<option value="${q}"${q === s.quality ? ' selected' : ''}>${q}</option>`).join('')}</select>`),
   ].join('');
   const show = () => {

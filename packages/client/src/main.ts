@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { TUNING } from '../../shared/src/tuning';
 import type { World } from '../../shared/src/world';
-import { puffRadius, puffStrength, type SimEvent, type DeathCause, type PickupKind } from '../../shared/src/sim';
+import { puffRadius, puffStrength, type SimPlayer, type SimEvent, type DeathCause, type PickupKind } from '../../shared/src/sim';
 import { sampleField } from '../../shared/src/gasfield';
 import type { PlayerInput } from '../../shared/src/physics';
 import { MODE_NAMES, MODE_DEFAULTS, defaultConfig, type Mode, type MatchConfig, type Results } from '../../shared/src/match';
@@ -12,6 +12,7 @@ import { buildWorldMeshes, disposeGroup, type WorldView } from './worldMesh';
 import { Effects } from './fx';
 import { Announcer, type Callout } from './announcer';
 import { KillCam } from './killcam';
+import { TitleScene } from './titleScene';
 import type { Pos } from './audio';
 import { PlayerMesh } from './playerMesh';
 import { PickupMeshes } from './pickupMesh';
@@ -77,6 +78,8 @@ const audio = new GameAudio();
 const input = new Input(canvas);
 const announcer = new Announcer();
 const killcam = new KillCam();
+const title = new TitleScene(scene);
+const NOBODY: SimPlayer[] = [];
 
 // stench ring wall
 const ringMesh = new THREE.Mesh(
@@ -104,6 +107,7 @@ function applySettings(s: Settings): void {
   cam.updateProjectionMatrix();
   audio.setVolumes(s.master, s.farts);
   gasFog.setQuality(s.quality);
+  gasFog.ink = s.ink;
   announcer.enabled = s.announcer;
   announcer.voice = s.voice;
   resScale = 1;
@@ -196,15 +200,14 @@ nameEl.value = store.get('faa.name') ?? '';
 nameEl.addEventListener('change', () => store.set('faa.name', nameEl.value));
 const playerName = () => nameEl.value.trim() || 'You';
 
-type Screen = 'titlemenu' | 'newgame' | 'solosetup' | 'multiplayer' | 'creatorpanel' | 'settingspanel' | 'exitpanel';
+type Screen = 'titlemenu' | 'solosetup' | 'multiplayer' | 'creatorpanel' | 'settingspanel' | 'howtopanel';
 type Panel = Screen | 'pausemenu' | 'lobby' | 'netmenu' | 'results';
-const PANELS: Panel[] = ['titlemenu', 'newgame', 'solosetup', 'multiplayer', 'creatorpanel', 'settingspanel', 'exitpanel', 'pausemenu', 'lobby', 'netmenu', 'results'];
-const BACK: Record<Screen, Screen> = {
-  titlemenu: 'titlemenu', newgame: 'titlemenu', solosetup: 'newgame', multiplayer: 'newgame',
-  creatorpanel: 'titlemenu', settingspanel: 'titlemenu', exitpanel: 'titlemenu',
-};
+const PANELS: Panel[] = ['titlemenu', 'solosetup', 'multiplayer', 'creatorpanel', 'settingspanel', 'howtopanel', 'pausemenu', 'lobby', 'netmenu', 'results'];
+type SubPanel = 'creatorpanel' | 'settingspanel' | 'howtopanel';
+const SUB: Record<string, SubPanel> = { creator: 'creatorpanel', options: 'settingspanel', howto: 'howtopanel' };
 let screen: Screen = 'titlemenu';     // where we are in the title flow (no match running)
-let sub: 'creatorpanel' | 'settingspanel' | null = null; // overlays opened from inside a match
+let cameFrom: Screen = 'titlemenu';   // where BACK returns to from character / options / how to play
+let sub: SubPanel | null = null;      // the same panels opened from inside a match
 
 const netOf = (s: GameSource | null) => (s instanceof NetGame ? s : null);
 const netAlive = (n: NetGame | null) => !!n && (n.status === 'live' || n.status === 'connecting' || n.status === 'reconnecting');
@@ -227,9 +230,12 @@ function refreshMenu(): void {
   const inTitle = !src || (netOf(src) !== null && !netAlive(netOf(src)));
   overlay.classList.toggle('hidden', input.active && sub === null);
   overlay.classList.toggle('opaque', inTitle);
+  overlay.classList.toggle('dim', inTitle && panel !== 'titlemenu'); // sub-screens get a backdrop so text reads
   for (const id of PANELS) $(id).classList.toggle('hidden', id !== panel);
-  $('title').classList.toggle('hidden', panel === 'creatorpanel' || panel === 'results' || panel === 'lobby');
-  $('controlshelp').classList.toggle('hidden', !(panel === 'pausemenu' || panel === 'netmenu' || panel === 'solosetup'));
+  $('title').classList.toggle('hidden', panel !== 'titlemenu' && panel !== 'pausemenu' && panel !== 'netmenu');
+  $('asname').textContent = playerName();
+  if (!src) title.show(); else title.hide();
+  document.body.classList.toggle('title', !src);
   seedEl.classList.toggle('hidden', inTitle);
   document.body.classList.toggle('overlay-up', !input.active);
 
@@ -255,21 +261,33 @@ function refreshMenu(): void {
   if (panel === 'results' && src?.results) renderResults(src.results);
   creator.show(panel === 'creatorpanel');
 }
-input.onStateChange = () => { audio.ensure(); refreshMenu(); };
+// first couple of matches: a controls strip while you find your feet
+const hintEl = $('hint');
+let hintsLeft = Math.max(0, 2 - Number(store.get('faa.hints') ?? 0));
+let hintTimer = 0;
+function maybeHint(): void {
+  if (hintsLeft <= 0 || !input.active || !src || hintTimer) return;
+  hintsLeft--;
+  store.set('faa.hints', String(2 - hintsLeft));
+  hintEl.classList.remove('hidden');
+  hintEl.style.opacity = '1';
+  hintTimer = window.setTimeout(() => {
+    hintEl.style.opacity = '0';
+    window.setTimeout(() => { hintEl.classList.add('hidden'); hintTimer = 0; }, 700);
+  }, 14000);
+}
+input.onStateChange = () => { audio.ensure(); refreshMenu(); maybeHint(); };
 
+const SUB_SCREENS = new Set<Screen>(['creatorpanel', 'settingspanel', 'howtopanel']);
 function go(where: string): void {
   if (where === 'back') {
     if (sub) sub = null;
-    else screen = BACK[screen];
-  } else if (where === 'creator' || where === 'options') {
-    const target = where === 'creator' ? 'creatorpanel' : 'settingspanel';
-    if ((src && netAlive(netOf(src))) || src instanceof SoloGame) sub = target;
-    else screen = target;
-  } else if (where === 'exit') {
-    screen = 'exitpanel';
-    try { window.close(); } catch { /* browsers refuse for tabs they didn't open */ }
-  } else if (where === 'newgame') screen = 'newgame';
-  else if (where === 'solo') screen = 'solosetup';
+    else if (SUB_SCREENS.has(screen)) screen = cameFrom;
+    else screen = 'titlemenu';
+  } else if (SUB[where]) {
+    if ((src && netAlive(netOf(src))) || src instanceof SoloGame) sub = SUB[where];
+    else { if (!SUB_SCREENS.has(screen)) cameFrom = screen; screen = SUB[where]; }
+  } else if (where === 'solo') screen = 'solosetup';
   else if (where === 'multi') { screen = 'multiplayer'; menuStatus.textContent = ''; }
   refreshMenu();
 }
@@ -281,7 +299,7 @@ overlay.addEventListener('click', (e) => {
 window.addEventListener('keydown', (e) => {
   if (e.key !== 'Escape' || input.active || e.target === chatInput) return;
   if (e.target instanceof HTMLInputElement) e.target.blur();
-  if (sub || (currentPanel() !== 'titlemenu' && BACK[currentPanel() as Screen])) go('back');
+  if (sub || (!src && screen !== 'titlemenu')) go('back');
 });
 
 const saveSolo = () => store.set('faa.solo', JSON.stringify(solo));
@@ -412,8 +430,8 @@ function renderLobby(net: NetGame, force = false): void {
     </div>`;
   const meReady = room.ready.includes(net.me);
   lobbyEl.innerHTML = `
-    <div class="row">ROOM <span id="roomcode">${esc(net.code)}</span> <button class="small" data-act="copy">COPY</button></div>
-    <div style="opacity:.7;font-size:12px">friends join with this code &middot; warm up in the arena while you wait</div>
+    <div class="row">ROOM <span id="roomcode">${esc(net.code)}</span> <button class="small" data-act="copy">COPY INVITE LINK</button></div>
+    <div style="opacity:.7;font-size:12px">friends open the link or type the code &middot; warm up in the arena while you wait</div>
     <div class="lobbycols">
       <div><div class="label">players (${live.length}/${cfg.maxPlayers})</div><div class="plist">${rows}</div></div>
       <div><div class="label">match${host ? '' : ' (host decides)'}</div>${cfgHtml}</div>
@@ -436,7 +454,7 @@ lobbyEl.addEventListener('click', (e) => {
   const d = Number(v);
   const patch = (p: Partial<MatchConfig>) => net.send({ t: 'config', config: p });
   switch (k) {
-    case 'copy': navigator.clipboard?.writeText(net.code).catch(() => { /* blocked */ }); b.textContent = 'COPIED'; return;
+    case 'copy': navigator.clipboard?.writeText(`${location.origin}${location.pathname}?room=${net.code}`).catch(() => { /* blocked */ }); b.textContent = 'LINK COPIED'; return;
     case 'ready': net.send({ t: 'ready', v: !net.room.ready.includes(net.me) }); return;
     case 'start': net.send({ t: 'start' }); input.start(); return;
     case 'warm': input.start(); return;
@@ -864,6 +882,7 @@ let frameAvg = 16;
 let resT = 0;
 const speedEl = $('speedlines'), vignetteEl = $('vignette');
 const frameEvents: SimEvent[] = [];
+const TITLE_POS: Pos = { vol: 0.3, pan: 0 };
 const farD: number[] = [], farSort: number[] = [];
 const gasSample = { d: 0, top: 0, surf: 0, owner: -1 };
 const idle = (): PlayerInput => ({ forward: 0, strafe: 0, yaw: input.yaw, jump: false });
@@ -894,9 +913,14 @@ function frame(now: number): void {
   chatBox.classList.toggle('hidden', !netAlive(net));
   if (net) drainChat(net);
   if (net && (net.status === 'error' || net.status === 'closed')) {
+    const msg = net.statusText;
     session.clear();
     if (input.playing) input.pause();
-    if (screen !== 'multiplayer') { screen = 'multiplayer'; refreshMenu(); }
+    sub = null;
+    screen = 'multiplayer';
+    setSource(null);
+    menuStatus.textContent = msg;
+    return;
   }
 
   // overlay content changes while paused (lobby updates, phase changes)
@@ -915,6 +939,19 @@ function frame(now: number): void {
 
   if (!s || !ensureBuilt(s)) {
     centerEl.textContent = net?.status === 'connecting' ? 'connecting…' : '';
+    if (title.active) {
+      // title screen: the line-up idles, farts, spins and jumps
+      title.placeCamera(cam, clock);
+      title.update(dt, clock, cam.position);
+      gas.update(title.puffs, NOBODY, -2, clock);
+      for (let i = 0; i < 4; i++) audio.setFarting(100 + i, title.farting[i] && !document.hidden, TITLE_POS);
+      if (Math.abs(cam.fov - 60) > 0.01) { cam.fov = 60; cam.updateProjectionMatrix(); }
+      fx.update(dt);
+      put(matchBar, '', true);
+      turdMeshes.update([], clock);
+      gasFog.render(cam);
+      return;
+    }
     put(matchBar, '', true);
     turdMeshes.update([], clock);
     renderer.render(scene, cam);
@@ -1066,7 +1103,11 @@ function frame(now: number): void {
   gasFog.render(cam);
 }
 
-// first screen: the title menu on black
+{
+  const invite = new URLSearchParams(location.search).get('room');
+  if (invite) { codeEl.value = invite.toUpperCase().replace(/[^A-Z]/g, '').slice(0, 5); screen = 'multiplayer'; }
+}
+// first screen: the title menu over the title scene
 refreshMenu();
 requestAnimationFrame(frame);
 

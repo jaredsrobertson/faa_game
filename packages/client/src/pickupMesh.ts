@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { toon } from './toon';
 import type { Pickup, PickupKind } from '../../shared/src/sim';
 
 const SCALE = 1.6;
@@ -33,7 +34,7 @@ function halo(): THREE.Texture {
 }
 
 // self-lit so pickups read in shadow and at distance
-const lit = (c: number) => new THREE.MeshLambertMaterial({ color: c, emissive: c, emissiveIntensity: 0.35 });
+const lit = (c: number) => toon({ color: c, emissive: c, emissiveIntensity: 0.35 });
 
 function makeMesh(kind: PickupKind): THREE.Object3D {
   const g = new THREE.Group();
@@ -47,7 +48,7 @@ function makeMesh(kind: PickupKind): THREE.Object3D {
         colors.push(top ? 0.95 : 0.9, top ? 0.95 : 0.2, top ? 0.95 : 0.24);
       }
       geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
-      const m = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ vertexColors: true, emissive: 0x552222 }));
+      const m = new THREE.Mesh(geo, toon({ vertexColors: true, emissive: 0x552222 }));
       m.rotation.z = 0.6;
       g.add(m);
       break;

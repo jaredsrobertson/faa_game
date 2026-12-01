@@ -177,8 +177,27 @@ const COMPOSITE_FS = /* glsl */ `
 varying vec2 vUv;
 uniform sampler2D tScene;
 uniform sampler2D tFog;
+uniform sampler2D tDepth;
+uniform vec2 uPx;      // ink line offset in uv
+uniform float uInk;    // 0 = no outlines
+uniform float uNear, uFar;
+// 1/viewZ is linear across the screen on any flat surface, so its second difference is zero on
+// floors and walls however steeply you look at them, and spikes only at silhouettes.
+float invZ(vec2 uv) {
+  float ndc = texture2D(tDepth, uv).x * 2.0 - 1.0;
+  return ((uFar + uNear) - ndc * (uFar - uNear)) / (2.0 * uNear * uFar);
+}
 void main() {
   vec4 s = texture2D(tScene, vUv);
+  if (uInk > 0.0) {
+    float c = invZ(vUv);
+    float l = invZ(vUv - vec2(uPx.x, 0.0)), r = invZ(vUv + vec2(uPx.x, 0.0));
+    float d = invZ(vUv - vec2(0.0, uPx.y)), u = invZ(vUv + vec2(0.0, uPx.y));
+    float nearest = max(max(max(l, r), max(d, u)), c);
+    float e = (abs(l + r - 2.0 * c) + abs(d + u - 2.0 * c)) / nearest;
+    float ink = smoothstep(0.035, 0.09, e) * uInk * smoothstep(90.0, 45.0, 1.0 / nearest); // fade far lines
+    s.rgb = mix(s.rgb, vec3(0.05, 0.04, 0.08), ink);
+  }
   vec4 f = texture2D(tFog, vUv);
   gl_FragColor = vec4(s.rgb * (1.0 - f.a) + f.rgb, 1.0);
   #include <colorspace_fragment>
@@ -264,7 +283,10 @@ export class GasFog {
     });
     this.compMat = new THREE.ShaderMaterial({
       vertexShader: FULLSCREEN_VS, fragmentShader: COMPOSITE_FS, depthTest: false, depthWrite: false,
-      uniforms: { tScene: { value: null }, tFog: { value: null } },
+      uniforms: {
+        tScene: { value: null }, tFog: { value: null }, tDepth: { value: null },
+        uPx: { value: new THREE.Vector2() }, uInk: { value: 1 }, uNear: { value: 0.1 }, uFar: { value: 300 },
+      },
     });
     this.quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.fogMat);
     this.quad.frustumCulled = false;
@@ -275,6 +297,7 @@ export class GasFog {
     });
   }
 
+  ink = true; // cel-shading outlines (medium/high)
   setQuality(q: Quality): void { this.quality = q; }
 
   // new arena: size the field texture + sheet to the field
@@ -353,9 +376,8 @@ export class GasFog {
 
   render(cam: THREE.PerspectiveCamera): void {
     const r = this.renderer;
-    const fog = !!this.fieldTex && this.quality !== 'low';
     if (this.sheet) this.sheet.visible = !!this.fieldTex && this.quality === 'low';
-    if (!fog) { r.setRenderTarget(null); r.render(this.scene, cam); return; }
+    if (this.quality === 'low') { r.setRenderTarget(null); r.render(this.scene, cam); return; }
 
     this.ensureTargets();
     const sceneRT = this.sceneRT!, fogRT = this.fogRT!;
@@ -371,13 +393,19 @@ export class GasFog {
     r.setRenderTarget(fogRT);
     r.setClearColor(0x000000, 0);
     r.clear(true, false, false);
-    if (this.hasGas) { // no gas anywhere: skip the raymarch entirely
+    if (this.fieldTex && this.hasGas) { // no gas anywhere: skip the raymarch entirely
       this.quad.material = this.fogMat;
       r.render(this.quadScene, this.quadCam);
     }
 
     this.compMat.uniforms.tScene.value = sceneRT.texture;
     this.compMat.uniforms.tFog.value = fogRT.texture;
+    const cu = this.compMat.uniforms;
+    cu.tDepth.value = sceneRT.depthTexture;
+    cu.uInk.value = this.ink ? 1 : 0;
+    cu.uNear.value = cam.near; cu.uFar.value = cam.far;
+    const thick = Math.max(1, sceneRT.height / 720) * 1.25; // line weight scales with resolution
+    cu.uPx.value.set(thick / sceneRT.width, thick / sceneRT.height);
     this.quad.material = this.compMat;
     r.setRenderTarget(null);
     r.render(this.quadScene, this.quadCam);

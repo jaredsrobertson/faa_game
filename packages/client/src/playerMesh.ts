@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { toon } from './toon';
 import { TUNING } from '../../shared/src/tuning';
 import type { World } from '../../shared/src/world';
 import { groundHeightAt } from '../../shared/src/physics';
@@ -20,8 +21,8 @@ const BAR_GEO = new THREE.PlaneGeometry(0.9, 0.1);
 const BAR_BG = new THREE.MeshBasicMaterial({ color: 0x1c222b });
 
 // Lambert + fresnel rim so spheres pop off any background; uRim is the rim light color
-function rimMaterial(rim: { value: THREE.Color }): THREE.MeshLambertMaterial {
-  const m = new THREE.MeshLambertMaterial();
+function rimMaterial(rim: { value: THREE.Color }): THREE.MeshToonMaterial {
+  const m = toon();
   m.onBeforeCompile = (sh) => {
     sh.uniforms.uRim = rim;
     sh.fragmentShader = sh.fragmentShader
@@ -76,7 +77,7 @@ export class PlayerMesh {
   private pivot = new THREE.Group();
   private tilt = 0;
   private faceGroup = new THREE.Group();
-  private faceMat = new THREE.MeshLambertMaterial({ transparent: true, depthWrite: false });
+  private faceMat = toon({ transparent: true, depthWrite: false });
   private faceTex: THREE.Texture | null = null;
   private hurtTex: THREE.Texture | null = null;
   private face: Face | null = null;

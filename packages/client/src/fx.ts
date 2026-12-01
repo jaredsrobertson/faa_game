@@ -1,11 +1,12 @@
 // One-shot world effects: mega shockwave (ground ring + dome) and flung debris. Pooled.
 import * as THREE from 'three';
+import { toon } from './toon';
 import { TUNING } from '../../shared/src/tuning';
 
 const RING_GEO = new THREE.RingGeometry(0.82, 1, 48).rotateX(-Math.PI / 2);
 const DOME_GEO = new THREE.SphereGeometry(1, 24, 12, 0, Math.PI * 2, 0, Math.PI / 2);
 const BIT_GEO = new THREE.IcosahedronGeometry(0.09, 0);
-const BIT_MAT = new THREE.MeshLambertMaterial({ color: 0xffffff });
+const BIT_MAT = toon({ color: 0xffffff });
 const GAS_BIT = new THREE.Color(0x9bb81e), BROWN = new THREE.Color(0x5a3414);
 const STREAK_GEO = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
 const MAX_STREAKS = 240;

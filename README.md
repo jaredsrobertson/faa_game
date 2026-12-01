@@ -13,7 +13,9 @@ npm start          # http://localhost:8080
 - **Solo vs bots:** pick a mode (Free-for-all, Teams, Last Sphere Standing), bot count and skill, optional LOW GRAVITY mutator, START.
 - **Quick Play:** always-on public free-for-all, 3-minute matches; results, then a fresh arena every match.
 - **Create Room:** private lobby with a 5-letter code. Warm up in the arena while the host sets mode, limits, max players, bots, bot skill and low gravity; players ready up; host starts. After results: Rematch (new arena) or Back to Lobby.
-- **Title screen:** New Game (Solo setup or Multiplayer), Character Creator, Options, Exit. ESC steps back through menus; in a match ESC pauses.
+- **Title screen:** a random arena under a blue sky with four random spheres idling, farting, spinning and jumping. PLAY SOLO, PLAY ONLINE, CHARACTER, HOW TO PLAY, OPTIONS. ESC steps back through menus; in a match ESC pauses (pause menu has How to Play and Options too).
+- **Look:** cel shading (stepped toon lighting + ink outlines; toggle outlines in Options). Display font: Modak (OFL), embedded at build time.
+- **Invite links:** the lobby's COPY INVITE LINK gives `…/?room=CODE`; opening it lands on the join screen with the code filled in.
 - **Character:** name, 12 colors, flat 2D faces (eyes: dots, googly, spiral, stoned; mouths: line, wavy, spiky, open O), eye spacing, eye/mouth position, smile-frown bend, butt size. Preview is still by default (spin toggle, drag to turn). Saved in your browser.
 - Dropped connection or page refresh: you get 30 s to reclaim your sphere and score (auto, or the REJOIN button).
 - Idle 3 min mid-match = AFK kick (hiding is allowed). Alt-tab / hidden tab: your sphere stops instead of running on held keys. Host leaves = longest-present player becomes host.

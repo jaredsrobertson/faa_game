@@ -181,6 +181,40 @@
   #results .row { grid-template-columns: 1fr 50px 50px 70px 60px; }
   #results .mvp { color: var(--gold); }
   .fun { display: flex; flex-direction: column; gap: 2px; font-size: 13px; opacity: .9; text-align: center; }
+
+  /* ---- display font (Modak, OFL) + title screen ---- */
+  @font-face { font-family: 'Gassy'; src: url(data:font/woff2;base64,/*FONT*/) format('woff2'); font-display: block; }
+  :root { --display: 'Gassy', 'Arial Rounded MT Bold', 'Trebuchet MS', sans-serif; }
+  #overlay h1 {
+    font: 400 44px/0.9 var(--display); letter-spacing: 2px; text-align: center; color: #e4ff5c; margin: 0 0 6px;
+    text-shadow: 0 3px 0 #5d7a12, 0 6px 0 #2e3d08, 0 10px 18px rgba(0,0,0,.45);
+    -webkit-text-stroke: 1.5px #2e3d08;
+  }
+  #overlay h1 span { display: block; font-size: .62em; letter-spacing: .32em; margin-top: .12em; color: #fff3c4; text-shadow: 0 3px 0 #a56a1e, 0 6px 0 #5a3410, 0 10px 18px rgba(0,0,0,.45); -webkit-text-stroke: 1.5px #5a3410; }
+  #overlay h2 { font: 400 30px/1 var(--display); letter-spacing: 2px; color: var(--gold); text-shadow: 0 3px 0 rgba(0,0,0,.45); }
+  #banner { font-family: var(--display); font-weight: 400; letter-spacing: 2px; text-shadow: 0 3px 0 rgba(0,0,0,.55), 0 0 14px rgba(0,0,0,.35); }
+  #banner .sub { font-family: var(--mono); }
+  .pop { font-family: var(--display); font-weight: 400; }
+  /* title flow: the 3D title scene shows through; menu sits low, logo floats on top */
+  #overlay.opaque { background: linear-gradient(rgba(10,20,40,0) 45%, rgba(10,20,40,.55)); justify-content: flex-end; padding-bottom: 5vh; }
+  #overlay.opaque h1 { position: absolute; top: 5vh; left: 0; right: 0; font-size: clamp(54px, 10.5vw, 150px); animation: logo 3.2s ease-in-out infinite; }
+  @keyframes logo { 0%, 100% { transform: translateY(0) rotate(-1.2deg) scale(1); } 50% { transform: translateY(-6px) rotate(1.2deg) scale(1.025); } }
+  #overlay.opaque.dim { background: rgba(10,18,32,.78); justify-content: center; padding-bottom: 20px; }
+  #overlay.opaque.dim h1 { position: static; font-size: 44px; animation: none; }
+  /* title menu: two big play buttons, three small ones under them — keeps the line-up in view */
+  #titlemenu { flex-direction: row; flex-wrap: wrap; justify-content: center; width: min(660px, 94vw); gap: 10px; }
+  #overlay #titlemenu > button { min-width: 0; flex: 1 1 30%; font-size: 15px; padding: 9px 10px; }
+  #overlay #titlemenu > button.primary { flex: 1 1 45%; font-size: 20px; padding: 14px 10px; }
+  #overlay.opaque .menu > button { min-width: 280px; background: rgba(12,22,40,.72); backdrop-filter: blur(3px); }
+  #overlay.opaque .menu > button.primary { background: var(--accent); }
+  #overlay.opaque .menu > button:hover { background: rgba(255,255,255,.3); transform: scale(1.03); }
+  #overlay button { transition: transform .08s, background .12s; }
+  body.title #hud, body.title #crosshair, body.title #score, body.title #feed, body.title #lookmode, body.title #room, body.title #matchbar, body.title #banner { display: none; }
+  .howto { max-width: 640px; font-size: 13px; }
+  .howto .keys { display: grid; grid-template-columns: auto 1fr; gap: 6px 14px; align-items: center; }
+  .howto kbd { font: bold 12px var(--mono); background: rgba(255,255,255,.14); border: 1px solid rgba(255,255,255,.4); border-bottom-width: 3px; border-radius: 6px; padding: 2px 9px; text-align: center; white-space: nowrap; }
+  .howto ul { margin: 14px 0 0; padding-left: 18px; opacity: .85; }
+  #hint { position: fixed; left: 50%; bottom: 96px; transform: translateX(-50%); background: rgba(10,18,32,.72); padding: 6px 16px; border-radius: 10px; white-space: nowrap; transition: opacity .6s; }
 </style>
 </head>
 <body>
@@ -202,6 +236,7 @@
 <div id="hitmark"></div>
 <div id="pops"></div>
 <div id="killcam" class="hud-text hidden"></div>
+<div id="hint" class="hud-text hidden">WASD move &middot; hold LEFT CLICK to fart &middot; RIGHT CLICK mega (full bar) &middot; SPACE jump, hold to bunny hop &middot; Q turd</div>
 <div id="board" class="board hidden"></div>
 <div id="hud">
   <div id="buffs"></div>
@@ -215,20 +250,14 @@
 </div>
 
 <div id="overlay" class="opaque">
-  <h1 id="title">FART ATTACK ARENA</h1>
+  <h1 id="title">FART ATTACK<span>ARENA</span></h1>
 
   <div id="titlemenu" class="section menu">
-    <button class="primary" data-go="newgame">NEW GAME</button>
-    <button data-go="creator">CHARACTER CREATOR</button>
+    <button class="primary" data-go="solo">PLAY SOLO</button>
+    <button class="primary" data-go="multi">PLAY ONLINE</button>
+    <button data-go="creator">CHARACTER</button>
+    <button data-go="howto">HOW TO PLAY</button>
     <button data-go="options">OPTIONS</button>
-    <button data-go="exit">EXIT GAME</button>
-  </div>
-
-  <div id="newgame" class="section menu">
-    <h2>NEW GAME</h2>
-    <button class="primary" data-go="solo">SOLO</button>
-    <button class="primary" data-go="multi">MULTIPLAYER</button>
-    <button data-go="back">BACK</button>
   </div>
 
   <div id="solosetup" class="section">
@@ -252,6 +281,7 @@
   <div id="multiplayer" class="section">
     <h2>MULTIPLAYER</h2>
     <div class="panel section">
+      <div class="row" style="font-size:13px"><span style="opacity:.7">playing as</span> <b id="asname"></b> <button class="small" data-go="creator">CHANGE</button></div>
       <button class="primary hidden" id="rejoin">REJOIN</button>
       <div class="row"><button class="primary" id="quick">QUICK PLAY</button><button id="create">CREATE ROOM</button></div>
       <div style="opacity:.65;font-size:12px;text-align:center">Quick Play drops you into a public free-for-all.<br>Create Room makes a private lobby with a code for friends.</div>
@@ -274,16 +304,37 @@
     <div class="row"><button class="primary" data-go="back">BACK</button></div>
   </div>
 
-  <div id="exitpanel" class="section">
-    <h2>THANKS FOR PLAYING</h2>
-    <div style="opacity:.75;text-align:center">The web version can't close its own tab &mdash; you can close it now.<br>(The Steam build quits here.)</div>
-    <div class="row"><button data-go="back">BACK TO TITLE</button></div>
+  <div id="howtopanel" class="section">
+    <h2>HOW TO PLAY</h2>
+    <div class="panel howto">
+      <div class="keys">
+        <kbd>W A S D</kbd><span>move</span>
+        <kbd>MOUSE</kbd><span>look</span>
+        <kbd>LEFT CLICK</kbd><span>hold to fart &mdash; gas comes out behind you and pushes you forward</span>
+        <kbd>RIGHT CLICK</kbd><span>MEGA FART when the bar is full &mdash; blast everyone nearby, launch yourself</span>
+        <kbd>SPACE</kbd><span>jump &mdash; keep holding while running to bunny hop and build speed</span>
+        <kbd>Q</kbd><span>drop a turd &mdash; enemies who step on it slide or fall</span>
+        <kbd>V</kbd><span>first / third person</span>
+        <kbd>TAB</kbd><span>scoreboard</span>
+        <kbd>ENTER</kbd><span>chat (online)</span>
+        <kbd>ESC</kbd><span>menu</span>
+      </div>
+      <ul>
+        <li>Turn your back on enemies: farts fly out of your butt, not your face.</li>
+        <li>Gas is heavy. It settles on the floor, pours into pits and lingers &mdash; jump or climb to get above it.</li>
+        <li>Your own gas never hurts you. Fart in the air to glide.</li>
+        <li>Grab pickups: pill heals, beans and burrito refill the bar, egg boosts damage, chili boosts speed.</li>
+        <li>Jump pads launch you, slick floor has no grip, fans blow you (and gas) around. Pits are instant death.</li>
+      </ul>
+    </div>
+    <div class="row"><button class="primary" data-go="back">BACK</button></div>
   </div>
 
   <div id="pausemenu" class="section menu">
     <h2>PAUSED</h2>
     <button class="primary" id="resume">RESUME</button>
     <button id="restart">RESTART (NEW ARENA)</button>
+    <button data-go="howto">HOW TO PLAY</button>
     <button data-go="options">OPTIONS</button>
     <button id="quittitle">QUIT TO TITLE</button>
   </div>
@@ -293,14 +344,13 @@
   <div id="netmenu" class="section menu">
     <div id="netroom" style="font-size:18px;font-weight:bold;color:var(--gold)"></div>
     <button class="primary" id="netresume">RESUME</button>
+    <button data-go="howto">HOW TO PLAY</button>
     <button data-go="options">OPTIONS</button>
     <button id="leave">LEAVE MATCH</button>
   </div>
 
   <div id="results" class="section"></div>
 
-  <div class="controls" id="controlshelp">WASD move &middot; mouse look &middot; SPACE jump &middot; hold LEFT CLICK fart &middot; RIGHT CLICK mega (full bar) &middot; Q turd<br>
-  fart in the air to boost &middot; V camera &middot; TAB scores &middot; ENTER chat &middot; ESC menu</div>
   <div id="seed"></div>
 </div>
 <script>/*SCRIPT*/</script>

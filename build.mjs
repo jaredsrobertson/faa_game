@@ -25,7 +25,8 @@ await esbuild.build({
 const template = readFileSync('packages/client/index.html', 'utf8');
 const [head, tail] = template.split('/*SCRIPT*/');
 if (tail === undefined) throw new Error('index.html is missing the /*SCRIPT*/ placeholder');
-const html = head + js.replace(/<\/script/gi, '<\\/script') + tail;
+const font = readFileSync('node_modules/@fontsource/modak/files/modak-latin-400-normal.woff2').toString('base64');
+const html = head.replace('/*FONT*/', font) + js.replace(/<\/script/gi, '<\\/script') + tail;
 
 mkdirSync('dist', { recursive: true });
 writeFileSync('dist/index.html', html);
