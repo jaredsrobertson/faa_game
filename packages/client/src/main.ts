@@ -16,6 +16,8 @@ import type { Pos } from './audio';
 import { PlayerMesh } from './playerMesh';
 import { PickupMeshes } from './pickupMesh';
 import { GasMesh } from './gasMesh';
+import { GasFog } from './gasFog';
+import type { GasField } from '../../shared/src/gasfield';
 import { GameAudio } from './audio';
 import { updateCamera, resetCamera } from './camera';
 import { TurdMeshes } from './turdMesh';
@@ -64,6 +66,8 @@ window.addEventListener('resize', resize);
 resize();
 
 const gas = new GasMesh(scene);
+const gasFog = new GasFog(renderer, scene);
+let fogField: GasField | null = null;
 const turdMeshes = new TurdMeshes(scene);
 const fx = new Effects(scene);
 const audio = new GameAudio();
@@ -93,8 +97,10 @@ function applySettings(s: Settings): void {
   input.sens = s.sens;
   input.invertY = s.invertY;
   cam.fov = s.fov;
+  fovNow = s.fov;
   cam.updateProjectionMatrix();
   audio.setVolumes(s.master, s.farts);
+  gasFog.setQuality(s.quality);
   announcer.enabled = s.announcer;
   announcer.voice = s.voice;
   resScale = 1;
@@ -125,6 +131,7 @@ function clearScene(): void {
   if (worldView) { scene.remove(worldView.group); disposeGroup(worldView.group); worldView = null; }
   if (pickupMeshes) { scene.remove(pickupMeshes.group); disposeGroup(pickupMeshes.group); pickupMeshes = null; }
   builtWorld = null; meshRoster = -1; meshCount = -1;
+  gasFog.setField(null); fogField = null;
   fx.clear();
   killcam.reset();
   endKillcam();
@@ -830,7 +837,7 @@ let lastPhase = '';
 let specId = -1;
 let sessionT = 0;
 let menuT = 0;
-let fovNow = 0;
+let fovNow = 85;
 let frameAvg = 16;
 let resT = 0;
 const speedEl = $('speedlines'), vignetteEl = $('vignette');
@@ -956,7 +963,9 @@ function frame(now: number): void {
     }, s.puffs, puffRadius, puffStrength);
   }
 
-  gas.update(replay ? killcam.puffs(replay) : s.puffs, s.field, s.players, s.me, cam.position, clock);
+  gas.update(replay ? killcam.puffs(replay) : s.puffs, s.players, s.me, clock);
+  if (s.field !== fogField) { fogField = s.field; gasFog.setField(fogField); }
+  gasFog.update(s.field, s.players, s.me, s.config.mode === 'tdm', clock);
   turdMeshes.update(s.turds, clock);
   pickupMeshes?.update(s.pickups, clock);
   worldView?.update(dt, clock);
@@ -1006,7 +1015,7 @@ function frame(now: number): void {
   const fx_ = settings.speedFx && !replay;
   fovKick = Math.max(0, fovKick - dt * 18);
   const fovTarget = settings.fov + (fx_ ? Math.min(14, Math.max(0, speed - 7.5) * 1.3) + fovKick : 0);
-  fovNow += (fovTarget - (fovNow || settings.fov)) * Math.min(1, dt * 8);
+  fovNow += (fovTarget - fovNow) * Math.min(1, dt * 8);
   if (Math.abs(cam.fov - fovNow) > 0.05) { cam.fov = fovNow; cam.updateProjectionMatrix(); }
   const lines = fx_ ? Math.min(0.75, Math.max(0, (speed - 9.5) / 9)) : 0;
   speedEl.style.opacity = lines.toFixed(2);
@@ -1025,7 +1034,7 @@ function frame(now: number): void {
   }
   vignetteEl.style.opacity = vig.toFixed(2);
 
-  renderer.render(scene, cam);
+  gasFog.render(cam);
 }
 
 // first screen: the title menu on black

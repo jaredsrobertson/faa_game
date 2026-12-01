@@ -24,7 +24,7 @@ Online play needs the page served by this server (browsers block game sockets fr
 
 ## The arena
 
-- **Gas** flies out as puffs (contact hits), then settles as a heavy cloud: it spreads on the floor, pours off platforms, pools in pits, stops at walls, gets blown by fans, fades over ~6 s. Standing in an enemy's gas hurts (more the thicker it is); jump or climb above it to escape. Team gas is tinted; your own reads pale.
+- **Gas** flies out as puffs (soft smoke sprites, contact hits), then settles as a heavy volumetric fog (raymarched per pixel; a noise sheet on low graphics): it spreads on the floor, pours off platforms, pools in pits, stops at walls, gets blown by fans, fades over ~6 s. Standing in an enemy's gas hurts (more the thicker it is); jump or climb above it to escape. Team gas is tinted; your own reads pale.
 - **Hazards:** jump pads (launch you up and toward the middle), slick floor (almost no grip), wall fans (push you and the gas down their lane; the housing is solid).
 - **Collisions:** spheres push each other, you can stand on heads, and ramming someone above ~8.5 m/s body-checks them (shove + short stun + kill credit if they fall in a pit). Mega needs line of sight — crates block it. Turds bounce off walls and land on crates.
 - **Pacing:** 2 s respawn, 1.5 s spawn protection (attacking ends it), spawns avoid thick gas. A runaway leader (3+ kills, 2+ ahead) carries a bounty: stop them for an extra point.

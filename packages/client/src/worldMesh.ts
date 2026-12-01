@@ -11,11 +11,12 @@ interface Theme {
   sky: number;
 }
 
+// no yellow-green anywhere in the level, so toxic gas always stands out
 export const THEMES: Theme[] = [
-  { floor: ['#c8c0b0', '#bbb3a2'], wall: 0x7a8699, crate: 0xc98c4e, chunk: 0x8a9bb0, platform: 0x9b7fc4, ramp: 0x6fae7b, sky: 0x9ec7e8 },
-  { floor: ['#a9c49a', '#9db68e'], wall: 0x6b7d5c, crate: 0xb5763d, chunk: 0x7f8f6a, platform: 0xd29a5a, ramp: 0xc7b26a, sky: 0xb8dcef },
-  { floor: ['#d6c3a8', '#c9b69a'], wall: 0x9a6d5a, crate: 0x7d9bb8, chunk: 0xb08573, platform: 0x5fa3a0, ramp: 0xe0b45e, sky: 0xf2c9a0 },
-  { floor: ['#9aa3b5', '#8e97a9'], wall: 0x50586b, crate: 0xd47a5a, chunk: 0x6a7388, platform: 0x7fb069, ramp: 0xe6c86e, sky: 0x8fa8c8 },
+  { floor: ['#c3c7cf', '#b6bac3'], wall: 0x5b6478, crate: 0xd0704f, chunk: 0x7d86a0, platform: 0x8a6fc4, ramp: 0x4f8fc9, sky: 0x9ec7e8 },
+  { floor: ['#d9c3bd', '#ccb5ae'], wall: 0x8a5a5a, crate: 0x5a7fb5, chunk: 0xa77a78, platform: 0x4a9bb3, ramp: 0xc46a8a, sky: 0xf0c6b8 },
+  { floor: ['#9aa3b5', '#8e97a9'], wall: 0x464d61, crate: 0xd47a5a, chunk: 0x666f88, platform: 0xb06fb5, ramp: 0x5b9bd5, sky: 0x8fa8c8 },
+  { floor: ['#cfdce6', '#c1cfda'], wall: 0x5c7590, crate: 0xc9764a, chunk: 0x8aa2b8, platform: 0x7b6bd0, ramp: 0xd06a6a, sky: 0xbcd8ec },
 ];
 const FAN_COLOR = 0x3b3f47;
 
@@ -129,7 +130,7 @@ export function buildWorldMeshes(world: World): WorldView {
     }
 
     // ---- jump pads: glowing disc + chevron pointing at the arena center ----
-    const padMat = new THREE.MeshBasicMaterial({ color: 0x66ffcc, transparent: true, opacity: 0.85, depthWrite: false });
+    const padMat = new THREE.MeshBasicMaterial({ color: 0x4fd8ff, transparent: true, opacity: 0.85, depthWrite: false });
     const ringMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.6, depthWrite: false });
     const padGeo = new THREE.CircleGeometry(0.95, 32).rotateX(-Math.PI / 2);
     const ringGeo = new THREE.RingGeometry(0.9, 1.1, 32).rotateX(-Math.PI / 2);
@@ -137,7 +138,7 @@ export function buildWorldMeshes(world: World): WorldView {
     chevShape.moveTo(-0.45, -0.15); chevShape.lineTo(0, 0.3); chevShape.lineTo(0.45, -0.15);
     chevShape.lineTo(0.45, -0.38); chevShape.lineTo(0, 0.07); chevShape.lineTo(-0.45, -0.38);
     const chevGeo = new THREE.ShapeGeometry(chevShape).rotateX(-Math.PI / 2);
-    const chevMat = new THREE.MeshBasicMaterial({ color: 0x0c3b2e, depthWrite: false, transparent: true });
+    const chevMat = new THREE.MeshBasicMaterial({ color: 0x0b2c45, depthWrite: false, transparent: true });
     const rings: THREE.Mesh[] = [];
     for (let i = 0; i < grid.n * grid.n; i++) {
       if (grid.haz[i] !== H.Pad) continue;
