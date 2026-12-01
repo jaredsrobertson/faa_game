@@ -48,12 +48,14 @@ function lagSocket(url: string): SocketLike {
 }
 
 // an open, hazard-free floor cell (no fans, pads, slick) with clear cells around it and two more toward +z
-function openCell(world: World): number {
+function openCell(world: World, ahead = 2): number {
   const g = world.grid!;
-  for (let z = 2; z < g.n - 3; z++) for (let x = 2; x < g.n - 2; x++) {
+  for (let z = 2; z < g.n - ahead - 1; z++) for (let x = 2; x < g.n - 2; x++) {
     const i = z * g.n + x;
-    if ([i, i + g.n, i + 2 * g.n, i - g.n].every((c) => [c - 1, c, c + 1].every((k) => g.type[k] === C.Floor && g.haz[k] === 0))) return i;
+    const lane = Array.from({ length: ahead + 2 }, (_, k) => i + (k - 1) * g.n);
+    if (lane.every((c) => [c - 1, c, c + 1].every((k) => g.type[k] === C.Floor && g.haz[k] === 0))) return i;
   }
+  if (ahead > 2) return openCell(world, ahead - 1); // cluttered map: take the longest clear lane there is
   throw new Error('no open cell');
 }
 
@@ -104,7 +106,10 @@ async function main(): Promise<void> {
   expect('roster', A.g.players[1]?.name === 'Bob' && B.g.players[0]?.name === 'Alice', 'both see each other');
 
   // ---------- instant local movement (before any server ack can arrive) ----------
+  // start on clear floor with an open lane toward +z (no pits, gaps or hazards to fall into)
   const sa = room.sim.players[0];
+  { const c = cellCenter(room.world.grid!, openCell(room.world, 7)); sa.phys = createPlayer(c.x, 0.5, c.z); sa.phys.yaw = Math.PI; }
+  await run([A, B], 0.5);
   const a0 = { ...A.g.players[0].phys };
   const s0 = { x: sa.phys.x, z: sa.phys.z };
   A.inp = { forward: 1, strafe: 0, yaw: a0.yaw, jump: false };
@@ -135,7 +140,8 @@ async function main(): Promise<void> {
   const ca = cellCenter(g, cell), cb = { x: ca.x, z: ca.z + 1.7 }; // B right behind A's butt
   const sb = room.sim.players[1];
   sa.phys = createPlayer(ca.x, 0.5, ca.z); sb.phys = createPlayer(cb.x, 0.5, cb.z);
-  sa.bar = 100; sb.hp = 100; sa.protT = 0; sb.protT = 0;
+  for (const p of [sa, sb]) { p.alive = true; p.hp = 100; p.protT = 0; p.respawnT = 0; p.slipKind = 0; p.stunT = 0; } // whatever earlier steps did to them
+  sa.bar = 100;
   A.inp = { forward: 0, strafe: 0, yaw: 0, jump: false };
   B.inp = { forward: 0, strafe: 0, yaw: Math.PI, jump: false };
   await run([A, B], 0.6); // reconcile snaps to new spots
@@ -242,11 +248,13 @@ async function main(): Promise<void> {
   await until(LS, () => L2.g.match.phase === 'countdown', 3);
   expect('rematch', ignored && L2.g.seed !== oldSeed && L2.g.results === null, `non-host ignored, new arena ${oldSeed} -> ${L2.g.seed}`);
 
+  await until(LS, () => lroom.match.phase === 'playing', 5); // match start resets scores
   lroom.match.teamScore[1] = 3;
   await until(LS, () => L1.g.match.phase === 'results', 6);
   L1.g.send({ t: 'lobby' });
   await until(LS, () => L2.g.match.phase === 'warmup' && L2.g.players.every((p) => p.team === -1), 3);
-  expect('back-to-lobby', L2.g.match.phase === 'warmup' && L2.g.players.every((p) => p.team === -1), 'warmup, teams cleared');
+  expect('back-to-lobby', L2.g.match.phase === 'warmup' && L2.g.players.every((p) => p.team === -1),
+    `phase ${L2.g.match.phase}, teams ${L2.g.players.map((p) => p.team).join(',')}, server ${lroom.match.phase} ${lroom.sim.players.map((p) => p.team).join(',')}`);
 
   // chat + rate limit
   for (let i = 0; i < 4; i++) L2.g.send({ t: 'chat', text: `pull my finger ${i}` });
