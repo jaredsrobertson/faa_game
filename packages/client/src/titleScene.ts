@@ -107,6 +107,12 @@ export class TitleScene {
     this.world = null;
   }
 
+  // the farts taper off after a while on the title screen: start that clock over (PLAY pressed)
+  restartFarts(): void { this.shownT = 0; }
+
+  // the line-up's centre at its feet (for laying out the logo and menu around it)
+  get anchor(): { x: number; z: number } { return this.stage; }
+
   // slow drifting camera in front of the line
   placeCamera(cam: THREE.PerspectiveCamera, t: number): void {
     const s = this.stage;

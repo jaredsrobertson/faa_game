@@ -1,4 +1,4 @@
-# Fart Attack Arena
+# Fart Attack
 
 3D arena brawler. Spheres crop-dust each other. Everything (meshes, gas, maps, sound) is generated in code.
 

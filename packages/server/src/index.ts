@@ -6,7 +6,7 @@ const port = Number(process.env.PORT ?? 8080);
 const htmlPath = process.env.CLIENT_HTML ?? path.join(__dirname, 'index.html');
 
 startServer({ port, htmlPath }).then((s) => {
-  console.log(`Fart Attack Arena server on http://localhost:${s.port}`);
+  console.log(`Fart Attack server on http://localhost:${s.port}`);
   // deploys / restarts: tell players, give the message a moment to arrive, then exit
   let stopping = false;
   const stop = () => {

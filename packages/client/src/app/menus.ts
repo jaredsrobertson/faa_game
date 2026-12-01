@@ -48,7 +48,8 @@ export function refreshMenu(): void {
   overlay.classList.toggle('hidden', input.active && st.sub === null);
   overlay.classList.toggle('opaque', inTitle);
   overlay.classList.toggle('dim', inTitle && panel !== 'titlemenu'); // sub-screens get a backdrop so text reads
-  for (const id of PANELS) $(id).classList.toggle('hidden', id !== panel);
+  for (const id of PANELS) $(id).classList.toggle('hidden', id !== panel || (id === 'titlemenu' && st.gated));
+  $('playgate').classList.toggle('hidden', panel !== 'titlemenu' || !st.gated);
   $('title').classList.toggle('hidden', panel !== 'titlemenu' && panel !== 'pausemenu' && panel !== 'netmenu');
   $('asname').textContent = playerName();
   if (!src) title.show(); else title.hide();
@@ -102,6 +103,18 @@ function go(where: string): void {
   else if (where === 'multi') { st.screen = 'multiplayer'; menuStatus.textContent = ''; }
   refreshMenu();
 }
+// PLAY gate: one click (or Enter / Space) starts the sound and opens the menu
+function ungate(): void {
+  if (!st.gated) return;
+  st.gated = false;
+  audio.ensure();
+  title.restartFarts();
+  refreshMenu();
+}
+$('playbtn').addEventListener('click', ungate);
+window.addEventListener('keydown', (e) => {
+  if (st.gated && !src && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); ungate(); }
+});
 overlay.addEventListener('click', (e) => {
   const b = (e.target as HTMLElement).closest<HTMLElement>('[data-go]');
   if (b) { audio.ensure(); go(b.dataset.go!); }

@@ -1,4 +1,5 @@
-// Fart Attack Arena client: frame loop and bootstrap. The rest lives in app/.
+// Fart Attack client: frame loop and bootstrap. The rest lives in app/.
+import * as THREE from 'three';
 
 import { TUNING } from '../../shared/src/tuning';
 import { puffRadius, puffStrength, type SimEvent } from '../../shared/src/sim';
@@ -40,6 +41,18 @@ const farD: number[] = [], farSort: number[] = [];
 const gasSample = { d: 0, top: 0, surf: 0, owner: -1 };
 const idle = (): PlayerInput => ({ forward: 0, strafe: 0, yaw: input.yaw, jump: false });
 const sample = (): PlayerInput => (input.active && document.activeElement !== chatInput ? input.sample() : idle());
+
+// title screen: tell the CSS where the line-up's heads and feet are on screen (logo goes above, menu below)
+const projV = new THREE.Vector3();
+let titleTop = -1, titleBot = -1;
+function layoutTitle(): void {
+  cam.updateMatrixWorld();
+  const a = title.anchor, h = innerHeight;
+  const top = Math.round((1 - projV.set(a.x, 1.05, a.z).project(cam).y) / 2 * h);
+  const bot = Math.round((1 - projV.set(a.x, 0, a.z).project(cam).y) / 2 * h);
+  if (top !== titleTop) { titleTop = top; overlay.style.setProperty('--chartop', `${top}px`); }
+  if (bot !== titleBot) { titleBot = bot; overlay.style.setProperty('--charbot', `${bot}px`); }
+}
 
 function frame(now: number): void {
   requestAnimationFrame(frame);
@@ -86,9 +99,10 @@ function frame(now: number): void {
     if (title.active) {
       // title screen: the line-up idles, farts, spins and jumps
       title.placeCamera(cam, clock);
+      layoutTitle();
       title.update(dt, clock, cam.position);
       gas.update(title.puffs, NOBODY, -2, clock);
-      for (let i = 0; i < 4; i++) audio.setFarting(100 + i, title.farting[i] && !document.hidden && st.screen === 'titlemenu', TITLE_POS); // quiet once you're in a menu
+      for (let i = 0; i < 4; i++) audio.setFarting(100 + i, title.farting[i] && !document.hidden && st.screen === 'titlemenu' && !st.gated, TITLE_POS); // quiet once you're in a menu
       if (Math.abs(cam.fov - 60) > 0.01) { cam.fov = 60; cam.updateProjectionMatrix(); }
       fx.update(dt);
       put(matchBar, '', true);
@@ -262,7 +276,7 @@ function frame(now: number): void {
 
 {
   const invite = new URLSearchParams(location.search).get('room');
-  if (invite) { codeEl.value = invite.toUpperCase().replace(/[^A-Z]/g, '').slice(0, 5); st.screen = 'multiplayer'; }
+  if (invite) { codeEl.value = invite.toUpperCase().replace(/[^A-Z]/g, '').slice(0, 5); st.screen = 'multiplayer'; st.gated = false; }
 }
 // first screen: the title menu over the title scene
 refreshMenu();

@@ -6,6 +6,7 @@ export type Screen = 'titlemenu' | 'solosetup' | 'multiplayer' | 'creatorpanel' 
 export type SubPanel = 'creatorpanel' | 'settingspanel' | 'howtopanel';
 
 export const st = {
+  gated: true,                         // title shows just PLAY until the first click (that click also unlocks audio)
   screen: 'titlemenu' as Screen,       // where we are in the title flow (no match running)
   sub: null as SubPanel | null,        // character / options / how-to opened from inside a match
   seed: (Math.random() * 1e9) | 0,     // solo arena seed

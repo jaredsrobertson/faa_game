@@ -1,4 +1,4 @@
-# Fart Attack Arena on Fly.io
+# Fart Attack on Fly.io (app name kept from the old title: renaming it would change the URL)
 # Rooms live in server memory: run exactly ONE machine and never auto-stop it
 # (a second machine would split players; stopping would kill live matches).
 app = "fart-attack-arena"
