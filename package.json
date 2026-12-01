@@ -1,0 +1,24 @@
+{
+  "name": "fart-attack-arena",
+  "version": "0.5.0",
+  "private": true,
+  "description": "3D online arena brawler: spheres crop-dust each other.",
+  "scripts": {
+    "build": "node build.mjs",
+    "start": "node dist/server.cjs",
+    "dev": "node build.mjs && node dist/server.cjs",
+    "typecheck": "tsc --noEmit",
+    "test": "esbuild smoke.ts --bundle --platform=node --format=cjs --outfile=/tmp/faa-smoke.cjs --log-level=error && node /tmp/faa-smoke.cjs && esbuild nettest.ts --bundle --platform=node --format=cjs --outfile=/tmp/faa-net.cjs --external:bufferutil --external:utf-8-validate --log-level=error && node /tmp/faa-net.cjs"
+  },
+  "dependencies": {
+    "three": "^0.187.0",
+    "ws": "^8.23.1"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "@types/three": "^0.187.0",
+    "@types/ws": "^8.18.2",
+    "esbuild": "^0.28.2",
+    "typescript": "^7.0.2"
+  }
+}

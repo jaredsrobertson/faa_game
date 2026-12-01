@@ -1,0 +1,147 @@
+// All gameplay constants live here. Tune freely in playtests.
+export const TUNING = {
+  tickRate: 30,
+  tickDt: 1 / 30,
+  player: {
+    radius: 0.5,
+    runSpeed: 7,          // m/s
+    backpedalFactor: 1.0, // CS-style full-speed backpedal; drop to ~0.6 if backpedal-spray dominates
+    accelTime: 0.1,       // s to reach full speed on ground
+    airControl: 0.7,
+    jumpHeight: 1.4,      // m
+    gravity: 25,          // m/s^2
+    maxFall: 30,          // terminal velocity m/s
+    pushApart: 0.5,       // fraction of overlap each sphere resolves
+    bodyCheckSpeed: 8.5,  // m/s closing speed that turns a bump into a body-check
+    bodyCheckImpulse: 9,  // m/s shove at the threshold, scales with closing speed
+    bodyCheckStun: 0.25,  // s
+  },
+  hp: {
+    max: 100,
+    respawnTime: 2,       // s
+    respawnBar: 30,       // Fart Bar after respawn
+    spawnProtect: 1.5,    // s invulnerable after spawning (attacking ends it early)
+    pitDeathY: -3,        // below this = fell in a pit
+    killCreditWindow: 5,  // s: last damager gets pit/DoT kills
+    spawnGasClear: 0.3,   // gas density at a spawn point that counts as "gassed"
+  },
+  fart: {
+    chargeTime: 8,        // s empty -> full
+    drainTime: 3,         // s full -> empty while farting
+    puffInterval: 0.1,    // s between puffs
+    puffSpeed: 6,         // m/s backward launch
+    puffInherit: 0.4,     // fraction of farter velocity puffs inherit (trail stays where laid)
+    puffSpread: 1.2,      // m/s random spread
+    puffRise: 0.5,        // m/s initial upward drift
+    puffDamp: 2.5,        // velocity damping (1/s)
+    puffLife: 1.1,        // s a fresh puff flies before settling into the gas field
+    puffSettleSpeed: 1.2, // m/s: slower than this (after 0.4 s) settles early
+    puffR0: 0.4,          // m radius at birth
+    puffR1: 0.9,          // m radius when it settles
+    contactDmg: 4,
+    contactRate: 5,       // max contact hits/s a single enemy can receive
+    contactBurst: 2,      // token bucket cap
+    thrustBoost: 3.5,     // m/s forward while farting (ground + air) — movement tech
+    airLift: 0.35,        // gravity reduced by this fraction while farting airborne (glide, not hover)
+    buttOffset: 0.5,      // m behind center where puffs spawn
+    maxPuffs: 400,
+  },
+  gas: {
+    cell: 1.25,           // m per gas field cell (half a map cell)
+    puffAmount: 0.32,     // density a settling puff adds
+    megaAmount: 1.6,      // density added per cell inside the mega cloud
+    megaCloudR: 3.2,      // m radius of the mega cloud
+    thickness: 0.55,      // m of gas height per unit density
+    maxDensity: 4,
+    decay: 6,             // s time constant (gas fades ~63% in this time)
+    pour: 7,              // 1/s how fast gas pours off ledges / into pits
+    spread: 0.9,          // 1/s how fast gas levels out on flat ground
+    fanPush: 1.6,         // 1/s fraction of density fans blow onward
+    dps: 13,              // damage/s at density 1 (capped at 1.5x)
+    minDensity: 0.04,     // below this a cell is clear
+    pitFloor: -1.4,       // gas pools this deep in pits
+  },
+  mega: {
+    radius: 5,
+    dmgCenter: 50,
+    dmgEdge: 15,
+    knockback: 14,        // m/s outward at center
+    stunTime: 0.3,        // s no move control after being knocked
+    stunFriction: 8,      // m/s^2 slide decel while stunned (knockback carries)
+    launchFwd: 12,        // m/s self-launch forward
+    launchUp: 8,          // m/s self-launch up
+    cloudPuffs: 18,
+    inputBuffer: 0.3,     // s early right-click still fires at 100%
+  },
+  pickups: {
+    radius: 0.6,          // collect distance beyond player radius
+    respawnDelay: 2,      // s before a grabbed pickup reappears elsewhere
+    minPlayerDist: 3,     // m: new spot must be this far from players
+    // count on map at 10 players; scales down, min 1 each
+    counts: { pill: 2, egg: 1, burrito: 1, chili: 1, bean: 4 },
+    pillHeal: 40,
+    beanBar: 25,
+    eggMul: 1.75,         // gas damage multiplier
+    chiliMul: 1.6,        // thrust + puff launch multiplier
+    buffTime: 12,         // s
+  },
+  turd: {
+    cooldown: 30,         // s between turds
+    life: 40,             // s a turd stays on the floor
+    maxPerPlayer: 3,      // oldest disappears when exceeded
+    popBack: 3,           // m/s backward launch out of the butt
+    popUp: 4,             // m/s upward launch
+    gravity: 20,
+    radius: 0.18,
+    triggerR: 0.7,        // m: step this close (xz) to trigger
+    slipChance: 0.5,      // chance of slide; otherwise fall on butt (rolled when dropped)
+    slideSpeed: 13,       // m/s, no control, no friction
+    slideDist: 7,         // m
+    fallTime: 2,          // s sitting on your butt, can't move
+    pitCredit: 3,         // s after slipping a pit death counts as a turd kill
+  },
+  hazards: {
+    padUp: 15,            // m/s launch up
+    padForward: 7,        // m/s launch toward the arena center
+    slickAccel: 0.12,     // fraction of normal grip on slick floor
+    fanForce: 20,         // m/s^2 push in the wind zone
+    fanReach: 5,          // cells of wind in front of a fan
+    fanHeight: 4,         // m above the floor the wind reaches
+  },
+  mutators: {
+    lowGravity: 0.4,      // gravity multiplier
+  },
+  ring: {
+    startAt: 60,          // s into an LSS round before the stench ring closes
+    shrinkTime: 50,       // s from full arena to minR
+    minR: 4,              // m final safe radius
+    dps: 12,              // damage/s outside the ring
+  },
+  match: {
+    countdown: 3,         // s frozen before play / each round
+    roundEnd: 4,          // s between LSS rounds
+    results: 12,          // s results shown (public rooms then auto-continue)
+    sudden: 60,           // s sudden death after a tied timer
+    quickPlayTime: 180,   // s Quick Play match length
+    bountyKills: 3,       // leader with at least this many kills and a 2-kill lead carries a bounty
+  },
+  net: {
+    reconnectGrace: 30,   // s a dropped player's sphere waits for them
+    afkKick: 180,         // s fully idle mid-match (hiding still is fine)
+    idleAfter: 0.25,      // s with no input packets (tab hidden) before the server treats you as idle
+    snapshotEvery: 2,     // ticks between snapshots (15 Hz)
+    fieldEvery: 4,        // ticks between gas field syncs (7.5 Hz)
+    roomCreateBurst: 5,   // rooms one address may create per roomCreateWindow
+    roomCreateWindow: 60, // s
+    chatMax: 120,         // chars
+    chatBurst: 3,         // messages per chatWindow
+    chatWindow: 5,        // s
+  },
+  camera: {
+    thirdDist: 5,
+    thirdLift: 0.6,
+    firstEyeHeight: 0.25,
+    sensitivity: 0.0025,
+    pitchMax: 1.45,
+  },
+} as const;

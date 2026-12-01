@@ -1,0 +1,242 @@
+// Level geometry. Static parts are merged into a handful of meshes (one draw call per
+// material) with world-space floor UVs. Hazards get their own small animated meshes.
+import * as THREE from 'three';
+import { CELL, H, cellCenter, cellSurface, type World, type Box, type Ramp, type BoxKind } from '../../shared/src/world';
+import { rampHeightAt } from '../../shared/src/physics';
+import { TUNING } from '../../shared/src/tuning';
+
+interface Theme {
+  floor: [string, string];
+  wall: number; crate: number; chunk: number; platform: number; ramp: number;
+  sky: number;
+}
+
+export const THEMES: Theme[] = [
+  { floor: ['#c8c0b0', '#bbb3a2'], wall: 0x7a8699, crate: 0xc98c4e, chunk: 0x8a9bb0, platform: 0x9b7fc4, ramp: 0x6fae7b, sky: 0x9ec7e8 },
+  { floor: ['#a9c49a', '#9db68e'], wall: 0x6b7d5c, crate: 0xb5763d, chunk: 0x7f8f6a, platform: 0xd29a5a, ramp: 0xc7b26a, sky: 0xb8dcef },
+  { floor: ['#d6c3a8', '#c9b69a'], wall: 0x9a6d5a, crate: 0x7d9bb8, chunk: 0xb08573, platform: 0x5fa3a0, ramp: 0xe0b45e, sky: 0xf2c9a0 },
+  { floor: ['#9aa3b5', '#8e97a9'], wall: 0x50586b, crate: 0xd47a5a, chunk: 0x6a7388, platform: 0x7fb069, ramp: 0xe6c86e, sky: 0x8fa8c8 },
+];
+const FAN_COLOR = 0x3b3f47;
+
+function checker(a: string, b: string): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = c.height = 64;
+  const ctx = c.getContext('2d')!;
+  ctx.fillStyle = a; ctx.fillRect(0, 0, 64, 64);
+  ctx.fillStyle = b; ctx.fillRect(0, 0, 32, 32); ctx.fillRect(32, 32, 32, 32);
+  const tex = new THREE.CanvasTexture(c);
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.magFilter = THREE.NearestFilter;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+// growable triangle soup: position, normal, color, uv
+class Soup {
+  p: number[] = []; n: number[] = []; c: number[] = []; uv: number[] = [];
+  private col = new THREE.Color();
+  // quad a-b-c-d (counter-clockwise seen from outside); uv from world x/z (floors) or 0
+  quad(a: number[], b: number[], c: number[], d: number[], color: number, shade = 1): void {
+    this.col.setHex(color).multiplyScalar(shade);
+    const e1 = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], e2 = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
+    const nx = e1[1] * e2[2] - e1[2] * e2[1], ny = e1[2] * e2[0] - e1[0] * e2[2], nz = e1[0] * e2[1] - e1[1] * e2[0];
+    const l = Math.hypot(nx, ny, nz) || 1;
+    for (const v of [a, b, c, a, c, d]) {
+      this.p.push(v[0], v[1], v[2]);
+      this.n.push(nx / l, ny / l, nz / l);
+      this.c.push(this.col.r, this.col.g, this.col.b);
+      // tops: one checker square per cell, continuous across boxes; sides: wrap around (x+z) and height
+      if (Math.abs(ny / l) > 0.5) this.uv.push(v[0] / (2 * CELL), -v[2] / (2 * CELL));
+      else this.uv.push((v[0] + v[2]) / (2 * CELL), v[1] / (2 * CELL));
+    }
+  }
+  box(b: Box, color: number, top = true): void {
+    const x0 = b.min.x, x1 = b.max.x, y0 = b.min.y, y1 = b.max.y, z0 = b.min.z, z1 = b.max.z;
+    if (top) this.quad([x0, y1, z1], [x1, y1, z1], [x1, y1, z0], [x0, y1, z0], color);
+    this.quad([x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1], color, 0.92); // +z
+    this.quad([x1, y0, z0], [x0, y0, z0], [x0, y1, z0], [x1, y1, z0], color, 0.92); // -z
+    this.quad([x1, y0, z1], [x1, y0, z0], [x1, y1, z0], [x1, y1, z1], color, 0.84); // +x
+    this.quad([x0, y0, z0], [x0, y0, z1], [x0, y1, z1], [x0, y1, z0], color, 0.84); // -x
+  }
+  ramp(r: Ramp, color: number): void {
+    const h = (x: number, z: number) => rampHeightAt(r, x, z);
+    const c = [[r.minX, r.minZ], [r.maxX, r.minZ], [r.maxX, r.maxZ], [r.minX, r.maxZ]];
+    const top = c.map(([x, z]) => [x, h(x, z), z]), bot = c.map(([x, z]) => [x, 0, z]);
+    this.quad(top[3], top[2], top[1], top[0], color);
+    this.quad(bot[1], bot[0], top[0], top[1], color, 0.9);
+    this.quad(bot[2], bot[1], top[1], top[2], color, 0.85);
+    this.quad(bot[3], bot[2], top[2], top[3], color, 0.9);
+    this.quad(bot[0], bot[3], top[3], top[0], color, 0.85);
+  }
+  mesh(mat: THREE.Material): THREE.Mesh {
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(this.p, 3));
+    g.setAttribute('normal', new THREE.Float32BufferAttribute(this.n, 3));
+    g.setAttribute('color', new THREE.Float32BufferAttribute(this.c, 3));
+    g.setAttribute('uv', new THREE.Float32BufferAttribute(this.uv, 2));
+    g.computeBoundingSphere();
+    return new THREE.Mesh(g, mat);
+  }
+}
+
+export interface WorldView {
+  group: THREE.Group;
+  sky: number;
+  update(dt: number, t: number): void;
+}
+
+export function buildWorldMeshes(world: World): WorldView {
+  const theme = THEMES[world.theme % THEMES.length];
+  const color: Record<BoxKind, number> = {
+    floor: 0xffffff, wall: theme.wall, crate: theme.crate, chunk: theme.chunk, platform: theme.platform, fan: FAN_COLOR,
+  };
+  const g = new THREE.Group();
+
+  // ---- static level: 2 draw calls (checker floor, everything else) ----
+  const floor = new Soup(), solid = new Soup();
+  for (const b of world.boxes) {
+    if (b.kind === 'floor') floor.box(b, 0xffffff);
+    else solid.box(b, color[b.kind]);
+  }
+  for (const r of world.ramps) solid.ramp(r, theme.ramp);
+  if (floor.p.length) g.add(floor.mesh(new THREE.MeshLambertMaterial({ map: checker(theme.floor[0], theme.floor[1]) })));
+  if (solid.p.length) g.add(solid.mesh(new THREE.MeshLambertMaterial({ vertexColors: true })));
+
+  // pits: the void below the floor reads as a dark shaft
+  const pit = new Soup();
+  for (const p of world.pits) {
+    pit.box({ kind: 'chunk', min: { x: p.minX, y: -15, z: p.minZ }, max: { x: p.maxX, y: -1.01, z: p.maxZ } } as Box, 0x120f16);
+  }
+  if (pit.p.length) g.add(pit.mesh(new THREE.MeshBasicMaterial({ vertexColors: true })));
+
+  const animators: ((dt: number, t: number) => void)[] = [];
+  const grid = world.grid;
+  if (grid) {
+    // ---- slick floor: glossy translucent sheet ----
+    const slick = new Soup();
+    for (let i = 0; i < grid.n * grid.n; i++) {
+      if (grid.haz[i] !== H.Slick) continue;
+      const c = cellCenter(grid, i), y = cellSurface(grid, i) + 0.012, h = CELL / 2;
+      slick.quad([c.x - h, y, c.z + h], [c.x + h, y, c.z + h], [c.x + h, y, c.z - h], [c.x - h, y, c.z - h], 0xd6f0ff);
+    }
+    if (slick.p.length) {
+      const mat = new THREE.MeshPhongMaterial({
+        vertexColors: true, transparent: true, opacity: 0.55, shininess: 120, specular: 0xffffff, depthWrite: false,
+      });
+      g.add(slick.mesh(mat));
+      animators.push((_dt, t) => { mat.opacity = 0.5 + Math.sin(t * 2.2) * 0.07; });
+    }
+
+    // ---- jump pads: glowing disc + chevron pointing at the arena center ----
+    const padMat = new THREE.MeshBasicMaterial({ color: 0x66ffcc, transparent: true, opacity: 0.85, depthWrite: false });
+    const ringMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.6, depthWrite: false });
+    const padGeo = new THREE.CircleGeometry(0.95, 32).rotateX(-Math.PI / 2);
+    const ringGeo = new THREE.RingGeometry(0.9, 1.1, 32).rotateX(-Math.PI / 2);
+    const chevShape = new THREE.Shape();
+    chevShape.moveTo(-0.45, -0.15); chevShape.lineTo(0, 0.3); chevShape.lineTo(0.45, -0.15);
+    chevShape.lineTo(0.45, -0.38); chevShape.lineTo(0, 0.07); chevShape.lineTo(-0.45, -0.38);
+    const chevGeo = new THREE.ShapeGeometry(chevShape).rotateX(-Math.PI / 2);
+    const chevMat = new THREE.MeshBasicMaterial({ color: 0x0c3b2e, depthWrite: false, transparent: true });
+    const rings: THREE.Mesh[] = [];
+    for (let i = 0; i < grid.n * grid.n; i++) {
+      if (grid.haz[i] !== H.Pad) continue;
+      const c = cellCenter(grid, i), y = cellSurface(grid, i);
+      const pad = new THREE.Group();
+      pad.position.set(c.x, y + 0.02, c.z);
+      pad.add(new THREE.Mesh(padGeo, padMat));
+      const ch = new THREE.Mesh(chevGeo, chevMat);
+      ch.position.y = 0.005;
+      ch.rotation.y = Math.atan2(-c.x, -c.z) + Math.PI; // chevron "up" (local -z after rotateX) points at the center
+      pad.add(ch);
+      const r = new THREE.Mesh(ringGeo, ringMat.clone());
+      r.position.y = 0.01;
+      pad.add(r);
+      rings.push(r);
+      g.add(pad);
+    }
+    if (rings.length) {
+      animators.push((_dt, t) => {
+        const ph = (t * 1.4) % 1;
+        for (const r of rings) {
+          r.scale.setScalar(1 + ph * 0.6);
+          r.position.y = 0.01 + ph * 0.8;
+          (r.material as THREE.MeshBasicMaterial).opacity = 0.7 * (1 - ph);
+        }
+        padMat.opacity = 0.75 + Math.sin(t * 6) * 0.15;
+      });
+    }
+
+    // ---- fans: spinning blades on the housing face + wind streaks down the lane ----
+    const bladeGeo = new THREE.BoxGeometry(0.16, 1.05, 0.04);
+    const bladeMat = new THREE.MeshLambertMaterial({ color: 0xd9dde4 });
+    const hubGeo = new THREE.CylinderGeometry(0.14, 0.14, 0.1, 12).rotateX(Math.PI / 2);
+    const grilleGeo = new THREE.TorusGeometry(0.6, 0.04, 6, 24);
+    const rotors: THREE.Group[] = [];
+    for (const f of world.fans) {
+      const rotor = new THREE.Group();
+      for (let k = 0; k < 4; k++) {
+        const bl = new THREE.Mesh(bladeGeo, bladeMat);
+        bl.rotation.z = (k * Math.PI) / 2;
+        bl.rotation.y = 0.35;
+        rotor.add(bl);
+      }
+      rotor.add(new THREE.Mesh(hubGeo, bladeMat));
+      const mount = new THREE.Group();
+      mount.position.set(f.x + f.dx * (CELL / 2 + 0.06), 0.72, f.z + f.dz * (CELL / 2 + 0.06));
+      mount.lookAt(mount.position.x + f.dx, 0.72, mount.position.z + f.dz);
+      mount.add(rotor);
+      mount.add(new THREE.Mesh(grilleGeo, bladeMat));
+      g.add(mount);
+      rotors.push(rotor);
+    }
+    if (world.fans.length) {
+      const STREAKS = 14 * world.fans.length;
+      const reach = TUNING.hazards.fanReach * CELL;
+      const streakGeo = new THREE.BoxGeometry(0.03, 0.03, 0.9);
+      const streakMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.45, depthWrite: false });
+      const streaks = new THREE.InstancedMesh(streakGeo, streakMat, STREAKS);
+      streaks.frustumCulled = false;
+      const seeds = Array.from({ length: STREAKS }, (_, k) => ({ f: world.fans[k % world.fans.length], o: Math.random(), s: (Math.random() - 0.5) * 2.2, h: 0.2 + Math.random() * 1.6, v: 0.8 + Math.random() * 0.5 }));
+      const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), pos = new THREE.Vector3(), scl = new THREE.Vector3(1, 1, 1), up = new THREE.Vector3(0, 0, 1);
+      g.add(streaks);
+      animators.push((dt, t) => {
+        for (const r of rotors) r.rotation.z -= dt * 22;
+        for (let k = 0; k < STREAKS; k++) {
+          const sd = seeds[k], f = sd.f;
+          const along = ((sd.o + t * 0.45 * sd.v) % 1) * reach + CELL / 2;
+          pos.set(f.x + f.dx * along - f.dz * sd.s, sd.h, f.z + f.dz * along + f.dx * sd.s);
+          q.setFromUnitVectors(up, new THREE.Vector3(f.dx, 0, f.dz));
+          const fade = 1 - along / (reach + CELL / 2);
+          scl.set(1, 1, 0.3 + fade);
+          m4.compose(pos, q, scl);
+          streaks.setMatrixAt(k, m4);
+        }
+        streaks.instanceMatrix.needsUpdate = true;
+      });
+    }
+  }
+
+  return {
+    group: g,
+    sky: theme.sky,
+    update(dt, t) { for (const a of animators) a(dt, t); },
+  };
+}
+
+export function disposeGroup(g: THREE.Object3D): void {
+  const geos = new Set<THREE.BufferGeometry>(), mats = new Set<THREE.Material>();
+  g.traverse((o) => {
+    const m = o as THREE.Mesh;
+    if (m.geometry) geos.add(m.geometry);
+    const mat = m.material as THREE.Material | THREE.Material[] | undefined;
+    if (Array.isArray(mat)) mat.forEach((x) => mats.add(x));
+    else if (mat) mats.add(mat);
+  });
+  for (const geo of geos) geo.dispose();
+  for (const mat of mats) {
+    const map = (mat as THREE.MeshLambertMaterial).map;
+    if (map) map.dispose();
+    mat.dispose();
+  }
+}

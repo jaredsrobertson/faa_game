@@ -1,0 +1,645 @@
+// Authoritative game server: serves the client page + runs rooms over WebSocket.
+// Public rooms (Quick Play): endless FFA loop. Private rooms (Create): lobby with
+// warmup, host config, ready-up, start, results, rematch.
+import http from 'node:http';
+import fs from 'node:fs';
+import crypto from 'node:crypto';
+import { WebSocketServer, WebSocket, type RawData } from 'ws';
+import { TUNING } from '../../shared/src/tuning';
+import { generateWorld } from '../../shared/src/mapgen';
+import type { World } from '../../shared/src/world';
+import {
+  createSim, addPlayer, initPickups, resetWorld, simStep, resetSlot, removeFromPlay,
+  type Sim, type SimEvent,
+} from '../../shared/src/sim';
+import { packField } from '../../shared/src/gasfield';
+import { createBrain, botInput, type Brain } from '../../shared/src/bots';
+import type { PlayerInput } from '../../shared/src/physics';
+import { MatchController, defaultConfig, sanitizeConfig, packMatch, type MatchConfig } from '../../shared/src/match';
+import { sanitizeFace, randomFace, faceColor, type Face } from '../../shared/src/face';
+import { mulberry32 } from '../../shared/src/rng';
+import {
+  MAX_PLAYERS, BOT_NAMES, packPlayer, packPuff, packTurd, unpackInput, cleanName, cleanCode, cleanChat, toBase64,
+  type RosterEntry, type RoomInfo,
+} from '../../shared/src/protocol';
+
+const DT = TUNING.tickDt;
+const NET = TUNING.net;
+const MAP_PLAYERS = MAX_PLAYERS;   // online arenas are always full size
+const EMPTY_ROOM_TTL = 30;         // s a room survives with no humans
+const MAX_QUEUE = 30;
+const QUEUE_SOFT_CAP = 3;
+const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ'; // no I/O
+
+interface Client { ws: WebSocket; room: Room | null; slot: number; }
+
+interface Slot {
+  client: Client | null;
+  brain: Brain | null;
+  human: boolean;
+  token: string;
+  face: Face;
+  joinedAt: number;
+  ready: boolean;
+  dcT: number;          // s since disconnect; -1 = connected
+  idleT: number;        // s without real input (AFK)
+  lastYaw: number;
+  lastRecvTick: number; // tick the last input packet arrived (tab hidden -> no packets)
+  chatTimes: number[];
+  queue: { seq: number; inp: PlayerInput }[];
+  last: PlayerInput;
+  ack: number;
+  backlog: number;
+}
+
+const newSlot = (): Slot => ({
+  client: null, brain: null, human: false, token: '', face: randomFace(Math.random),
+  joinedAt: 0, ready: false, dcT: -1, idleT: 0, lastYaw: 0, lastRecvTick: 0, chatTimes: [],
+  queue: [], last: { forward: 0, strafe: 0, yaw: 0, jump: false }, ack: 0, backlog: 0,
+});
+
+let joinCounter = 0;
+
+export class Room {
+  world: World;
+  readonly sim: Sim;
+  readonly match: MatchController;
+  readonly slots: Slot[] = [];
+  seed: number;
+  host = -1;
+  tick = 0;
+  emptyFor = 0;
+  private sentResults = false;
+  private snapEvents: SimEvent[] = [];
+  private lastSentPuff = 1;
+  private lastPickups = '';
+  private lastTurds = '';
+
+  constructor(
+    readonly code: string,
+    readonly isPublic: boolean,
+    config: MatchConfig,
+    readonly opts: { afkKick: number; reconnectGrace: number; idleAfter: number },
+    seed = (Math.random() * 1e9) | 0,
+  ) {
+    this.seed = seed;
+    this.world = generateWorld(seed, MAP_PLAYERS);
+    this.sim = createSim(this.world, seed);
+    this.match = new MatchController(this.sim, this.world, config);
+    this.syncBots();
+    initPickups(this.sim, this.world, MAP_PLAYERS);
+    if (isPublic) this.match.start([]);
+    else this.match.warmup();
+  }
+
+  get config(): MatchConfig { return this.match.config; }
+
+  humans(): number { return this.slots.filter((s) => s.human).length; }
+  connected(): number { return this.slots.filter((s) => s.client).length; }
+  private seated(): number { return this.sim.players.filter((p) => !p.gone).length; }
+
+  private freeSlot(): number {
+    const gone = this.sim.players.findIndex((p) => p.gone);
+    if (gone >= 0) return gone;
+    return this.sim.players.length < MAX_PLAYERS ? this.sim.players.length : -1;
+  }
+
+  private occupy(id: number, name: string, isBot: boolean, face: Face): void {
+    const color = faceColor(face);
+    if (id === this.sim.players.length) {
+      const p = addPlayer(this.sim, this.world, name, color, isBot);
+      // match already running: hold them until the sim places them
+      if (this.match.phase !== 'warmup') { p.alive = false; p.respawnT = 0.05; }
+    } else {
+      resetSlot(this.sim.players[id], name, color, isBot);
+    }
+    this.match.teamFor(this.sim.players[id]);
+    this.slots[id] = newSlot();
+    this.slots[id].face = face;
+  }
+
+  // keep bot count at min(config.bots, room for them)
+  syncBots(): void {
+    const target = Math.max(0, Math.min(this.config.bots, this.config.maxPlayers - this.humans()));
+    let bots = this.slots.filter((s) => s.brain).length;
+    while (bots < target) {
+      const id = this.freeSlot();
+      if (id < 0) break;
+      const used = new Set(this.sim.players.filter((p) => !p.gone).map((p) => p.name));
+      const name = BOT_NAMES.find((n) => !used.has(n)) ?? `Bot${id}`;
+      this.occupy(id, name, true, randomFace(mulberry32(this.seed + id * 7919)));
+      this.slots[id].brain = createBrain(this.sim.players[id].phys.yaw, this.config.difficulty);
+      bots++;
+    }
+    while (bots > target) {
+      const id = this.slots.map((s, i) => (s.brain ? i : -1)).filter((i) => i >= 0).pop()!;
+      this.removeSlot(id);
+      bots--;
+    }
+    for (const s of this.slots) if (s.brain) s.brain.diff = this.config.difficulty;
+  }
+
+  canJoin(): boolean {
+    if (this.humans() >= this.config.maxPlayers) return false;
+    return this.freeSlot() >= 0 || this.slots.some((s) => s.brain);
+  }
+
+  join(client: Client, name: string, face: Face): number {
+    if (this.humans() >= this.config.maxPlayers) return -1;
+    let id = this.freeSlot();
+    if (id < 0 || this.seated() >= this.config.maxPlayers) id = this.slots.findIndex((s) => s.brain); // a bot yields
+    if (id < 0) return -1;
+    this.occupy(id, name, false, face);
+    const s = this.slots[id];
+    s.client = client;
+    s.human = true;
+    s.token = crypto.randomBytes(12).toString('hex');
+    s.joinedAt = ++joinCounter;
+    s.last = { forward: 0, strafe: 0, yaw: this.sim.players[id].phys.yaw, jump: false };
+    if (!this.isPublic && this.host < 0) this.host = id;
+    this.syncBots();
+    return id;
+  }
+
+  rejoin(client: Client, token: string): number {
+    const id = this.slots.findIndex((s) => s.human && s.token === token && token.length > 0);
+    if (id < 0) return -1;
+    const s = this.slots[id];
+    if (s.client) { try { s.client.ws.close(); } catch { /* stale */ } s.client.room = null; }
+    s.client = client;
+    s.dcT = -1;
+    s.idleT = 0;
+    s.queue.length = 0;
+    s.ack = 0;
+    if (!this.isPublic && this.host < 0) this.host = id;
+    return id;
+  }
+
+  disconnect(id: number): void {
+    const s = this.slots[id];
+    if (!s || !s.human) return;
+    s.client = null;
+    s.dcT = 0;
+    s.queue.length = 0;
+    s.last = { forward: 0, strafe: 0, yaw: s.last.yaw, jump: false };
+    if (this.host === id) this.promoteHost();
+  }
+
+  private removeSlot(id: number): void {
+    const p = this.sim.players[id];
+    if (p) removeFromPlay(p);
+    this.slots[id] = newSlot();
+  }
+
+  leave(id: number): void {
+    this.removeSlot(id);
+    if (this.host === id) this.promoteHost();
+    this.syncBots();
+  }
+
+  private promoteHost(): void {
+    if (this.isPublic) { this.host = -1; return; }
+    const pick = (needConnected: boolean) => this.slots
+      .map((s, i) => ({ s, i }))
+      .filter(({ s }) => s.human && (!needConnected || s.client))
+      .sort((a, b) => a.s.joinedAt - b.s.joinedAt)[0];
+    this.host = (pick(true) ?? pick(false))?.i ?? -1;
+  }
+
+  roster(): RosterEntry[] {
+    return this.sim.players.map((p) => ({
+      id: p.id, name: p.name, color: p.color, isBot: p.isBot, gone: p.gone,
+      face: this.slots[p.id]?.face ?? randomFace(Math.random),
+      dc: (this.slots[p.id]?.dcT ?? -1) >= 0,
+    }));
+  }
+
+  info(): RoomInfo {
+    return {
+      host: this.host, isPublic: this.isPublic, config: this.config,
+      ready: this.slots.map((s, i) => (s.human && s.ready ? i : -1)).filter((i) => i >= 0),
+    };
+  }
+
+  broadcast(msg: string): void {
+    for (const s of this.slots) {
+      if (s.client && s.client.ws.readyState === WebSocket.OPEN) s.client.ws.send(msg);
+    }
+  }
+  sendRoster(): void { this.broadcast(JSON.stringify({ t: 'roster', roster: this.roster() })); }
+  sendInfo(): void { this.broadcast(JSON.stringify({ t: 'room', room: this.info() })); }
+
+  welcome(id: number): unknown {
+    this.lastPickups = ''; // make sure the newcomer gets full pickup + turd state next snapshot
+    this.lastTurds = '';
+    return {
+      t: 'welcome', code: this.code, you: id, token: this.slots[id].token,
+      seed: this.seed, mapPlayers: MAP_PLAYERS, tick: this.tick,
+      roster: this.roster(), room: this.info(), match: packMatch(this.match),
+      results: this.match.phase === 'results' ? this.match.results : null,
+      kinds: this.sim.pickups.map((pk) => pk.kind),
+      puffs: this.sim.puffs.map(packPuff),
+      g: this.sim.field ? toBase64(packField(this.sim.field)) : '',
+    };
+  }
+
+  configChanged(): void {
+    this.match.applyMutators();
+  }
+
+  // new arena: same players, same pickup list
+  newMap(seed = (Math.random() * 1e9) | 0): void {
+    this.seed = seed;
+    this.world = generateWorld(seed, MAP_PLAYERS);
+    this.match.world = this.world;
+    resetWorld(this.sim, this.world);
+    this.lastPickups = '';
+    this.lastTurds = '';
+    this.broadcast(JSON.stringify({ t: 'map', seed, mapPlayers: MAP_PLAYERS }));
+  }
+
+  startMatch(): void {
+    const ev: SimEvent[] = [];
+    for (const s of this.slots) s.ready = false;
+    this.sentResults = false;
+    this.match.start(ev);
+    this.pendingEvents.push(...ev);
+    this.sendInfo();
+  }
+
+  toLobby(): void {
+    for (const s of this.slots) s.ready = false;
+    this.sentResults = false;
+    this.match.warmup();
+    this.sendInfo();
+  }
+
+  private pendingEvents: SimEvent[] = [];
+
+  private consume(s: Slot): PlayerInput {
+    if (s.queue.length === 0) {
+      s.backlog = 0;
+      // no packets for a while (tab hidden, lag spike): stop instead of repeating the last held keys
+      if (this.tick - s.lastRecvTick > this.opts.idleAfter * TUNING.tickRate) {
+        return { forward: 0, strafe: 0, yaw: s.last.yaw, jump: false };
+      }
+      return { ...s.last, mega: false, turd: false };
+    }
+    s.backlog = s.queue.length > 1 ? s.backlog + 1 : 0;
+    const keep = s.backlog > 6 ? 1 : QUEUE_SOFT_CAP;
+    if (s.backlog > 6) s.backlog = 0;
+    let mega = false, jump = false, turd = false;
+    while (s.queue.length > keep) {
+      const d = s.queue.shift()!;
+      mega ||= !!d.inp.mega;
+      turd ||= !!d.inp.turd;
+      jump ||= d.inp.jump;
+      s.ack = d.seq;
+    }
+    const e = s.queue.shift()!;
+    s.ack = e.seq;
+    const inp = { ...e.inp };
+    if (mega) inp.mega = true;
+    if (turd) inp.turd = true;
+    if (jump) inp.jump = true;
+    s.last = inp;
+    return inp;
+  }
+
+  // returns slot ids to kick (AFK)
+  step(): number[] {
+    const sim = this.sim, match = this.match;
+    const live = match.live();
+    const inputs: (PlayerInput | null)[] = [];
+    const kick: number[] = [];
+    const playing = match.phase === 'playing' || match.phase === 'sudden';
+
+    for (let i = 0; i < sim.players.length; i++) {
+      const p = sim.players[i], s = this.slots[i];
+      if (p.gone || !s) { inputs.push(null); continue; }
+      if (s.brain) { inputs.push(live ? botInput(sim, this.world, p, s.brain, DT) : null); continue; }
+      const inp = this.consume(s);
+      inputs.push(inp);
+
+      if (s.dcT >= 0) {
+        s.dcT += DT;
+        if (s.dcT > this.opts.reconnectGrace) kick.push(i);
+      } else if (playing && p.alive) {
+        const active = inp.forward !== 0 || inp.strafe !== 0 || inp.jump || inp.fart || inp.mega || inp.turd || Math.abs(inp.yaw - s.lastYaw) > 1e-3;
+        s.lastYaw = inp.yaw;
+        s.idleT = active ? 0 : s.idleT + DT;
+        if (s.idleT > this.opts.afkKick) kick.push(i);
+      } else {
+        s.idleT = 0;
+      }
+    }
+
+    const events: SimEvent[] = this.pendingEvents.splice(0);
+    if (live) simStep(sim, inputs, this.world, DT, events);
+    const phaseBefore = match.phase;
+    match.update(DT, events);
+    this.tick++;
+    this.snapEvents.push(...events);
+
+    // after results: public rooms roll on to a new arena, private rooms wait for the host
+    if (match.phase === 'results' && !this.sentResults) {
+      this.sentResults = true;
+      this.broadcast(JSON.stringify({ t: 'results', results: match.results }));
+    }
+    if (this.isPublic && match.phase === 'results' && match.t <= 0) {
+      this.newMap();
+      this.startMatch();
+    }
+    const phaseChanged = phaseBefore !== match.phase;
+    if (phaseChanged) this.sendInfo();
+
+    // ---- snapshot (15 Hz): players every time, everything else only when it changed ----
+    if (this.tick % NET.snapshotEvery !== 0 && !phaseChanged) return kick;
+    const snap: Record<string, unknown> = {
+      k: this.tick,
+      p: sim.players.map(packPlayer),
+      m: packMatch(match),
+    };
+    const newPuffs = sim.puffs.filter((pf) => pf.id >= this.lastSentPuff);
+    this.lastSentPuff = sim.nextPuffId;
+    if (newPuffs.length) snap.f = newPuffs.map(packPuff);
+    if (this.snapEvents.length) { snap.e = this.snapEvents; this.snapEvents = []; }
+    const u: number[] = [];
+    for (const pk of sim.pickups) {
+      u.push(pk.active ? 1 : 0, Math.round(pk.x * 100) / 100, Math.round(pk.y * 100) / 100, Math.round(pk.z * 100) / 100);
+    }
+    const uStr = u.join(',');
+    if (uStr !== this.lastPickups) { snap.u = u; this.lastPickups = uStr; }
+    const d = sim.turds.map(packTurd);
+    const dStr = JSON.stringify(d);
+    if (dStr !== this.lastTurds) { snap.d = d; this.lastTurds = dStr; }
+    if (sim.field && this.tick % NET.fieldEvery === 0) snap.g = toBase64(packField(sim.field));
+
+    const body = JSON.stringify(snap);
+    for (const s of this.slots) {
+      const c = s.client;
+      if (!c || c.ws.readyState !== WebSocket.OPEN) continue;
+      if (c.ws.bufferedAmount > 1 << 20) continue;
+      c.ws.send(`{"t":"snap","a":${s.ack},${body.slice(1)}`);
+    }
+    return kick;
+  }
+}
+
+export interface ServerOptions {
+  port: number;
+  htmlPath?: string;
+  afkKick?: number;          // s, override for tests
+  reconnectGrace?: number;   // s, override for tests
+}
+
+export interface GameServer {
+  port: number;
+  rooms: Map<string, Room>;
+  close(): Promise<void>;
+}
+
+export function startServer(opts: ServerOptions): Promise<GameServer> {
+  const rooms = new Map<string, Room>();
+  const roomOpts = {
+    afkKick: opts.afkKick ?? NET.afkKick,
+    reconnectGrace: opts.reconnectGrace ?? NET.reconnectGrace,
+    idleAfter: NET.idleAfter,
+  };
+
+  // per-address room creation limit (Fly puts the real client address in Fly-Client-IP)
+  const creations = new Map<string, number[]>();
+  const allowCreate = (ip: string): boolean => {
+    const now = Date.now();
+    const list = (creations.get(ip) ?? []).filter((t) => now - t < NET.roomCreateWindow * 1000);
+    if (list.length >= NET.roomCreateBurst) { creations.set(ip, list); return false; }
+    list.push(now);
+    creations.set(ip, list);
+    if (creations.size > 5000) creations.clear();
+    return true;
+  };
+
+  const newCode = (): string => {
+    for (;;) {
+      let c = '';
+      for (let i = 0; i < 5; i++) c += CODE_CHARS[Math.floor(Math.random() * CODE_CHARS.length)];
+      if (!rooms.has(c)) return c;
+    }
+  };
+
+  const httpServer = http.createServer((req, res) => {
+    const url = (req.url ?? '/').split('?')[0];
+    if (url === '/favicon.ico') { res.writeHead(204); res.end(); return; }
+    if (url === '/health') {
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ ok: true, rooms: rooms.size, players: [...rooms.values()].reduce((a, r) => a + r.connected(), 0) }));
+      return;
+    }
+    if ((url === '/' || url === '/index.html') && opts.htmlPath) {
+      fs.readFile(opts.htmlPath, (err, data) => {
+        if (err) { res.writeHead(500); res.end('client not built: run npm run build'); return; }
+        res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-cache' });
+        res.end(data);
+      });
+      return;
+    }
+    res.writeHead(404); res.end('not found');
+  });
+
+  const wss = new WebSocketServer({ server: httpServer, path: '/ws', maxPayload: 4096 });
+
+  const send = (c: Client, msg: unknown) => {
+    if (c.ws.readyState === WebSocket.OPEN) c.ws.send(JSON.stringify(msg));
+  };
+
+  const enter = (c: Client, room: Room, m: Record<string, unknown>) => {
+    const id = room.join(c, cleanName(m.name), sanitizeFace(m.face));
+    if (id < 0) { send(c, { t: 'err', msg: 'room is full' }); return; }
+    c.room = room; c.slot = id;
+    send(c, room.welcome(id));
+    room.sendRoster();
+    room.sendInfo();
+  };
+
+  const leaveRoom = (c: Client, graceful: boolean) => {
+    const room = c.room;
+    if (!room) return;
+    const s = room.slots[c.slot];
+    if (s?.client === c) {
+      if (graceful) room.leave(c.slot);
+      else room.disconnect(c.slot);
+      room.sendRoster();
+      room.sendInfo();
+    }
+    c.room = null; c.slot = -1;
+  };
+
+  wss.on('connection', (ws, req) => {
+    const c: Client = { ws, room: null, slot: -1 };
+    const fwd = req.headers['fly-client-ip'] ?? req.headers['x-forwarded-for'];
+    const ip = (Array.isArray(fwd) ? fwd[0] : fwd)?.split(',')[0].trim() || req.socket.remoteAddress || '?';
+    ws.on('message', (raw: RawData) => {
+      let m: Record<string, unknown>;
+      try { m = JSON.parse(String(raw)); } catch { return; }
+      if (!m || typeof m !== 'object') return;
+      const room = c.room;
+      const slot = room ? room.slots[c.slot] : undefined;
+      const mine = !!slot && slot.client === c;
+      const isHost = !!room && mine && room.host === c.slot;
+
+      switch (m.t) {
+        case 'in': {
+          if (!mine) return;
+          const msg = unpackInput(m);
+          if (!msg || msg.seq <= slot!.ack) return;
+          slot!.lastRecvTick = room!.tick;
+          if (slot!.queue.length < MAX_QUEUE) slot!.queue.push(msg);
+          return;
+        }
+        case 'create': {
+          if (room) return;
+          if (!allowCreate(ip)) { send(c, { t: 'err', msg: 'too many rooms created — try again in a minute' }); return; }
+          const cfg = defaultConfig('ffa', Math.max(0, Math.min(MAX_PLAYERS - 1, Number(m.bots) | 0)));
+          const r = new Room(newCode(), false, cfg, roomOpts);
+          rooms.set(r.code, r);
+          enter(c, r, m);
+          return;
+        }
+        case 'join': {
+          if (room) return;
+          const r = rooms.get(cleanCode(m.code));
+          if (!r) { send(c, { t: 'err', msg: 'no room with that code' }); return; }
+          enter(c, r, m);
+          return;
+        }
+        case 'quick': {
+          if (room) return;
+          let r = [...rooms.values()]
+            .filter((x) => x.isPublic && x.canJoin())
+            .sort((a, b) => b.humans() - a.humans())[0];
+          if (!r) {
+            if (!allowCreate(ip)) { send(c, { t: 'err', msg: 'too many rooms created — try again in a minute' }); return; }
+            r = new Room(newCode(), true, { ...defaultConfig('ffa', 5), timeLimit: TUNING.match.quickPlayTime }, roomOpts);
+            rooms.set(r.code, r);
+          }
+          enter(c, r, m);
+          return;
+        }
+        case 'rejoin': {
+          if (room) return;
+          const r = rooms.get(cleanCode(m.code));
+          const id = r ? r.rejoin(c, String(m.token ?? '')) : -1;
+          if (!r || id < 0) { send(c, { t: 'err', msg: 'that match is gone', rejoinFailed: true }); return; }
+          c.room = r; c.slot = id;
+          send(c, r.welcome(id));
+          r.sendRoster();
+          r.sendInfo();
+          return;
+        }
+        case 'leave':
+          leaveRoom(c, true);
+          return;
+        case 'chat': {
+          if (!mine) return;
+          const text = cleanChat(m.text, NET.chatMax);
+          if (!text) return;
+          const now = Date.now();
+          slot!.chatTimes = slot!.chatTimes.filter((t) => now - t < NET.chatWindow * 1000);
+          if (slot!.chatTimes.length >= NET.chatBurst) { send(c, { t: 'chat', id: -1, text: 'slow down — 3 messages per 5 seconds' }); return; }
+          slot!.chatTimes.push(now);
+          room!.broadcast(JSON.stringify({ t: 'chat', id: c.slot, text }));
+          return;
+        }
+        case 'ready': {
+          if (!mine || room!.match.phase !== 'warmup') return;
+          slot!.ready = !!m.v;
+          room!.sendInfo();
+          return;
+        }
+        case 'config': {
+          if (!isHost || room!.match.phase !== 'warmup') return;
+          room!.match.config = sanitizeConfig(m.config, room!.config);
+          room!.configChanged();
+          room!.syncBots();
+          room!.sendRoster();
+          room!.sendInfo();
+          return;
+        }
+        case 'newmap': {
+          if (!isHost || room!.match.phase !== 'warmup') return;
+          room!.newMap();
+          return;
+        }
+        case 'start': {
+          if (!isHost || room!.match.phase !== 'warmup') return;
+          room!.startMatch();
+          return;
+        }
+        case 'rematch': {
+          if (!isHost || room!.match.phase !== 'results') return;
+          room!.newMap();
+          room!.startMatch();
+          return;
+        }
+        case 'lobby': {
+          if (!isHost || room!.match.phase !== 'results') return;
+          room!.toLobby();
+          return;
+        }
+      }
+    });
+    ws.on('close', () => leaveRoom(c, false));
+    ws.on('error', () => leaveRoom(c, false));
+  });
+
+  let next = performance.now();
+  let timer: NodeJS.Timeout | null = null;
+  const loop = () => {
+    const now = performance.now();
+    let steps = 0;
+    while (now >= next && steps < 5) {
+      for (const [code, room] of rooms) {
+        if (room.humans() === 0) {
+          room.emptyFor += DT;
+          if (room.emptyFor > EMPTY_ROOM_TTL) rooms.delete(code);
+          continue;
+        }
+        room.emptyFor = 0;
+        const kick = room.step();
+        for (const id of kick) {
+          const s = room.slots[id];
+          if (s.client) {
+            const msg = s.dcT >= 0 ? 'disconnected too long' : 'kicked for being AFK';
+            try { s.client.ws.send(JSON.stringify({ t: 'err', msg, kicked: true })); } catch { /* closing */ }
+            s.client.room = null;
+            s.client.ws.close();
+          }
+          room.leave(id);
+          room.sendRoster();
+          room.sendInfo();
+        }
+      }
+      next += DT * 1000;
+      steps++;
+    }
+    if (now - next > 250) next = now;
+    timer = setTimeout(loop, Math.max(0, next - performance.now()));
+  };
+  loop();
+
+  return new Promise((resolve) => {
+    httpServer.listen(opts.port, () => {
+      const addr = httpServer.address();
+      const port = typeof addr === 'object' && addr ? addr.port : opts.port;
+      resolve({
+        port, rooms,
+        close: () => new Promise<void>((done) => {
+          if (timer) clearTimeout(timer);
+          for (const cl of wss.clients) cl.terminate();
+          wss.close();
+          httpServer.close(() => done());
+        }),
+      });
+    });
+  });
+}

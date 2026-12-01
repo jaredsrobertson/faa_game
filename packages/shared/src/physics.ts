@@ -1,0 +1,193 @@
+// Deterministic player physics. No dependencies, no three.js.
+// Runs identically in browser (prediction / solo sim) and Node (server).
+import { TUNING } from './tuning';
+import { H, cellAt, cellSurface, type World, type Ramp } from './world';
+
+export interface PlayerInput {
+  forward: number;      // -1..1, + = toward facing
+  strafe: number;       // -1..1, + = right
+  yaw: number;          // radians
+  jump: boolean;
+  fart?: boolean;       // wants to fart (sim decides if bar allows)
+  mega?: boolean;       // mega requested this tick (edge)
+  fartThrust?: number;  // m/s forward thrust, set by sim while farting
+  stunned?: boolean;    // no control: velocity slides (knockback carries)
+  slip?: boolean;       // turd slide: no control and no friction at all
+  turd?: boolean;       // drop a turd this tick (edge)
+}
+
+export interface PlayerState {
+  x: number; y: number; z: number;
+  vx: number; vy: number; vz: number;
+  yaw: number;
+  grounded: boolean;
+}
+
+// stepPlayer result flags
+export const STEP_PAD = 1;
+
+const P = TUNING.player;
+const HZ = TUNING.hazards;
+// +g*dt/2 compensates semi-implicit Euler so the discrete apex hits jumpHeight
+export const JUMP_VEL = Math.sqrt(2 * P.gravity * P.jumpHeight) + (P.gravity * TUNING.tickDt) / 2;
+
+export function createPlayer(x: number, y: number, z: number): PlayerState {
+  return { x, y, z, vx: 0, vy: 0, vz: 0, yaw: 0, grounded: false };
+}
+
+const clamp = (v: number, lo: number, hi: number) => (v < lo ? lo : v > hi ? hi : v);
+
+export function rampHeightAt(r: Ramp, x: number, z: number): number {
+  const t = r.axis === 'x'
+    ? (x - r.minX) / (r.maxX - r.minX)
+    : (z - r.minZ) / (r.maxZ - r.minZ);
+  const tt = r.dir === 1 ? t : 1 - t;
+  return r.y0 + clamp(tt, 0, 1) * (r.y1 - r.y0);
+}
+
+// Highest walkable surface at (x,z) at or below belowY. Used for blob shadows, turds.
+export function groundHeightAt(world: World, x: number, z: number, belowY: number): number {
+  let g = -Infinity;
+  for (const b of world.boxes) {
+    if (x < b.min.x || x > b.max.x || z < b.min.z || z > b.max.z) continue;
+    if (b.max.y <= belowY + 0.01 && b.max.y > g) g = b.max.y;
+  }
+  for (const r of world.ramps) {
+    if (x < r.minX || x > r.maxX || z < r.minZ || z > r.maxZ) continue;
+    const h = rampHeightAt(r, x, z);
+    if (h <= belowY + 0.01 && h > g) g = h;
+  }
+  return g;
+}
+
+// Push a sphere out of all boxes + ramp sides; sets grounded when resting on top of something.
+export function resolveWorld(s: PlayerState, world: World): void {
+  const r = P.radius;
+  for (const rp of world.ramps) {
+    if (s.x < rp.minX || s.x > rp.maxX || s.z < rp.minZ || s.z > rp.maxZ) continue;
+    const h = rampHeightAt(rp, s.x, s.z);
+    const bottom = s.y - r;
+    if (bottom <= h + 0.05 && bottom >= h - 0.9) {
+      s.y = h + r;
+      if (s.vy < 0) s.vy = 0;
+      s.grounded = true;
+    } else if (bottom < h - 0.9) {
+      // walked into the ramp's solid side: push out the nearest side
+      const dl = s.x - rp.minX, dr = rp.maxX - s.x, db = s.z - rp.minZ, df = rp.maxZ - s.z;
+      const m = Math.min(dl, dr, db, df);
+      if (m === dl) { s.x = rp.minX - 0.01; if (s.vx > 0) s.vx = 0; }
+      else if (m === dr) { s.x = rp.maxX + 0.01; if (s.vx < 0) s.vx = 0; }
+      else if (m === db) { s.z = rp.minZ - 0.01; if (s.vz > 0) s.vz = 0; }
+      else { s.z = rp.maxZ + 0.01; if (s.vz < 0) s.vz = 0; }
+    }
+  }
+  for (let pass = 0; pass < 3; pass++) {
+    for (const b of world.boxes) {
+      const cx = clamp(s.x, b.min.x, b.max.x);
+      const cy = clamp(s.y, b.min.y, b.max.y);
+      const cz = clamp(s.z, b.min.z, b.max.z);
+      let nx = s.x - cx, ny = s.y - cy, nz = s.z - cz;
+      const d2 = nx * nx + ny * ny + nz * nz;
+      if (d2 >= r * r) continue;
+      const d = Math.sqrt(d2);
+      if (d < 1e-6) {
+        s.y = b.max.y + r; // center inside the box: eject through the top
+        nx = 0; ny = 1; nz = 0;
+      } else {
+        const push = (r - d) / d;
+        s.x += nx * push; s.y += ny * push; s.z += nz * push;
+        nx /= d; ny /= d; nz /= d;
+      }
+      const vn = s.vx * nx + s.vy * ny + s.vz * nz;
+      if (vn < 0) { s.vx -= nx * vn; s.vy -= ny * vn; s.vz -= nz * vn; }
+      if (ny > 0.7) s.grounded = true;
+    }
+  }
+}
+
+// gscale: gravity multiplier (low gravity mutator). Returns STEP_* flags.
+export function stepPlayer(s: PlayerState, inp: PlayerInput, world: World, dt: number, gscale = 1): number {
+  let flags = 0;
+  const g = world.grid;
+  // hazard under the player (only while standing on its surface; wind also in the air above it)
+  let haz = 0, hdx = 0, hdz = 0, surf = 0;
+  if (g) {
+    const c = cellAt(g, s.x, s.z);
+    if (c >= 0) { haz = g.haz[c]; hdx = g.hdx[c]; hdz = g.hdz[c]; surf = cellSurface(g, c); }
+  }
+
+  // ---- desired horizontal velocity (facing-relative) ----
+  let f = inp.forward, st = inp.strafe;
+  const len = Math.hypot(f, st);
+  if (len > 1) { f /= len; st /= len; }
+  if (f < 0) f *= P.backpedalFactor;
+
+  const sin = Math.sin(inp.yaw), cos = Math.cos(inp.yaw);
+  const fx = -sin, fz = -cos;  // forward
+  const rx = cos, rz = -sin;   // right
+  const boost = inp.fartThrust ?? 0; // fart recoil pushes forward
+  const tx = fx * (f * P.runSpeed + boost) + rx * st * P.runSpeed;
+  const tz = fz * (f * P.runSpeed + boost) + rz * st * P.runSpeed;
+
+  if (inp.stunned) {
+    // knocked: slide, light friction on the ground only (turd slides: none)
+    if (s.grounded && !inp.slip) {
+      const sp = Math.hypot(s.vx, s.vz);
+      if (sp > 1e-9) {
+        const k = Math.max(0, sp - TUNING.mega.stunFriction * dt) / sp;
+        s.vx *= k; s.vz *= k;
+      }
+    }
+  } else {
+    let accel = (P.runSpeed / P.accelTime) * (s.grounded ? 1 : P.airControl);
+    if (s.grounded && haz === H.Slick) accel *= HZ.slickAccel; // ice: barely any grip either way
+    const maxD = accel * dt;
+    const dx = tx - s.vx, dz = tz - s.vz;
+    const dl = Math.hypot(dx, dz);
+    if (dl > 1e-9) {
+      const k = Math.min(1, maxD / dl);
+      s.vx += dx * k;
+      s.vz += dz * k;
+    }
+  }
+
+  // ---- hazards ----
+  if (haz === H.Wind && s.y - P.radius < surf + HZ.fanHeight) {
+    s.vx += hdx * HZ.fanForce * dt;
+    s.vz += hdz * HZ.fanForce * dt;
+  }
+  if (haz === H.Pad && s.grounded && s.vy <= 0.5) {
+    // launch up and toward the arena center
+    const d = Math.hypot(s.x, s.z);
+    const ux = d > 0.5 ? -s.x / d : 0, uz = d > 0.5 ? -s.z / d : 0;
+    s.vy = HZ.padUp * Math.sqrt(gscale);
+    s.vx = s.vx * 0.3 + ux * HZ.padForward;
+    s.vz = s.vz * 0.3 + uz * HZ.padForward;
+    s.grounded = false;
+    flags |= STEP_PAD;
+  }
+
+  // ---- vertical ----
+  if (s.grounded && inp.jump) { s.vy = JUMP_VEL; s.grounded = false; }
+  const lift = !s.grounded && boost > 0 ? TUNING.fart.airLift : 0; // fart glide
+  s.vy -= P.gravity * gscale * (1 - lift) * dt;
+  if (s.vy < -P.maxFall) s.vy = -P.maxFall;
+
+  // ---- integrate ----
+  s.x += s.vx * dt;
+  s.y += s.vy * dt;
+  s.z += s.vz * dt;
+  s.yaw = inp.yaw;
+
+  // ---- collide ----
+  s.grounded = false;
+  resolveWorld(s, world);
+
+  // safety net: far out of world -> reset (pit deaths are handled by the sim)
+  if (s.y < -40) {
+    const sp = world.spawns[0];
+    s.x = sp.x; s.y = sp.y; s.z = sp.z;
+    s.vx = s.vy = s.vz = 0;
+  }
+  return flags;
+}

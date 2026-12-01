@@ -1,0 +1,682 @@
+// Headless tests: physics, combat, mapgen, pickups, pits, bots.
+import { sandboxWorld, C, H, CELL, cellCenter, isWalkable, type World } from './packages/shared/src/world';
+import { deposit, stepField, sampleField, clearField, fieldCenter } from './packages/shared/src/gasfield';
+import { createPlayer, stepPlayer, type PlayerInput } from './packages/shared/src/physics';
+import { createSim, addPlayer, initPickups, simStep, type SimEvent, type SimPlayer, type Sim } from './packages/shared/src/sim';
+import { generateWorld, validateGrid } from './packages/shared/src/mapgen';
+import { createBrain, botInput, findPath } from './packages/shared/src/bots';
+import { MatchController, defaultConfig, bountyHolder, type MatchConfig } from './packages/shared/src/match';
+import { cleanName } from './packages/shared/src/protocol';
+import { TUNING } from './packages/shared/src/tuning';
+
+const DT = TUNING.tickDt;
+const sandbox = sandboxWorld();
+const idle: PlayerInput = { forward: 0, strafe: 0, yaw: 0, jump: false };
+
+function run(p: ReturnType<typeof createPlayer>, inp: PlayerInput, seconds: number, world: World = sandbox): void {
+  for (let i = 0; i < Math.round(seconds / DT); i++) stepPlayer(p, inp, world, DT);
+}
+function expect(name: string, ok: boolean, detail: string): void {
+  if (!ok) { console.error(`FAIL ${name}: ${detail}`); process.exit(1); }
+  console.log(`pass ${name} (${detail})`);
+}
+function place(p: SimPlayer, x: number, y: number, z: number, yaw = 0): void {
+  p.phys = createPlayer(x, y, z);
+  p.phys.yaw = yaw;
+}
+
+// ---------- movement ----------
+let p = createPlayer(0, 3, 0);
+run(p, idle, 2);
+expect('land', Math.abs(p.y - 0.5) < 0.01 && p.grounded, `y=${p.y.toFixed(3)}`);
+
+p = createPlayer(0, 1, 10);
+run(p, { ...idle, forward: 1 }, 2);
+expect('run-speed', Math.abs(Math.hypot(p.vx, p.vz) - 7) < 0.1 && p.z < 0, `v=${Math.hypot(p.vx, p.vz).toFixed(2)}`);
+
+p = createPlayer(0, 1, 0);
+run(p, { ...idle, forward: -1 }, 2);
+const backV = TUNING.player.runSpeed * TUNING.player.backpedalFactor;
+expect('backpedal', Math.abs(Math.hypot(p.vx, p.vz) - backV) < 0.1, `v=${Math.hypot(p.vx, p.vz).toFixed(2)}`);
+
+p = createPlayer(-10, 1, -14);
+run(p, { ...idle, forward: 1 }, 4);
+expect('wall', Math.abs(p.z - -29.5) < 0.6, `z=${p.z.toFixed(2)}`);
+
+p = createPlayer(5, 1, 5);
+run(p, idle, 1);
+let apex = 0;
+for (let i = 0; i < 60; i++) { stepPlayer(p, { ...idle, jump: i === 0 }, sandbox, DT); apex = Math.max(apex, p.y); }
+expect('jump', Math.abs(apex - 0.5 - 1.4) < 0.12, `apex=${(apex - 0.5).toFixed(2)}m`);
+
+p = createPlayer(16.5, 1, 7);
+run(p, { ...idle, forward: 1, yaw: Math.PI }, 1.6);
+expect('ramp', p.y > 1.9 && p.grounded, `y=${p.y.toFixed(2)}`);
+
+const thrust = TUNING.fart.thrustBoost;
+p = createPlayer(0, 1, 10);
+run(p, { ...idle, forward: 1, fartThrust: thrust }, 2);
+expect('thrust', Math.abs(Math.hypot(p.vx, p.vz) - (7 + thrust)) < 0.1, `v=${Math.hypot(p.vx, p.vz).toFixed(2)}`);
+
+// air boost: jump+fart travels farther than plain jump
+const jumpDist = (fartThrust: number) => {
+  const q = createPlayer(0, 1, 10);
+  run(q, { ...idle, forward: 1 }, 1);
+  const z0 = q.z;
+  stepPlayer(q, { ...idle, forward: 1, jump: true, fartThrust }, sandbox, DT);
+  let n = 0;
+  while (!q.grounded && n++ < 200) stepPlayer(q, { ...idle, forward: 1, fartThrust }, sandbox, DT);
+  return z0 - q.z;
+};
+const plain = jumpDist(0), boosted = jumpDist(thrust);
+expect('air-boost', boosted > plain * 1.5, `plain=${plain.toFixed(1)}m boosted=${boosted.toFixed(1)}m`);
+
+// ---------- combat (generated arena: gas needs the field) ----------
+const ev: SimEvent[] = [];
+const ticks = (sim: Sim, world: World, ins: (PlayerInput | null)[], seconds: number) => {
+  for (let i = 0; i < Math.round(seconds / DT); i++) simStep(sim, ins, world, DT, ev);
+};
+const still = (yaw = 0): PlayerInput => ({ ...idle, yaw });
+
+// find an open, hazard-free floor lane of `len` cells running +z
+function lane(w: World, len: number): { x: number; z: number }[] {
+  const g = w.grid!;
+  for (let z = 1; z < g.n - len - 1; z++) {
+    for (let x = 2; x < g.n - 2; x++) {
+      let ok = true;
+      for (let k = 0; k < len && ok; k++) {
+        for (const dx of [-1, 0, 1]) {
+          const i = (z + k) * g.n + x + dx;
+          if (g.type[i] !== C.Floor || g.haz[i] !== H.None) { ok = false; break; }
+        }
+      }
+      if (ok) return Array.from({ length: len }, (_, k) => cellCenter(g, (z + k) * g.n + x));
+    }
+  }
+  throw new Error('no lane');
+}
+const arenaW = generateWorld(4242, 10);
+const L = lane(arenaW, 6);
+
+let sim = createSim(arenaW, 1);
+let a = addPlayer(sim, arenaW, 'A', 0, false);
+place(a, L[0].x, 1, L[0].z);
+a.bar = 0;
+ticks(sim, arenaW, [still()], 8.1);
+expect('bar-charge', a.bar >= 99.9, `bar=${a.bar.toFixed(1)}`);
+ev.length = 0;
+ticks(sim, arenaW, [{ ...still(), fart: true }], 1);
+const puffs1s = ev.filter((e) => e.type === 'puff').length;
+ticks(sim, arenaW, [{ ...still(), fart: true }], 2.1);
+expect('bar-drain', a.bar <= 1, `bar=${a.bar.toFixed(1)}`);
+expect('puff-rate', puffs1s >= 10 && puffs1s <= 11, `puffs=${puffs1s}/s`);
+const pooled = Array.from(sim.field!.d).reduce((x, y) => x + y, 0);
+expect('gas-settles', pooled > 1, `field holds ${pooled.toFixed(1)} density after 3 s of farting`);
+
+// gas damage: contact hits at point blank (the farter rockets away), then the trail they leave behind
+sim = createSim(arenaW, 1);
+a = addPlayer(sim, arenaW, 'A', 0, false);
+let t = addPlayer(sim, arenaW, 'T', 0, false);
+place(a, L[1].x, 1, L[1].z); place(t, L[2].x, 1, L[2].z); // T 2.5 m behind A (A faces -z)
+a.bar = 100; a.protT = 0; t.protT = 0;
+ticks(sim, arenaW, [{ ...still(), fart: true }, still()], 1.5);
+const during = 100 - t.hp;
+expect('gas-damage', during >= 8 && during < 60, `took ${during.toFixed(1)} while farted on`);
+expect('no-self-damage', a.hp === 100, `hp=${a.hp}`);
+{
+  const f = sim.field!;
+  let best = 0;
+  for (let i = 1; i < f.d.length; i++) if (f.d[i] > f.d[best]) best = i;
+  const c = fieldCenter(f, best);
+  place(t, c.x, 1, c.z); t.hp = 100;
+  ticks(sim, arenaW, [still(), still()], 2);
+  expect('gas-lingers', 100 - t.hp > 5, `took ${(100 - t.hp).toFixed(1)} standing 2 s in the trail (peak density ${f.d[best].toFixed(2)})`);
+}
+
+// mega: damage, knockback, launch, push distance
+sim = createSim(arenaW, 1);
+a = addPlayer(sim, arenaW, 'A', 0, false);
+const v = addPlayer(sim, arenaW, 'V', 0, false);
+place(a, L[1].x, 1, L[1].z); place(v, L[1].x, 1, L[1].z + 3);
+a.bar = 100;
+simStep(sim, [{ ...still(), mega: true }, still()], arenaW, DT, ev);
+expect('mega-dmg', v.hp < 85 && v.hp > 55, `hp=${v.hp.toFixed(1)}`);
+expect('mega-knockback', v.phys.vz > 3, `vz=${v.phys.vz.toFixed(1)}`);
+expect('mega-launch', a.phys.vy > 4 && a.phys.vz < -6 && a.bar === 0, `vy=${a.phys.vy.toFixed(1)}`);
+const vStart = { x: v.phys.x, z: v.phys.z };
+ticks(sim, arenaW, [still(), still()], 1.0);
+const pushDist = Math.hypot(v.phys.x - vStart.x, v.phys.z - vStart.z);
+expect('mega-push-distance', pushDist > 2.5, `victim slid ${pushDist.toFixed(1)}m`);
+
+// kill credit + respawn + spawn protection
+sim = createSim(arenaW, 1);
+a = addPlayer(sim, arenaW, 'A', 0, false);
+const d = addPlayer(sim, arenaW, 'D', 0, false);
+place(a, L[1].x, 1, L[1].z); place(d, L[2].x, 1, L[2].z);
+d.hp = 5; a.bar = 100; a.protT = 0; d.protT = 0;
+ev.length = 0;
+ticks(sim, arenaW, [{ ...still(), fart: true }, still()], 1.5);
+const death = ev.find((e) => e.type === 'death' && e.id === d.id);
+expect('death+credit', !!death && death.type === 'death' && death.by === a.id && a.kills === 1, `by=${death && death.type === 'death' ? death.by : '-'}`);
+ticks(sim, arenaW, [still(), still()], TUNING.hp.respawnTime + 0.05);
+expect('respawn-2s', d.alive && ev.some((e) => e.type === 'respawn' && e.id === d.id), `alive after ${TUNING.hp.respawnTime}s`);
+// park the attacker right on the respawned player and gas them: protected
+place(a, d.phys.x, 1, d.phys.z - 2.5); a.bar = 100; a.protT = 0;
+const hp0 = d.hp;
+ticks(sim, arenaW, [{ ...still(), fart: true }, still()], 1.0);
+const protectedLoss = hp0 - d.hp;
+ticks(sim, arenaW, [{ ...still(), fart: true }, still()], 1.2);
+expect('spawn-protection', protectedLoss === 0 && d.hp < hp0, `0 damage for ${TUNING.hp.spawnProtect}s, then ${(hp0 - d.hp).toFixed(1)}`);
+d.protT = 1.5;
+ticks(sim, arenaW, [still(), { ...still(), fart: true }], DT);
+expect('protection-ends-on-attack', d.protT === 0, 'farting drops your own protection');
+
+// ---------- gas field: sinks, pools, walls ----------
+{
+  const gw = generateWorld(4242, 10), g = gw.grid!;
+  const gsim = createSim(gw, 2), f = gsim.field!;
+  // pools in pits
+  let pit = -1;
+  for (let i = 0; i < g.n * g.n && pit < 0; i++) if (g.type[i] === C.Pit && g.type[i + 1] === C.Floor) pit = i;
+  const pc = cellCenter(g, pit);
+  const ex = pc.x + CELL * 0.5 + 0.4; // on the floor at the pit's lip
+  deposit(f, ex, pc.z, 3, 0);
+  for (let i = 0; i < Math.round(1.5 / DT); i++) stepField(f, DT);
+  const sIn = sampleField(f, pc.x + CELL * 0.25, pc.z, { d: 0, top: 0, surf: 0, owner: -1 });
+  const sOut = sampleField(f, ex, pc.z, { d: 0, top: 0, surf: 0, owner: -1 });
+  expect('gas-pools-in-pits', sIn.d > sOut.d, `pit ${sIn.d.toFixed(2)} vs floor ${sOut.d.toFixed(2)}`);
+  // pours off platforms
+  let plat = -1;
+  for (let i = 0; i < g.n * g.n && plat < 0; i++) if (g.type[i] === C.Platform) plat = i;
+  if (plat >= 0) {
+    clearField(f);
+    const p = cellCenter(g, plat);
+    deposit(f, p.x, p.z, 3, 0);
+    const start = sampleField(f, p.x, p.z, { d: 0, top: 0, surf: 0, owner: -1 }).d;
+    for (let i = 0; i < Math.round(1 / DT); i++) stepField(f, DT);
+    const left = sampleField(f, p.x, p.z, { d: 0, top: 0, surf: 0, owner: -1 }).d;
+    expect('gas-pours-off-platforms', left < start * 0.25, `platform ${start.toFixed(2)} -> ${left.toFixed(2)} in 1 s`);
+  }
+  // walls block
+  let ch = -1;
+  for (let z = 1; z < g.n - 1 && ch < 0; z++) for (let x = 1; x < g.n - 1; x++) {
+    const i = z * g.n + x;
+    if (g.type[i] === C.Chunk && g.type[i - 1] === C.Floor && g.type[i + 1] === C.Floor && g.type[i - g.n] !== C.Floor && g.type[i + g.n] !== C.Floor) { ch = i; break; }
+  }
+  if (ch >= 0) {
+    clearField(f);
+    const cc = cellCenter(g, ch);
+    for (let i = 0; i < Math.round(1.5 / DT); i++) { deposit(f, cc.x - CELL, cc.z, 0.15, 0); stepField(f, DT); }
+    const near = sampleField(f, cc.x - CELL, cc.z, { d: 0, top: 0, surf: 0, owner: -1 }).d;
+    const far = sampleField(f, cc.x + CELL, cc.z, { d: 0, top: 0, surf: 0, owner: -1 }).d;
+    expect('gas-blocked-by-walls', near > 0.3 && far < near * 0.35, `this side ${near.toFixed(2)}, other side ${far.toFixed(2)}`);
+  }
+}
+
+// sandbox crate at (10,6): x 8.75..11.25, z 4.75..7.25, 1.5 tall. yaw PI faces +z, butt toward -z.
+const inCrate = (x: number, y: number, z: number) => x > 8.75 && x < 11.25 && z > 4.75 && z < 7.25 && y < 1.5;
+
+// mega needs line of sight: a crate blocks the blast
+{
+  const csim = createSim(sandbox, 3);
+  const atk = addPlayer(csim, sandbox, 'A', 0, false), hid = addPlayer(csim, sandbox, 'H', 0, false), open = addPlayer(csim, sandbox, 'O', 0, false);
+  place(atk, 8.1, 0.5, 6); place(hid, 11.9, 0.5, 6); place(open, 8.1, 0.5, 9.5);
+  for (const p of csim.players) p.protT = 0;
+  atk.bar = 100;
+  simStep(csim, [{ ...still(), mega: true }, still(), still()], sandbox, DT, []);
+  expect('mega-blocked-by-cover', hid.hp === 100 && open.hp < 100, `behind crate ${hid.hp}, in the open ${open.hp.toFixed(1)}`);
+}
+
+// gas puffs stop at walls: fart with your back against a crate
+{
+  const ps = createSim(sandbox, 4);
+  const f1 = addPlayer(ps, sandbox, 'F', 0, false);
+  place(f1, 10, 0.5, 7.25 + 0.55, Math.PI);
+  f1.bar = 100;
+  let inside = false;
+  for (let i = 0; i < 40; i++) {
+    simStep(ps, [{ ...still(Math.PI), fart: true }], sandbox, DT, []);
+    if (ps.puffs.some((pf) => inCrate(pf.x, pf.y, pf.z))) inside = true;
+  }
+  expect('puffs-stop-at-walls', !inside && ps.puffs.length > 0, 'no gas inside the crate');
+}
+
+// ---------- players: body-check, heads ----------
+{
+  const bs = createSim(arenaW, 5);
+  const atk = addPlayer(bs, arenaW, 'A', 0, false), vic = addPlayer(bs, arenaW, 'V', 0, false);
+  place(atk, L[0].x, 0.5, L[5].z, 0); place(vic, L[0].x, 0.5, L[1].z);
+  atk.protT = 0; vic.protT = 0;
+  atk.bar = 100;
+  const evs: SimEvent[] = [];
+  for (let i = 0; i < 60 && !evs.some((e) => e.type === 'check'); i++) {
+    simStep(bs, [{ ...still(0), forward: 1, fart: true }, still()], arenaW, DT, evs);
+  }
+  const chk = evs.find((e) => e.type === 'check');
+  expect('body-check', !!chk && chk.type === 'check' && chk.by === atk.id && vic.lastDamager === atk.id && vic.phys.vz < -4,
+    `shoved at ${chk && chk.type === 'check' ? chk.strength.toFixed(1) : 0} m/s closing, victim vz=${vic.phys.vz.toFixed(1)}`);
+  // walking into someone slowly doesn't check them
+  place(atk, L[0].x, 0.5, L[3].z, 0); place(vic, L[0].x, 0.5, L[1].z);
+  const ev2: SimEvent[] = [];
+  for (let i = 0; i < 45; i++) simStep(bs, [{ ...still(0), forward: 1 }, still()], arenaW, DT, ev2);
+  expect('soft-bump', !ev2.some((e) => e.type === 'check') && Math.abs(atk.phys.z - vic.phys.z) > 0.9, 'walking into someone just pushes');
+  // landing on a head
+  place(vic, L[2].x, 0.5, L[2].z); place(atk, L[2].x + 0.05, 3, L[2].z);
+  for (let i = 0; i < 40; i++) simStep(bs, [still(), still()], arenaW, DT, []);
+  expect('stand-on-heads', atk.phys.y > vic.phys.y + 0.85, `top sphere at ${(atk.phys.y - vic.phys.y).toFixed(2)}m above`);
+}
+
+// ---------- hazards + low gravity ----------
+{
+  let hw: World | null = null;
+  for (let s = 1; s < 400 && !hw; s++) {
+    const w = generateWorld(s * 104729, 10), g = w.grid!;
+    let pads = 0, slick = 0, wind = 0;
+    for (let i = 0; i < g.n * g.n; i++) { if (g.haz[i] === H.Pad) pads++; if (g.haz[i] === H.Slick) slick++; if (g.haz[i] === H.Wind) wind++; }
+    if (pads && slick && wind && w.fans.length) hw = w;
+  }
+  expect('hazard-maps', !!hw, 'found a map with pads, slick floor and a fan');
+  const g = hw!.grid!;
+  const find = (h: number) => { for (let i = 0; i < g.n * g.n; i++) if (g.haz[i] === h) return i; return -1; };
+  const hs = createSim(hw!, 6);
+  const p = addPlayer(hs, hw!, 'P', 0, false);
+  // jump pad
+  const pad = cellCenter(g, find(H.Pad));
+  place(p, pad.x, 0.6, pad.z);
+  const pev: SimEvent[] = [];
+  let apex = 0;
+  for (let i = 0; i < 60; i++) { simStep(hs, [still()], hw!, DT, pev); apex = Math.max(apex, p.phys.y); }
+  expect('jump-pad', pev.some((e) => e.type === 'pad') && apex > 4, `launched to ${apex.toFixed(1)}m`);
+  // slick floor: much less grip
+  const sl = cellCenter(g, find(H.Slick));
+  place(p, sl.x, 0.5, sl.z);
+  for (let i = 0; i < 6; i++) simStep(hs, [{ ...still(0), forward: 1 }], hw!, DT, []);
+  const slickV = Math.hypot(p.phys.vx, p.phys.vz);
+  expect('slick-floor', slickV < 4, `${slickV.toFixed(1)} m/s after 0.2 s (normal grip: 7)`);
+  // fan wind pushes an idle player
+  const wi = find(H.Wind), wc = cellCenter(g, wi);
+  place(p, wc.x, 0.5, wc.z);
+  for (let i = 0; i < 20; i++) simStep(hs, [still()], hw!, DT, []);
+  const moved = (p.phys.x - wc.x) * g.hdx[wi] + (p.phys.z - wc.z) * g.hdz[wi];
+  expect('fan-wind', moved > 0.3, `pushed ${moved.toFixed(2)}m downwind in 0.67 s`);
+  // fan housing is solid
+  const fan = hw!.fans[0];
+  expect('fan-solid', hw!.boxes.some((b) => b.kind === 'fan' && Math.abs((b.min.x + b.max.x) / 2 - fan.x) < 0.1), 'fan has a box');
+}
+{
+  const ls = createSim(sandbox, 7);
+  ls.gscale = TUNING.mutators.lowGravity;
+  const p = addPlayer(ls, sandbox, 'P', 0, false);
+  place(p, 5, 0.5, 5);
+  for (let i = 0; i < 10; i++) simStep(ls, [still()], sandbox, DT, []);
+  let apex = 0;
+  for (let i = 0; i < 120; i++) { simStep(ls, [{ ...still(), jump: i === 0 }], sandbox, DT, []); apex = Math.max(apex, p.phys.y - 0.5); }
+  expect('low-gravity', apex > 3.0 && apex < 4.0, `jump apex ${apex.toFixed(2)}m (normal 1.4)`);
+}
+
+// ---------- mapgen ----------
+let pitMaps = 0, minSpawns = 99;
+for (let s = 1; s <= 120; s++) {
+  const players = s % 3 === 0 ? 3 : 10;
+  const w = generateWorld(s * 7919, players);
+  const g = w.grid!;
+  if (!validateGrid(g)) expect('mapgen-valid', false, `seed ${s}`);
+  // mirror symmetry along x
+  for (let z = 0; z < g.n; z++) for (let x = 0; x < g.n; x++) {
+    if (g.type[z * g.n + x] !== g.type[z * g.n + (g.n - 1 - x)]) expect('mapgen-symmetric', false, `seed ${s}`);
+  }
+  if (w.pits.length > 0) pitMaps++;
+  minSpawns = Math.min(minSpawns, w.spawns.length);
+  // determinism
+  const w2 = generateWorld(s * 7919, players);
+  if (w2.boxes.length !== w.boxes.length || w2.spawns[3].x !== w.spawns[3].x) expect('mapgen-deterministic', false, `seed ${s}`);
+}
+expect('mapgen', pitMaps > 100 && minSpawns >= 10, `120 maps valid+symmetric+deterministic, ${pitMaps} with pits, minSpawns=${minSpawns}`);
+
+// ---------- pit death on a generated map ----------
+const arena = generateWorld(4242, 10);
+const ag = arena.grid!;
+let pitCell = -1;
+for (let i = 0; i < ag.n * ag.n; i++) if (ag.type[i] === C.Pit) { pitCell = i; break; }
+sim = createSim(arena, 9);
+a = addPlayer(sim, arena, 'A', 0, false);
+const pc = cellCenter(ag, pitCell);
+place(a, pc.x, 1, pc.z);
+ev.length = 0;
+ticks(sim, arena, [still()], 1.5);
+const pitDeath = ev.find((e) => e.type === 'death' && e.cause === 'pit');
+expect('pit-death', !!pitDeath && !a.alive, `y=${a.phys.y.toFixed(1)}`);
+
+// ---------- pickups ----------
+sim = createSim(arena, 3);
+for (let i = 0; i < 10; i++) addPlayer(sim, arena, `P${i}`, 0, false);
+initPickups(sim, arena);
+const counts: Record<string, number> = {};
+for (const pk of sim.pickups) counts[pk.kind] = (counts[pk.kind] ?? 0) + 1;
+expect('pickup-counts', counts.pill === 2 && counts.bean === 4 && counts.egg === 2 && counts.chili === 2, JSON.stringify(counts));
+const leftRight = sim.pickups.filter((pk) => pk.x < 0).length;
+expect('pickup-sides', Math.abs(leftRight - sim.pickups.length / 2) <= 1, `${leftRight} left / ${sim.pickups.length - leftRight} right`);
+const onWalkable = sim.pickups.every((pk) => {
+  const c = Math.floor((pk.x - ag.origin) / 2.5) + Math.floor((pk.z - ag.origin) / 2.5) * ag.n;
+  return isWalkable(ag.type[c]) && ag.type[c] !== C.Ramp;
+});
+expect('pickup-placement', onWalkable, 'all on floor/platform cells');
+
+const pill = sim.pickups.find((pk) => pk.kind === 'pill')!;
+const eater = sim.players[0];
+eater.hp = 30;
+place(eater, pill.x, pill.y, pill.z);
+ev.length = 0;
+simStep(sim, sim.players.map(() => null), arena, DT, ev);
+expect('pickup-heal', eater.hp >= 69 && !pill.active, `hp=${eater.hp.toFixed(0)}`);
+ticks(sim, arena, sim.players.map(() => null), TUNING.pickups.respawnDelay + 0.2);
+expect('pickup-respawn', pill.active, `at ${pill.x.toFixed(1)},${pill.z.toFixed(1)}`);
+
+// ---------- pathfinding ----------
+const floorCells: number[] = [];
+for (let i = 0; i < ag.n * ag.n; i++) if (ag.type[i] === C.Floor) floorCells.push(i);
+let pathOk = 0;
+for (let k = 0; k < 40; k++) {
+  const from = floorCells[(k * 37) % floorCells.length], to = floorCells[(k * 91 + 13) % floorCells.length];
+  const path = findPath(ag, from, to);
+  if (from === to || (path.length > 0 && path[path.length - 1] === to)) pathOk++;
+}
+expect('pathfinding', pathOk === 40, `${pathOk}/40 floor-to-floor paths`);
+
+// ---------- bots: 6 bots fight for 60 s ----------
+sim = createSim(arena, 11);
+for (let i = 0; i < 6; i++) addPlayer(sim, arena, `Bot${i}`, 0, true);
+initPickups(sim, arena);
+const brains = sim.players.map((pl) => createBrain(pl.phys.yaw));
+ev.length = 0;
+for (let i = 0; i < Math.round(60 / DT); i++) {
+  const ins = sim.players.map((pl, k) => botInput(sim, arena, pl, brains[k], DT));
+  simStep(sim, ins, arena, DT, ev);
+}
+const kills = sim.players.reduce((s, pl) => s + pl.kills, 0);
+const deaths = sim.players.reduce((s, pl) => s + pl.deaths, 0);
+const grabs = ev.filter((e) => e.type === 'pickup').length;
+const megas = ev.filter((e) => e.type === 'mega').length;
+const finite = sim.players.every((pl) => Number.isFinite(pl.phys.x) && Number.isFinite(pl.phys.y));
+expect('bots-fight', kills >= 3 && finite, `kills=${kills} deaths=${deaths} pickups=${grabs} megas=${megas}`);
+
+// ---------- match rules ----------
+function matchWith(n: number, cfg: Partial<MatchConfig>, bots = false) {
+  const w = generateWorld(777, 10);
+  const s = createSim(w, 5);
+  for (let i = 0; i < n; i++) addPlayer(s, w, `P${i}`, 0, bots);
+  initPickups(s, w);
+  const m = new MatchController(s, w, { ...defaultConfig(cfg.mode ?? 'ffa'), ...cfg });
+  return { w, s, m };
+}
+const mev: SimEvent[] = [];
+const tickMatch = (x: ReturnType<typeof matchWith>, seconds: number, brains?: ReturnType<typeof createBrain>[]) => {
+  for (let i = 0; i < Math.round(seconds / DT); i++) {
+    mev.length = 0;
+    if (x.m.live()) {
+      const ins = x.s.players.map((p, k) => (brains ? botInput(x.s, x.w, p, brains[k], DT) : null));
+      simStep(x.s, ins, x.w, DT, mev);
+    }
+    x.m.update(DT, mev);
+  }
+};
+
+// FFA kill limit
+let mx = matchWith(3, { mode: 'ffa', killLimit: 3 });
+mx.m.start(mev);
+tickMatch(mx, TUNING.match.countdown + 0.1);
+expect('countdown->playing', mx.m.phase === 'playing', mx.m.phase);
+mx.s.players[2].kills = 3;
+tickMatch(mx, DT);
+expect('ffa-kill-limit', mx.m.phase === 'results' && mx.m.results?.winner.id === 2, mx.m.results?.headline ?? '-');
+
+// FFA timer tie -> sudden death -> first kill wins / draw
+mx = matchWith(3, { mode: 'ffa', timeLimit: 30 });
+mx.m.start(mev);
+tickMatch(mx, TUNING.match.countdown + 0.1);
+mx.s.players[0].kills = 2; mx.s.players[1].kills = 2;
+tickMatch(mx, 30.1);
+expect('timer-tie-sudden', mx.m.phase === 'sudden', mx.m.phase);
+mx.m.update(DT, [{ type: 'death', id: 0, by: 1, cause: 'gas' }]);
+expect('sudden-first-kill', mx.m.phase === 'results' && mx.m.results?.winner.id === 1, mx.m.results?.headline ?? '-');
+mx = matchWith(2, { mode: 'ffa', timeLimit: 30 });
+mx.m.start(mev);
+tickMatch(mx, TUNING.match.countdown + 30.1);
+tickMatch(mx, TUNING.match.sudden + 0.2);
+expect('sudden-draw', mx.m.results?.winner.kind === 'draw', mx.m.results?.headline ?? '-');
+
+// TDM: balanced teams, own side, no friendly fire, team score
+mx = matchWith(6, { mode: 'tdm', killLimit: 2 });
+mx.m.start(mev);
+const reds = mx.s.players.filter((p) => p.team === 0), blues = mx.s.players.filter((p) => p.team === 1);
+expect('tdm-teams', reds.length === 3 && blues.length === 3, `${reds.length} red / ${blues.length} blue`);
+expect('tdm-spawn-sides', reds.every((p) => p.phys.x < 0) && blues.every((p) => p.phys.x > 0), 'red left, blue right');
+tickMatch(mx, TUNING.match.countdown + 0.1);
+const [r1, r2] = reds, b1 = blues[0];
+{
+  const TL = lane(mx.w, 4);
+  place(r1, TL[1].x, 1, TL[1].z); place(r2, TL[2].x - 0.6, 1, TL[2].z); place(b1, TL[2].x + 0.6, 1, TL[2].z);
+}
+r1.bar = 100; b1.hp = 100; r2.hp = 100;
+for (const p of mx.s.players) p.protT = 0;
+for (let i = 0; i < 30; i++) { mev.length = 0; simStep(mx.s, mx.s.players.map((p) => (p === r1 ? { ...still(), fart: true } : null)), mx.w, DT, mev); }
+expect('tdm-no-friendly-fire', r2.hp === 100 && b1.hp < 100, `teammate hp=${r2.hp} enemy hp=${b1.hp.toFixed(1)}`);
+mx.m.update(DT, [{ type: 'death', id: b1.id, by: r1.id, cause: 'gas' }, { type: 'death', id: blues[1].id, by: r2.id, cause: 'gas' }]);
+expect('tdm-team-limit', mx.m.phase === 'results' && mx.m.results?.winner.kind === 'team' && mx.m.results.winner.id === 0, mx.m.results?.headline ?? '-');
+
+// LSS: no respawn, rounds, first to 3 of 5
+mx = matchWith(3, { mode: 'lss' });
+mx.m.start(mev);
+for (let round = 1; round <= 3; round++) {
+  tickMatch(mx, TUNING.match.countdown + 0.1);
+  if (round === 1) {
+    mx.s.players[1].hp = 0.01;
+    mx.s.players[1].phys.y = -10; // into the void
+    tickMatch(mx, 0.2);
+    tickMatch(mx, TUNING.hp.respawnTime + 0.5);
+    expect('lss-no-respawn', !mx.s.players[1].alive && mx.m.phase === 'playing', `alive=${mx.s.players[1].alive}`);
+  }
+  for (const k of [1, 2]) { mx.s.players[k].alive = false; }
+  tickMatch(mx, DT);
+  tickMatch(mx, TUNING.match.roundEnd + 0.1);
+}
+expect('lss-rounds', mx.m.phase === 'results' && mx.m.results?.winner.id === 0 && mx.m.roundWins[0] === 3, `${mx.m.results?.headline} wins=${mx.m.roundWins.join(',')}`);
+
+// LSS stench ring kills campers
+mx = matchWith(2, { mode: 'lss', timeLimit: 200 });
+mx.m.start(mev);
+tickMatch(mx, TUNING.match.countdown + 0.1);
+place(mx.s.players[0], -20, 1, -20);
+place(mx.s.players[1], 0, 1, 0);
+let ringDeath = false;
+for (let i = 0; i < Math.round(140 / DT) && !ringDeath; i++) {
+  mev.length = 0;
+  simStep(mx.s, [still(), still()], mx.w, DT, mev);
+  mx.m.update(DT, mev);
+  ringDeath = mev.some((e) => e.type === 'death' && e.cause === 'ring');
+}
+expect('ring-kills', ringDeath && !mx.s.players[0].alive && mx.s.players[1].alive, `ring r=${mx.s.ring.toFixed(1)}`);
+
+// stats: pit kill credit + streak
+mx = matchWith(3, { mode: 'ffa' });
+mx.m.start(mev);
+tickMatch(mx, TUNING.match.countdown + 0.1);
+for (const vid of [1, 2]) {
+  const vic = mx.s.players[vid];
+  vic.lastDamager = 0; vic.lastDamageT = mx.s.time;
+  vic.phys.y = -10;
+  tickMatch(mx, 0.1);
+}
+const k0 = mx.s.players[0];
+expect('stats', k0.kills === 2 && k0.pitKills === 2 && k0.bestStreak === 2, `kills=${k0.kills} pit=${k0.pitKills} streak=${k0.bestStreak}`);
+
+// full bot matches reach results
+for (const mode of ['ffa', 'tdm', 'lss'] as const) {
+  mx = matchWith(6, { mode, killLimit: mode === 'tdm' ? 12 : 6, rounds: 3, timeLimit: 120 }, true);
+  const br = mx.s.players.map((p) => createBrain(p.phys.yaw, 1));
+  mx.m.start(mev);
+  let simT = 0;
+  while (mx.m.phase !== 'results' && simT < 900) { tickMatch(mx, 1, br); simT += 1; }
+  expect(`bots-${mode}-match`, mx.m.phase === 'results', `${mx.m.results?.headline} after ${simT}s sim, mvp=${mx.m.results?.mvp}, fun=${mx.m.results?.fun.map((f) => f.label).join('/')}`);
+}
+
+// difficulty matters: 3 hard vs 3 easy in FFA, 3 minutes x 2 arenas; count kills across the groups
+let hardK = 0, easyK = 0;
+for (const seed of [777, 2]) {
+  const w = generateWorld(seed, 10), s = createSim(w, seed);
+  for (let i = 0; i < 6; i++) addPlayer(s, w, `P${i}`, 0, true);
+  initPickups(s, w);
+  const m = new MatchController(s, w, { ...defaultConfig('ffa'), killLimit: 999, timeLimit: 999 });
+  const br = s.players.map((p, i) => createBrain(p.phys.yaw, i < 3 ? 2 : 0));
+  m.start(mev);
+  for (let i = 0; i < 180 * 30; i++) {
+    mev.length = 0;
+    if (m.live()) simStep(s, s.players.map((p, k) => botInput(s, w, p, br[k], DT)), w, DT, mev);
+    m.update(DT, mev);
+    for (const e of mev) if (e.type === 'death' && e.by >= 0 && (e.by < 3) !== (e.id < 3)) { if (e.by < 3) hardK++; else easyK++; }
+  }
+}
+expect('bot-difficulty', hardK > easyK * 1.2, `hard killed easy ${hardK}x, easy killed hard ${easyK}x`);
+
+// bounty: stop the runaway leader for a bonus point
+{
+  const bx = matchWith(3, { mode: 'ffa', killLimit: 50 });
+  bx.m.start(mev);
+  tickMatch(bx, TUNING.match.countdown + 0.1);
+  const [lead, hunter] = bx.s.players;
+  lead.kills = 4;
+  const holder = bountyHolder(bx.s.players, 'ffa');
+  hunter.kills = 1; // sim already credited the kill
+  const evs: SimEvent[] = [{ type: 'death', id: lead.id, by: hunter.id, cause: 'gas' } as SimEvent];
+  bx.m.update(DT, evs);
+  expect('bounty', holder === lead.id && hunter.kills === 2 && evs.some((e) => e.type === 'announce'), `holder=${holder}, hunter kills=${hunter.kills}`);
+}
+
+// ---------- turd special ----------
+{
+  const TT = TUNING.turd;
+  const w = sandbox;
+  const mk = (seed: number) => {
+    const s2 = createSim(w, seed);
+    const a = addPlayer(s2, w, 'A', 0, false), b = addPlayer(s2, w, 'B', 0, false);
+    place(a, -10, 1, -10); place(b, 10, 1, 10);
+    for (let i = 0; i < 20; i++) simStep(s2, [still(), still()], w, DT, []);
+    return { s2, a, b };
+  };
+  // spawn + land behind + cooldown
+  let { s2, a, b } = mk(1);
+  const ev2: SimEvent[] = [];
+  simStep(s2, [{ ...still(), turd: true }, still()], w, DT, ev2);
+  const t0 = s2.turds[0];
+  for (let i = 0; i < 40; i++) simStep(s2, [still(), still()], w, DT, ev2);
+  expect('turd-drop', s2.turds.length === 1 && t0.landed && t0.z > a.phys.z + 0.5 && Math.abs(t0.y - TT.radius * 0.6) < 0.05 && ev2.some((e) => e.type === 'turd'),
+    `landed ${(t0.z - a.phys.z).toFixed(2)}m behind, y=${t0.y.toFixed(2)}`);
+  simStep(s2, [{ ...still(), turd: true }, still()], w, DT, ev2);
+  const blocked = s2.turds.length === 1;
+  for (let i = 0; i < Math.round(TT.cooldown / DT); i++) simStep(s2, [still(), still()], w, DT, ev2);
+  simStep(s2, [{ ...still(), turd: true }, still()], w, DT, ev2);
+  expect('turd-cooldown', blocked && s2.turds.length === 2, `blocked during cooldown, ready after ${TT.cooldown}s`);
+  // owner immune
+  place(a, t0.x, 1, t0.z - 1.5);
+  for (let i = 0; i < 40; i++) simStep(s2, [{ ...still(), forward: -1 }, still()], w, DT, ev2);
+  expect('turd-owner-immune', a.slipKind === 0 && s2.turds.includes(t0), 'own turd harmless');
+
+  // enemy steps on it: 50/50, slide distance, fall duration
+  let slides = 0, falls = 0, slideDist = 0, fallMoved = 0;
+  for (let trial = 0; trial < 40; trial++) {
+    ({ s2, a, b } = mk(100 + trial));
+    s2.turds.push({ id: 1, owner: a.id, x: 0, y: TT.radius * 0.6, z: 0, vx: 0, vy: 0, vz: 0, landed: true, bounced: true, kind: 1 + (trial % 2), life: 30 });
+    place(b, 0, 0.5, 2, 0); // yaw 0 = facing -z, walking onto the turd
+    const evs: SimEvent[] = [];
+    let start = { x: 0, z: 0 }, end = { x: 0, z: 0 }, kind = 0, k = 0;
+    while (k++ < 200) {
+      simStep(s2, [still(), { ...still(), forward: 1 }], w, DT, evs);
+      if (!kind && b.slipKind) { kind = b.slipKind; start = { x: b.phys.x, z: b.phys.z }; }
+      if (kind && b.slipKind) end = { x: b.phys.x, z: b.phys.z };
+      if (kind && !b.slipKind) break;
+    }
+    const moved = Math.hypot(end.x - start.x, end.z - start.z);
+    if (kind === 1) { slides++; slideDist += moved; } else if (kind === 2) { falls++; fallMoved = Math.max(fallMoved, moved); }
+    if (trial === 0) expect('turd-credit', b.lastDamager === a.id && evs.some((e) => e.type === 'slip' && e.by === a.id), 'slip credited to owner');
+  }
+  expect('turd-odds', slides >= 12 && falls >= 12 && slides + falls === 40, `${slides} slides / ${falls} falls of 40`);
+  expect('turd-slide', Math.abs(slideDist / slides - TT.slideDist) < 1, `avg slide ${(slideDist / slides).toFixed(2)}m (target ${TT.slideDist})`);
+  expect('turd-fall', fallMoved < 0.05, `moved ${fallMoved.toFixed(3)}m in ${TT.fallTime}s while holding forward`);
+
+  // teammates immune
+  ({ s2, a, b } = mk(7));
+  a.team = 0; b.team = 0;
+  s2.turds.push({ id: 1, owner: a.id, x: 0, y: TT.radius * 0.6, z: 0, vx: 0, vy: 0, vz: 0, landed: true, bounced: true, kind: 1, life: 30 });
+  place(b, 0, 0.5, 2, 0);
+  for (let i = 0; i < 40; i++) simStep(s2, [still(), { ...still(), forward: 1 }], w, DT, []);
+  expect('turd-team-immune', b.slipKind === 0 && s2.turds.length === 1, 'teammate walked through');
+
+  // max per player
+  ({ s2, a, b } = mk(8));
+  for (let n = 0; n < 5; n++) { a.turdCd = 0; simStep(s2, [{ ...still(), turd: true }, still()], w, DT, []); }
+  expect('turd-max', s2.turds.filter((t) => t.owner === a.id).length === TT.maxPerPlayer, `${TT.maxPerPlayer} max, oldest removed`);
+
+  // slide into a pit = turd kill for the owner
+  const pw = generateWorld(4242, 10), pg = pw.grid!;
+  let pc = -1;
+  for (let i = 0; i < pg.n * pg.n && pc < 0; i++) {
+    if (pg.type[i] !== C.Pit) continue;
+    const c0 = cellCenter(pg, i);
+    // a floor cell 2 cells from the pit along +z with floor between
+    const z1 = i + pg.n, z2 = i + 2 * pg.n;
+    if (z2 < pg.n * pg.n && pg.type[z1] === C.Floor && pg.type[z2] === C.Floor) pc = i;
+    void c0;
+  }
+  if (pc >= 0) {
+    const ps = createSim(pw, 3);
+    const killer = addPlayer(ps, pw, 'K', 0, false), vic = addPlayer(ps, pw, 'V', 0, false);
+    const pit = cellCenter(pg, pc), from = cellCenter(pg, pc + 2 * pg.n);
+    place(killer, from.x + 10, 1, from.z, 0);
+    ps.turds.push({ id: 1, owner: killer.id, x: from.x, y: TT.radius * 0.6, z: from.z - 0.2, vx: 0, vy: 0, vz: 0, landed: true, bounced: true, kind: 1, life: 30 });
+    let evs: SimEvent[] = [], death: SimEvent | undefined;
+    for (let attempt = 0; attempt < 20 && !death; attempt++) {
+      place(vic, from.x, 0.5, from.z + 0.6, 0);
+      vic.alive = true; vic.slipKind = 0;
+      if (!ps.turds.length) ps.turds.push({ id: 2 + attempt, owner: killer.id, x: from.x, y: TT.radius * 0.6, z: from.z - 0.2, vx: 0, vy: 0, vz: 0, landed: true, bounced: true, kind: 1, life: 30 });
+      evs = [];
+      for (let i = 0; i < 90; i++) simStep(ps, [still(), { ...still(), forward: vic.slipKind ? 0 : 1 }], pw, DT, evs);
+      death = evs.find((e) => e.type === 'death' && e.cause === 'turd');
+    }
+    expect('turd-pit-kill', !!death && death.type === 'death' && death.by === killer.id && killer.pitKills >= 1, `pit at ${pit.x.toFixed(1)},${pit.z.toFixed(1)}`);
+  }
+
+  // turds never end up inside a crate: drop one with your back against it
+  {
+    const cs = createSim(sandbox, 9);
+    const p = addPlayer(cs, sandbox, 'P', 0, false);
+    place(p, 10, 0.5, 7.25 + 0.55, Math.PI);
+    p.turdCd = 0;
+    let wasInside = false;
+    for (let i = 0; i < 45; i++) {
+      simStep(cs, [{ ...still(Math.PI), turd: i === 0 }], sandbox, DT, []);
+      if (cs.turds.some((t) => inCrate(t.x, t.y, t.z))) wasInside = true;
+    }
+    const td = cs.turds[0];
+    expect('turd-not-in-crate', !!td && td.landed && !wasInside, td ? `turd at ${td.x.toFixed(1)},${td.y.toFixed(2)},${td.z.toFixed(1)}` : 'no turd');
+  }
+
+  // bots use turds in a match
+  const bm = matchWith(6, { mode: 'ffa', killLimit: 999, timeLimit: 999 }, true);
+  const bb = bm.s.players.map((p, i) => createBrain(p.phys.yaw, i % 3)); // easy/normal/hard
+  bm.m.start(mev);
+  let drops = 0, slips = 0, easyDrops = 0;
+  for (let i = 0; i < Math.round(120 / DT); i++) {
+    mev.length = 0;
+    const ins = bm.s.players.map((p, k) => botInput(bm.s, bm.w, p, bb[k], DT));
+    if (bm.m.live()) simStep(bm.s, ins, bm.w, DT, mev);
+    bm.m.update(DT, mev);
+    drops += mev.filter((e) => e.type === 'turd').length;
+    easyDrops += mev.filter((e) => e.type === 'turd' && e.id % 3 === 0).length;
+    slips += mev.filter((e) => e.type === 'slip').length;
+  }
+  expect('bots-turd', drops >= 6 && easyDrops >= 1, `${drops} turds dropped (${easyDrops} by easy bots), ${slips} slips in 2 min`);
+}
+
+expect('name-filter', cleanName('xXfuckXx') === 'Player' && cleanName('Grapes') === 'Grapes' && cleanName('  Jared  ') === 'Jared', 'blocklist on, false positives off');
+
+console.log('ALL PASS');

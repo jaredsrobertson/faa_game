@@ -1,0 +1,327 @@
+// Multiplayer integration test: real server + real sockets with simulated latency.
+import WebSocket from 'ws';
+import { startServer, type GameServer } from './packages/server/src/server';
+import { NetGame, type SocketLike } from './packages/client/src/net';
+import type { JoinMsg } from './packages/shared/src/protocol';
+import { DEFAULT_FACE } from './packages/shared/src/face';
+import type { PlayerInput } from './packages/shared/src/physics';
+import type { SimEvent } from './packages/shared/src/sim';
+import { C, cellCenter } from './packages/shared/src/world';
+import { createPlayer } from './packages/shared/src/physics';
+
+const ONE_WAY_MS = 60;
+const JITTER_MS = 12;
+
+function expect(name: string, ok: boolean, detail: string): void {
+  if (!ok) { console.error(`FAIL ${name}: ${detail}`); process.exit(1); }
+  console.log(`pass ${name} (${detail})`);
+}
+
+let rxBytes = 0; // everything the server sent to test clients
+
+// a socket with one-way delay + jitter, order preserved (like TCP)
+function lagSocket(url: string): SocketLike {
+  const ws = new WebSocket(url);
+  let outAt = 0, inAt = 0;
+  const delay = (prev: number) => Math.max(prev, Date.now() + ONE_WAY_MS + Math.random() * JITTER_MS);
+  const s: SocketLike = {
+    get readyState() { return ws.readyState; },
+    onopen: null, onmessage: null, onclose: null, onerror: null,
+    send(d: string) {
+      outAt = delay(outAt);
+      setTimeout(() => { if (ws.readyState === 1) ws.send(d); }, outAt - Date.now());
+    },
+    close() { setTimeout(() => ws.close(), Math.max(0, outAt - Date.now()) + 1); }, // in order, like a real socket
+  };
+  ws.on('open', () => s.onopen?.(undefined as never));
+  ws.on('message', (data) => {
+    inAt = delay(inAt);
+    const str = String(data);
+    rxBytes += str.length;
+    setTimeout(() => s.onmessage?.({ data: str }), inAt - Date.now());
+  });
+  ws.on('close', () => { setTimeout(() => s.onclose?.(undefined as never), Math.max(0, inAt - Date.now()) + 1); });
+  ws.on('error', () => s.onerror?.(undefined as never));
+  return s;
+}
+
+interface Bot { g: NetGame; inp: PlayerInput; events: SimEvent[]; }
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+async function run(clients: Bot[], seconds: number, each?: (t: number) => void): Promise<void> {
+  const start = Date.now();
+  let last = start;
+  while (Date.now() - start < seconds * 1000) {
+    await sleep(16);
+    const now = Date.now();
+    const dt = Math.min(0.1, (now - last) / 1000);
+    last = now;
+    each?.((now - start) / 1000);
+    for (const c of clients) {
+      const sample = () => { const i = { ...c.inp }; c.inp.mega = false; return i; };
+      c.g.update(dt, true, sample, c.events);
+    }
+  }
+}
+
+type Req = { t: 'quick' } | { t: 'create'; bots: number } | { t: 'join'; code: string };
+async function connect(url: string, req: Req & { name: string }): Promise<Bot> {
+  const msg = { ...req, face: DEFAULT_FACE } as JoinMsg;
+  const b: Bot = { g: new NetGame(() => lagSocket(url), msg, () => Date.now()), inp: { forward: 0, strafe: 0, yaw: 0, jump: false }, events: [] };
+  const t0 = Date.now();
+  while (b.g.status === 'connecting' && Date.now() - t0 < 3000) await sleep(10);
+  return b;
+}
+async function until(clients: Bot[], cond: () => boolean, maxS: number): Promise<boolean> {
+  const t0 = Date.now();
+  while (!cond() && Date.now() - t0 < maxS * 1000) await run(clients, 0.05);
+  return cond();
+}
+
+async function main(): Promise<void> {
+  const server: GameServer = await startServer({ port: 0 });
+  const url = `ws://127.0.0.1:${server.port}/ws`;
+
+  // ---------- create + join ----------
+  const A = await connect(url, { t: 'create', name: 'Alice', bots: 0 });
+  expect('create', A.g.status === 'live' && A.g.code.length === 5 && A.g.me === 0, `code=${A.g.code}`);
+  const B = await connect(url, { t: 'join', name: 'Bob', code: A.g.code });
+  expect('join', B.g.status === 'live' && B.g.code === A.g.code && B.g.me === 1, `me=${B.g.me}`);
+  const room = server.rooms.get(A.g.code)!;
+  await run([A, B], 0.5);
+  expect('roster', A.g.players[1]?.name === 'Bob' && B.g.players[0]?.name === 'Alice', 'both see each other');
+
+  // ---------- instant local movement (before any server ack can arrive) ----------
+  const sa = room.sim.players[0];
+  const a0 = { ...A.g.players[0].phys };
+  const s0 = { x: sa.phys.x, z: sa.phys.z };
+  A.inp = { forward: 1, strafe: 0, yaw: a0.yaw, jump: false };
+  await run([A, B], 0.1); // < 1 RTT (~130 ms)
+  const localMoved = Math.hypot(A.g.players[0].phys.x - a0.x, A.g.players[0].phys.z - a0.z);
+  const serverMoved = Math.hypot(sa.phys.x - s0.x, sa.phys.z - s0.z);
+  expect('prediction-instant', localMoved > 0.3 && serverMoved < localMoved, `local=${localMoved.toFixed(2)}m server=${serverMoved.toFixed(2)}m after 100ms`);
+
+  // ---------- move, stop, check convergence ----------
+  await run([A, B], 1.0);
+  A.inp = { forward: 0, strafe: 0, yaw: a0.yaw, jump: false };
+  let maxErr = 0;
+  await run([A, B], 1.5, () => { maxErr = Math.max(maxErr, A.g.lastError); });
+  const ap = A.g.players[0].phys;
+  const predErr = Math.hypot(ap.x - sa.phys.x, ap.z - sa.phys.z);
+  expect('reconcile', predErr < 0.05, `predicted vs server ${predErr.toFixed(3)}m, worst correction while moving ${maxErr.toFixed(3)}m, measured rtt ${(A.g.rtt * 1000).toFixed(0)}ms on ${ONE_WAY_MS * 2}ms link`);
+  const out = { x: 0, y: 0, z: 0, yaw: 0 };
+  B.g.pos(0, out);
+  const remoteErr = Math.hypot(out.x - sa.phys.x, out.z - sa.phys.z);
+  expect('remote-interp', remoteErr < 0.1 && serverMoved < Math.hypot(sa.phys.x - s0.x, sa.phys.z - s0.z), `B sees A within ${remoteErr.toFixed(3)}m, A moved ${Math.hypot(sa.phys.x - s0.x, sa.phys.z - s0.z).toFixed(1)}m`);
+
+  // ---------- combat: place B 2.5 m behind A (A faces -Z) ----------
+  const g = room.world.grid!;
+  let cell = -1;
+  for (let z = 2; z < g.n - 3 && cell < 0; z++) {
+    for (let x = 2; x < g.n - 2; x++) {
+      const i = z * g.n + x;
+      if ([i, i + g.n, i + 2 * g.n, i - g.n].every((c) => g.type[c] === C.Floor)) { cell = i; break; }
+    }
+  }
+  const ca = cellCenter(g, cell), cb = cellCenter(g, cell + g.n);
+  const sb = room.sim.players[1];
+  sa.phys = createPlayer(ca.x, 0.5, ca.z); sb.phys = createPlayer(cb.x, 0.5, cb.z);
+  sa.bar = 100; sb.hp = 100; sa.protT = 0; sb.protT = 0;
+  A.inp = { forward: 0, strafe: 0, yaw: 0, jump: false };
+  B.inp = { forward: 0, strafe: 0, yaw: Math.PI, jump: false };
+  await run([A, B], 0.6); // reconcile snaps to new spots
+  const before = A.g.puffs.filter((p) => p.owner === 0).length;
+  A.inp = { ...A.inp, fart: true };
+  await run([A, B], 0.05);
+  const ownPuffs = A.g.puffs.filter((p) => p.owner === 0).length - before;
+  expect('own-gas-instant', ownPuffs >= 1, `${ownPuffs} own puff(s) rendered within 50 ms of click`);
+  await run([A, B], 1.2);
+  A.inp = { ...A.inp, fart: false };
+  await run([A, B], 0.4);
+  const bHp = B.g.players[1].hp;
+  const bSawPuffs = B.g.puffs.filter((p) => p.owner === 0).length;
+  expect('gas-damage-net', bHp < 100 && Math.abs(bHp - sb.hp) < 3, `B client hp=${bHp.toFixed(1)} server=${sb.hp.toFixed(1)}, B sees ${bSawPuffs} of A's puffs`);
+  await run([A, B], 0.8);
+  const fieldB = Array.from(B.g.field?.d ?? []).reduce((x, y) => x + y, 0), fieldS = Array.from(room.sim.field!.d).reduce((x, y) => x + y, 0);
+  expect('gas-field-sync', fieldS > 0.5 && Math.abs(fieldB - fieldS) / fieldS < 0.35, `client field ${fieldB.toFixed(2)} vs server ${fieldS.toFixed(2)}`);
+  expect('no-self-dmg-net', A.g.players[0].hp === 100, `A hp=${A.g.players[0].hp}`);
+
+  // ---------- mega knockback reaches the victim's prediction ----------
+  // fart thrust carried A forward; put them back 2.5 m apart
+  sa.phys = createPlayer(ca.x, 0.5, ca.z); sb.phys = createPlayer(cb.x, 0.5, cb.z);
+  sa.bar = 100; sb.hp = 100;
+  await run([A, B], 0.3);
+  const bBefore = { x: sb.phys.x, z: sb.phys.z };
+  A.inp = { ...A.inp, mega: true };
+  await run([A, B], 2.0);
+  const pushed = Math.hypot(sb.phys.x - bBefore.x, sb.phys.z - bBefore.z);
+  const bp = B.g.players[1].phys;
+  const bErr = Math.hypot(bp.x - sb.phys.x, bp.z - sb.phys.z);
+  const megaHeard = B.events.some((e) => e.type === 'mega' && e.id === 0);
+  expect('mega-net', pushed > 1.5 && bErr < 0.1 && megaHeard, `B knocked ${pushed.toFixed(1)}m, B prediction off by ${bErr.toFixed(3)}m, B got mega event`);
+
+  // ---------- turd: own turd appears instantly, server copy replaces it ----------
+  sa.turdCd = 0;
+  A.inp = { ...A.inp, turd: true };
+  await run([A, B], 0.04);
+  const instant = A.g.turds.filter((t) => t.owner === 0).length;
+  A.inp = { ...A.inp, turd: false };
+  await run([A, B], 1.2);
+  const mineNow = A.g.turds.filter((t) => t.owner === 0).length;
+  const bSees = B.g.turds.filter((t) => t.owner === 0).length;
+  expect('turd-net', instant === 1 && mineNow === 1 && bSees === 1 && room.sim.turds.length === 1, `instant=${instant}, after 1.2s A sees ${mineNow}, B sees ${bSees}, server ${room.sim.turds.length}`);
+
+  // ---------- leave ----------
+  B.g.leave();
+  await run([A], 0.4);
+  expect('leave', room.sim.players[1].gone && A.g.players[1].gone, 'slot freed, A notified');
+
+  // ---------- quick play matchmaking ----------
+  const Q1 = await connect(url, { t: 'quick', name: 'Q1' });
+  const Q2 = await connect(url, { t: 'quick', name: 'Q2' });
+  const qroom = server.rooms.get(Q1.g.code)!;
+  expect('quick-play', Q1.g.code === Q2.g.code && qroom.isPublic && qroom.humans() === 2, `both in public room ${Q1.g.code}, ${qroom.sim.players.filter((p) => !p.gone).length} players incl. bots`);
+
+  // ---------- bots yield in a full room ----------
+  const H = await connect(url, { t: 'create', name: 'Host', bots: 9 });
+  const full = server.rooms.get(H.g.code)!;
+  const J = await connect(url, { t: 'join', name: 'Late', code: H.g.code });
+  const live = full.sim.players.filter((p) => !p.gone);
+  expect('bots-yield', J.g.status === 'live' && live.length === 10 && full.humans() === 2, `10 seats, 2 humans, ${live.filter((p) => p.isBot).length} bots`);
+
+  // ---------- errors ----------
+  const X = await connect(url, { t: 'join', name: 'X', code: 'ZZZZZ' });
+  expect('bad-code', X.g.status === 'error' && /no room/.test(X.g.statusText), X.g.statusText);
+
+  for (const c of [A, Q1, Q2, H, J]) c.g.dispose();
+
+  // ================= Phase 5: lobby, match flow, chat, reconnect, host =================
+  const L1 = await connect(url, { t: 'create', name: 'Host', bots: 2 });
+  const L2 = await connect(url, { t: 'join', name: 'Guest', code: L1.g.code });
+  const lroom = server.rooms.get(L1.g.code)!;
+  const LS = [L1, L2];
+  await run(LS, 0.4);
+  expect('lobby-warmup', L1.g.match.phase === 'warmup' && L1.g.room.host === L1.g.me && L2.g.room.host === L1.g.me && !L1.g.room.isPublic, `host=${L1.g.room.host}`);
+
+  L2.g.send({ t: 'config', config: { mode: 'lss' } });
+  L2.g.send({ t: 'ready', v: true });
+  L1.g.send({ t: 'config', config: { mode: 'tdm', killLimit: 3, bots: 4 } });
+  await run(LS, 0.4);
+  const liveL = lroom.sim.players.filter((p) => !p.gone);
+  expect('lobby-config', L2.g.room.config.mode === 'tdm' && L2.g.room.config.killLimit === 3 && L2.g.room.ready.includes(L2.g.me) && liveL.length === 6,
+    `guest sees ${L2.g.room.config.mode}/${L2.g.room.config.killLimit}, guest ready, ${liveL.length} seated (non-host config ignored)`);
+
+  L1.g.send({ t: 'start' });
+  await run(LS, 0.3);
+  const teams = lroom.sim.players.filter((p) => !p.gone).map((p) => p.team);
+  expect('start-countdown', L2.g.match.phase === 'countdown' && teams.filter((t) => t === 0).length === 3 && teams.filter((t) => t === 1).length === 3 && L1.g.players[L2.g.me].team >= 0,
+    `phase ${L2.g.match.phase}, teams ${teams.join('')}, client sees teams`);
+  const ok = await until(LS, () => L2.g.match.phase === 'playing', 5);
+  expect('countdown-playing', ok, L2.g.match.phase);
+
+  // force a team win on the server
+  lroom.match.teamScore[0] = 3;
+  await until(LS, () => L1.g.results !== null && L2.g.results !== null, 3);
+  expect('results-sent', L2.g.match.phase === 'results' && L2.g.results?.winner.kind === 'team' && L2.g.results.headline === 'RED TEAM WINS', L2.g.results?.headline ?? '-');
+
+  const oldSeed = L2.g.seed;
+  L2.g.send({ t: 'rematch' }); // not host: ignored
+  await run(LS, 0.3);
+  const ignored = L2.g.match.phase === 'results';
+  L1.g.send({ t: 'rematch' });
+  await until(LS, () => L2.g.match.phase === 'countdown', 3);
+  expect('rematch', ignored && L2.g.seed !== oldSeed && L2.g.results === null, `non-host ignored, new arena ${oldSeed} -> ${L2.g.seed}`);
+
+  lroom.match.teamScore[1] = 3;
+  await until(LS, () => L1.g.match.phase === 'results', 6);
+  L1.g.send({ t: 'lobby' });
+  await until(LS, () => L2.g.match.phase === 'warmup', 3);
+  expect('back-to-lobby', L2.g.match.phase === 'warmup' && L2.g.players.every((p) => p.team === -1), 'warmup, teams cleared');
+
+  // chat + rate limit
+  for (let i = 0; i < 4; i++) L2.g.send({ t: 'chat', text: `pull my finger ${i}` });
+  await run(LS, 0.5);
+  const got = L1.g.chat.filter((c) => c.id === L2.g.me).length;
+  const warned = L2.g.chat.some((c) => c.id === -1 && /slow down/.test(c.text));
+  expect('chat-rate-limit', got === 3 && warned && L1.g.chat[0].name === 'Guest', `${got}/4 delivered, sender warned`);
+
+  // reconnect keeps the slot and score
+  const slotB = L2.g.me;
+  lroom.sim.players[slotB].kills = 7;
+  L2.g.dropConnection();
+  await run(LS, 0.4);
+  const sawDc = L1.g.dc[slotB] === true || L2.g.status === 'live';
+  const back = await until(LS, () => L2.g.status === 'live' && L2.g.ready, 5);
+  await run(LS, 0.3);
+  expect('reconnect', sawDc && back && L2.g.me === slotB && L2.g.players[slotB].kills === 7 && !lroom.sim.players[slotB].gone,
+    `same slot ${L2.g.me}, kills kept ${L2.g.players[slotB].kills}`);
+
+  // host leaves -> guest promoted
+  L1.g.leave();
+  await run([L2], 0.4);
+  expect('host-promotion', L2.g.room.host === L2.g.me, `new host slot ${L2.g.room.host}`);
+  L2.g.dispose();
+  await server.close();
+
+  // ---------- AFK kick + reconnect grace expiry (short timers) ----------
+  const s2 = await startServer({ port: 0, afkKick: 1.5, reconnectGrace: 1 });
+  const url2 = `ws://127.0.0.1:${s2.port}/ws`;
+  const P = await connect(url2, { t: 'quick', name: 'Napper' });
+  const D = await connect(url2, { t: 'join', name: 'Dropper', code: P.g.code });
+  const r2 = s2.rooms.get(P.g.code)!;
+  const dSlot = D.g.me;
+  (D.g as unknown as { left: boolean }).left = true; // no auto-reconnect: a hard drop
+  D.g.dropConnection();
+  await run([P], 0.3);
+  const heldDuringGrace = !r2.sim.players[dSlot].gone;
+  await until([P], () => r2.sim.players[dSlot].gone, 4);
+  expect('grace-expiry', heldDuringGrace && r2.sim.players[dSlot].gone, 'sphere held during grace, then removed');
+  await until([P], () => r2.match.phase === 'playing', 6);
+  await until([P], () => P.g.status === 'closed', 5);
+  expect('afk-kick', P.g.status === 'closed' && /AFK/.test(P.g.statusText), P.g.statusText);
+  await s2.close();
+
+  // ---------- tab hidden (no input packets): the server stops you instead of repeating held keys ----------
+  const s3 = await startServer({ port: 0 });
+  const url3 = `ws://127.0.0.1:${s3.port}/ws`;
+  const Hd = await connect(url3, { t: 'create', name: 'Hider', bots: 0 });
+  const r3 = s3.rooms.get(Hd.g.code)!;
+  await run([Hd], 0.4);
+  Hd.inp = { forward: 1, strafe: 0, yaw: Hd.g.players[0].phys.yaw, jump: false };
+  await run([Hd], 0.6);
+  const hp = r3.sim.players[0].phys;
+  const movingSpeed = Math.hypot(hp.vx, hp.vz);
+  await sleep(900); // no update() calls: like a background tab
+  const stoppedSpeed = Math.hypot(hp.vx, hp.vz);
+  expect('idle-when-hidden', movingSpeed > 5 && stoppedSpeed < 0.5, `${movingSpeed.toFixed(1)} m/s while held, ${stoppedSpeed.toFixed(2)} m/s after packets stopped`);
+
+  // ---------- low gravity: host toggles it, server + client agree ----------
+  Hd.g.send({ t: 'config', config: { lowGravity: true } });
+  await run([Hd], 0.4);
+  expect('low-gravity-config', r3.sim.gscale === 0.4 && Hd.g.gscale === 0.4 && Hd.g.room.config.lowGravity, `server ${r3.sim.gscale}, client ${Hd.g.gscale}`);
+  Hd.g.dispose();
+
+  // ---------- room creation is rate limited per address ----------
+  const made: Bot[] = [];
+  for (let i = 0; i < 6; i++) made.push(await connect(url3, { t: 'create', name: `Spam${i}`, bots: 0 }));
+  const refused = made[made.length - 1];
+  expect('room-create-limit', refused.g.status === 'error' && /too many rooms/.test(refused.g.statusText), `${made.filter((m) => m.g.status === 'live').length} created, then: ${refused.g.statusText}`);
+  for (const m of made) m.g.dispose();
+  await s3.close();
+
+  // ---------- bandwidth: full public room (1 human + 9 bots) ----------
+  const s4 = await startServer({ port: 0 });
+  const W = await connect(`ws://127.0.0.1:${s4.port}/ws`, { t: 'quick', name: 'Watcher' });
+  await until([W], () => s4.rooms.get(W.g.code)!.match.phase === 'playing', 8);
+  await run([W], 2);
+  rxBytes = 0;
+  await run([W], 4);
+  const kbps = rxBytes / 4 / 1024;
+  expect('bandwidth', kbps < 48, `${kbps.toFixed(1)} KB/s downstream in a 10-sphere fight`);
+  W.g.dispose();
+  await s4.close();
+
+  console.log('ALL NET PASS');
+}
+
+main().catch((e) => { console.error(e); process.exit(1); });

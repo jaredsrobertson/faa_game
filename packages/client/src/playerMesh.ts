@@ -1,0 +1,306 @@
+import * as THREE from 'three';
+import { TUNING } from '../../shared/src/tuning';
+import type { World } from '../../shared/src/world';
+import { groundHeightAt } from '../../shared/src/physics';
+import { faceColor, type Face } from '../../shared/src/face';
+import { faceTexture, facePatchGeometry } from './faceTexture';
+
+const R = TUNING.player.radius;
+const UP = new THREE.Vector3(0, 1, 0);
+const CHEEK_REST_Z = 0.32; // tucked into the body; only the curve pokes out
+const CHEEK_R = 0.19;
+const HURT_TIME = 0.35;
+
+// shared across all players (never disposed per player)
+const BODY_GEO = new THREE.SphereGeometry(R, 24, 16);
+const CHEEK_GEO = new THREE.SphereGeometry(CHEEK_R, 14, 10);
+const FACE_GEO = facePatchGeometry(R * 1.006);
+const SHADOW_GEO = new THREE.CircleGeometry(R, 20);
+const BAR_GEO = new THREE.PlaneGeometry(0.9, 0.1);
+const BAR_BG = new THREE.MeshBasicMaterial({ color: 0x1c222b });
+
+// Lambert + fresnel rim so spheres pop off any background; uRim also drives the bounty glow
+function rimMaterial(rim: { value: THREE.Color }): THREE.MeshLambertMaterial {
+  const m = new THREE.MeshLambertMaterial();
+  m.onBeforeCompile = (sh) => {
+    sh.uniforms.uRim = rim;
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', '#include <common>\nuniform vec3 uRim;')
+      .replace('#include <opaque_fragment>',
+        'float rimK = pow(1.0 - saturate(dot(normal, normalize(vViewPosition))), 2.2);\noutgoingLight += uRim * rimK;\n#include <opaque_fragment>');
+  };
+  return m;
+}
+
+interface Spring { s: number; v: number; }
+const spring = (): Spring => ({ s: 0, v: 0 });
+
+function stepSpring(sp: Spring, k: number, c: number, dt: number, lo: number, hi: number): void {
+  sp.v += (-k * sp.s - c * sp.v) * dt;
+  sp.s += sp.v * dt;
+  if (sp.s > hi) { sp.s = hi; sp.v = Math.min(sp.v, 0); }
+  if (sp.s < lo) { sp.s = lo; sp.v = Math.max(sp.v, 0); }
+}
+
+function nameSprite(name: string): THREE.Sprite {
+  const c = document.createElement('canvas');
+  c.width = 256; c.height = 64;
+  const ctx = c.getContext('2d')!;
+  ctx.font = 'bold 34px ui-monospace, Menlo, Consolas, monospace';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.lineWidth = 6;
+  ctx.strokeStyle = 'rgba(0,0,0,0.65)';
+  ctx.strokeText(name, 128, 32);
+  ctx.fillStyle = '#ffffff';
+  ctx.fillText(name, 128, 32);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, depthWrite: false }));
+  s.scale.set(1.3, 0.325, 1);
+  return s;
+}
+
+// Sphere + 2D face (front) + jiggly 3D butt (back), bounce, squash, blob shadow.
+// Hierarchy: group(pos) > bob > squash(world-axis scale) > [body(roll), pivot(yaw: face + butt)]
+export class PlayerMesh {
+  group = new THREE.Group();
+  private bob = new THREE.Group();
+  private squash = new THREE.Group();
+  private body: THREE.Mesh;
+  private rim = { value: new THREE.Color(0.32, 0.32, 0.32) };
+  private bodyMat = rimMaterial(this.rim);
+  private cheekMat = rimMaterial(this.rim);
+  private blink = false;
+  private bounty = false;
+  private time = 0;
+  private pivot = new THREE.Group();
+  private tilt = 0;
+  private faceGroup = new THREE.Group();
+  private faceMat = new THREE.MeshLambertMaterial({ transparent: true, depthWrite: false });
+  private faceTex: THREE.Texture | null = null;
+  private hurtTex: THREE.Texture | null = null;
+  private face: Face | null = null;
+  private showingHurt = false;
+  private cheeks: THREE.Mesh[] = [];
+  private cheekSprings: Spring[] = [spring(), spring()];
+  private sq = { x: spring(), y: spring(), z: spring() };
+  private nextKick = 0;
+  private shadow: THREE.Mesh;
+  private hpBar?: { holder: THREE.Group; fg: THREE.Mesh };
+  private label?: THREE.Sprite;
+  private bobPhase = Math.random() * 6;
+  private hopUp = false;
+  private flashT = 0;
+  private hurtT = 0;
+  private color = -1;
+  private butt = 1;
+  private tmpAxis = new THREE.Vector3();
+  private tmpQ = new THREE.Quaternion();
+
+  constructor(private scene: THREE.Scene, face: Face, name?: string, withShadow = true) {
+    this.body = new THREE.Mesh(BODY_GEO, this.bodyMat);
+    this.squash.add(this.body);
+    this.pivot.add(this.faceGroup);
+    this.faceGroup.add(new THREE.Mesh(FACE_GEO, this.faceMat));
+    for (const sx of [-1, 1]) {
+      const cheek = new THREE.Mesh(CHEEK_GEO, this.cheekMat);
+      cheek.userData.sx = sx;
+      this.cheeks.push(cheek);
+      this.pivot.add(cheek);
+    }
+    this.pivot.rotation.order = 'YXZ'; // yaw, then lean in the facing frame
+    this.squash.add(this.pivot);
+    this.bob.add(this.squash);
+    this.group.add(this.bob);
+    this.setFace(face);
+
+    this.shadow = new THREE.Mesh(
+      SHADOW_GEO,
+      new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.3, depthWrite: false }),
+    );
+    this.shadow.rotation.x = -Math.PI / 2;
+    this.shadow.visible = false;
+
+    if (name !== undefined) {
+      const holder = new THREE.Group();
+      holder.position.y = 1.0;
+      const bg = new THREE.Mesh(BAR_GEO, BAR_BG);
+      const fg = new THREE.Mesh(BAR_GEO, new THREE.MeshBasicMaterial({ color: 0x6fdc5a }));
+      fg.position.z = 0.005;
+      holder.add(bg, fg);
+      this.hpBar = { holder, fg };
+      this.label = nameSprite(name);
+      this.label.position.y = 1.25;
+      this.group.add(holder, this.label);
+    }
+
+    scene.add(this.group);
+    if (withShadow) scene.add(this.shadow);
+  }
+
+  setColor(hex: number): void {
+    if (hex === this.color) return;
+    this.color = hex;
+    this.bodyMat.color.setHex(hex);
+    this.cheekMat.color.setHex(hex).multiplyScalar(0.85);
+    if (this.face) this.redrawFace(); // eyelids are skin colored
+  }
+
+  private redrawFace(): void {
+    const f = this.face!;
+    this.faceTex?.dispose();
+    this.hurtTex?.dispose();
+    this.faceTex = faceTexture(f, this.color);
+    this.hurtTex = faceTexture(f, this.color, true);
+    this.faceMat.map = this.showingHurt ? this.hurtTex : this.faceTex;
+    this.faceMat.needsUpdate = true;
+  }
+
+  // face texture + butt size from a Face
+  setFace(f: Face): void {
+    this.face = f;
+    this.color = -1;
+    this.setColor(faceColor(f));
+
+    // ---- butt ----
+    this.butt = f.butt;
+    for (const c of this.cheeks) {
+      c.scale.setScalar(f.butt);
+      c.position.set(0.085 * f.butt * c.userData.sx, -0.17, CHEEK_REST_Z);
+    }
+  }
+
+  kickButt(amount: number): void {
+    if (amount >= 1) {
+      for (const sp of this.cheekSprings) sp.v += amount * 12;
+    } else {
+      this.cheekSprings[this.nextKick].v += amount * 12;
+      this.nextKick = 1 - this.nextKick;
+    }
+  }
+
+  land(impact: number): void {
+    this.sq.y.v += Math.max(0, impact - 4) * 0.55;
+    this.kickButt(Math.min(1.5, impact / 10));
+  }
+
+  bump(axis: 'x' | 'z', strength: number): void {
+    this.sq[axis].v += Math.max(0, strength - 3) * 0.45;
+  }
+
+  flash(): void { this.flashT = 0.12; this.hurtT = HURT_TIME; }
+
+  // spawn protection: flicker; bounty: pulsing gold rim
+  setStatus(protectedNow: boolean, bounty: boolean): void {
+    this.blink = protectedNow;
+    this.bounty = bounty;
+  }
+
+  setHp(h01: number): void {
+    if (!this.hpBar) return;
+    const w = Math.max(0.001, h01);
+    this.hpBar.fg.scale.x = w;
+    this.hpBar.fg.position.x = -0.45 * (1 - w);
+    (this.hpBar.fg.material as THREE.MeshBasicMaterial).color.setHex(
+      h01 > 0.5 ? 0x6fdc5a : h01 > 0.25 ? 0xe8c547 : 0xe05a4e,
+    );
+  }
+
+  update(
+    x: number, y: number, z: number, yaw: number,
+    vx: number, vz: number, grounded: boolean,
+    dt: number, world: World | null, camPos?: THREE.Vector3, slip = 0,
+  ): void {
+    this.group.position.set(x, y, z);
+    this.pivot.rotation.y = yaw;
+    this.time += dt;
+    this.bob.visible = !this.blink || Math.floor(this.time * 14) % 2 === 0;
+    if (this.bounty) this.rim.value.setRGB(1.1, 0.8, 0.15).multiplyScalar(0.7 + 0.5 * Math.sin(this.time * 6));
+    else this.rim.value.setScalar(0.32);
+    // slip pose: 1 slide = pitched forward, 2 fall = sat on the butt, face up
+    const lean = slip === 1 ? -0.55 : slip === 2 ? 1.05 : 0;
+    this.tilt += (lean - this.tilt) * Math.min(1, dt * (slip ? 14 : 6));
+    this.pivot.rotation.x = this.tilt;
+    if (slip === 2) this.hurtT = Math.max(this.hurtT, 0.2);
+    const speed = Math.hypot(vx, vz);
+
+    // bounce: idle breathing hop + speed-scaled hop, grounded only
+    this.bobPhase += dt * Math.PI * 2 * (1.4 + speed * 0.22);
+    const amp = grounded ? 0.045 + Math.min(speed, 10) * 0.017 : 0;
+    const hop = Math.abs(Math.sin(this.bobPhase));
+    this.bob.position.y += (hop * amp - this.bob.position.y) * Math.min(1, dt * 22);
+    if (grounded && hop < 0.2 && this.hopUp && amp > 0.06) { this.sq.y.v += amp * 4.5; this.hopUp = false; }
+    if (hop > 0.6) this.hopUp = true;
+
+    if (speed > 0.05) {
+      this.tmpAxis.set(vx / speed, 0, vz / speed).cross(UP).normalize();
+      this.tmpQ.setFromAxisAngle(this.tmpAxis, (speed * dt) / R);
+      this.body.quaternion.premultiply(this.tmpQ);
+    }
+
+    stepSpring(this.sq.x, 200, 13, dt, -0.25, 0.35);
+    stepSpring(this.sq.y, 200, 13, dt, -0.25, 0.42);
+    stepSpring(this.sq.z, 200, 13, dt, -0.25, 0.35);
+    const sx = this.sq.x.s, sy = this.sq.y.s, sz = this.sq.z.s;
+    this.squash.scale.set(1 - sx + 0.5 * (sy + sz), 1 - sy + 0.5 * (sx + sz), 1 - sz + 0.5 * (sx + sy));
+    this.squash.position.y = -sy * R;
+
+    for (let i = 0; i < 2; i++) {
+      const sp = this.cheekSprings[i];
+      stepSpring(sp, 140, 9, dt, -0.6, 1);
+      const c = this.cheeks[i];
+      const k = 1 + sp.s * 0.35;
+      c.scale.set(k * this.butt, (1 / Math.sqrt(k)) * this.butt, k * this.butt);
+      c.position.z = CHEEK_REST_Z + sp.s * 0.05;
+    }
+
+    // hit: flash + X_X face
+    this.flashT = Math.max(0, this.flashT - dt);
+    this.bodyMat.emissive.setScalar(this.flashT > 0 ? (this.flashT / 0.12) * 0.6 : 0);
+    this.hurtT = Math.max(0, this.hurtT - dt);
+    const hurt = this.hurtT > 0;
+    if (hurt !== this.showingHurt && this.faceTex) {
+      this.showingHurt = hurt;
+      this.faceMat.map = hurt ? this.hurtTex : this.faceTex;
+      this.faceMat.needsUpdate = true;
+    }
+    this.faceGroup.rotation.z = hurt ? Math.sin(this.hurtT * 50) * 0.06 : 0;
+
+    if (this.hpBar && camPos) this.hpBar.holder.lookAt(camPos);
+
+    if (!world) return;
+    const g = groundHeightAt(world, x, z, y);
+    if (Number.isFinite(g) && this.group.visible) {
+      this.shadow.visible = true;
+      this.shadow.position.set(x, g + 0.02, z);
+      const h = Math.max(0, y - R - g);
+      const k = Math.max(0.3, 1 - h / 6);
+      this.shadow.scale.setScalar(k);
+      (this.shadow.material as THREE.MeshBasicMaterial).opacity = 0.3 * k;
+    } else {
+      this.shadow.visible = false;
+    }
+  }
+
+  setVisible(v: boolean): void {
+    this.group.visible = v;
+    if (!v) this.shadow.visible = false;
+  }
+
+  dispose(): void {
+    this.scene.remove(this.group, this.shadow);
+    this.bodyMat.dispose();
+    this.cheekMat.dispose();
+    this.faceMat.dispose();
+    (this.shadow.material as THREE.Material).dispose();
+    if (this.hpBar) (this.hpBar.fg.material as THREE.Material).dispose();
+    if (this.label) {
+      const lm = this.label.material as THREE.SpriteMaterial;
+      lm.map?.dispose();
+      lm.dispose();
+    }
+    this.faceTex?.dispose();
+    this.hurtTex?.dispose();
+  }
+}

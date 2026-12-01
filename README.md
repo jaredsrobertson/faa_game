@@ -1,0 +1,73 @@
+# Fart Attack Arena
+
+3D arena brawler. Spheres crop-dust each other. Everything (meshes, gas, maps, sound) is generated in code.
+
+## Run it
+
+```bash
+npm install
+npm run build      # client -> dist/index.html, server -> dist/server.cjs
+npm start          # http://localhost:8080
+```
+
+- **Solo vs bots:** pick a mode (Free-for-all, Teams, Last Sphere Standing), bot count and skill, optional LOW GRAVITY mutator, START.
+- **Quick Play:** always-on public free-for-all, 3-minute matches; results, then a fresh arena every match.
+- **Create Room:** private lobby with a 5-letter code. Warm up in the arena while the host sets mode, limits, max players, bots, bot skill and low gravity; players ready up; host starts. After results: Rematch (new arena) or Back to Lobby.
+- **Title screen:** New Game (Solo setup or Multiplayer), Character Creator, Options, Exit. ESC steps back through menus; in a match ESC pauses.
+- **Character:** name, 12 colors, flat 2D faces (eyes: dots, googly, spiral, stoned; mouths: line, wavy, spiky, open O), eye spacing, eye/mouth position, smile-frown bend, butt size. Preview is still by default (spin toggle, drag to turn). Saved in your browser.
+- Dropped connection or page refresh: you get 30 s to reclaim your sphere and score (auto, or the REJOIN button).
+- Idle 3 min mid-match = AFK kick (hiding is allowed). Alt-tab / hidden tab: your sphere stops instead of running on held keys. Host leaves = longest-present player becomes host.
+- **LAN play:** friends open `http://<your-ip>:8080`. Port and page path via `PORT` / `CLIENT_HTML` env vars.
+- **Over the internet:** deploy to Fly.io (below), or tunnel port 8080 for a quick session.
+
+Online play needs the page served by this server (browsers block game sockets from other sites), so the claude.ai preview link is solo-only.
+
+## The arena
+
+- **Gas** flies out as puffs (contact hits), then settles as a heavy cloud: it spreads on the floor, pours off platforms, pools in pits, stops at walls, gets blown by fans, fades over ~6 s. Standing in an enemy's gas hurts (more the thicker it is); jump or climb above it to escape. Team gas is tinted; your own reads pale.
+- **Hazards:** jump pads (launch you up and toward the middle), slick floor (almost no grip), wall fans (push you and the gas down their lane; the housing is solid).
+- **Collisions:** spheres push each other, you can stand on heads, and ramming someone above ~8.5 m/s body-checks them (shove + short stun + kill credit if they fall in a pit). Mega needs line of sight — crates block it. Turds bounce off walls and land on crates.
+- **Pacing:** 2 s respawn, 1.5 s spawn protection (attacking ends it), spawns avoid thick gas. A runaway leader (3+ kills, 2+ ahead) carries a bounty: stop them for an extra point.
+- **Feedback:** hit markers + tick, kill ding and +1, announcer callouts with voice (FIRST WHIFF, DOUBLE DUTCH, TRIPLE TOOT, GASSING SPREE, AIRED OUT, PAYBACK…), kill cam from beside your killer (click/space skips), mega shockwave, FOV kick + speed lines, stereo-panned sound.
+- **Options:** sensitivity, invert Y, FOV, volumes, announcer + voice, speed effects, graphics quality (dynamic resolution backs off automatically when frames run long).
+
+## Deploy (Fly.io)
+
+One machine in `dfw`, always on. Rooms live in memory, so don't scale past 1 machine and don't enable auto-stop.
+
+First time (from your machine):
+
+```bash
+fly auth login
+fly launch --copy-config --no-deploy   # keeps fly.toml; pick a new app name if "fart-attack-arena" is taken
+fly deploy --ha=false                  # build on Fly's remote builder, start 1 machine
+fly scale count 1                      # make sure it's exactly one
+fly tokens create deploy -x 999999h    # copy the token
+```
+
+Then in GitHub → repo Settings → Secrets and variables → Actions, add `FLY_API_TOKEN` with that token.
+After that, every push to `main` runs typecheck + tests and deploys (`.github/workflows/deploy.yml`). Logs: `fly logs`.
+
+## Controls
+
+WASD move · mouse look · SPACE jump · hold LEFT CLICK fart · RIGHT CLICK mega (full bar) · Q turd (30 s cooldown) · fart mid-air to boost · V camera · TAB scores · ENTER chat · ESC menu
+
+## Layout
+
+```
+packages/shared/src   tuning, physics, sim, gas field, match rules, mapgen, bots, face, protocol   (runs on client AND server)
+packages/server/src   Node http + ws: rooms, codes, quick play, 30 Hz authoritative sim
+packages/client/src   three.js render, input, audio, creator, settings, solo + net game sources
+packages/client/index.html   page template (menus, lobby, results, HUD); build inlines the bundle
+smoke.ts / nettest.ts headless tests (npm test)
+```
+
+All gameplay numbers live in `packages/shared/src/tuning.ts`.
+
+## Netcode
+
+- Server simulates at 30 Hz and sends snapshots at 15 Hz (players every time; pickups and turds only when they change; the gas field every 4 ticks as a compact base64 blob). ~12 KB/s per player in a full room.
+- Your sphere, jumps, farts and mega are predicted locally the same frame you press; server snapshots are reconciled by replaying unacknowledged inputs, small errors fade out.
+- Your own gas and turds are emitted locally (zero latency); stepping on a turd is predicted too. Damage, hits and pickups are server-only. The settled-gas field eases toward the server's copy.
+- Room creation is rate limited per address (5 per minute; reads Fly-Client-IP behind Fly.io).
+- Other players render 120 ms in the past, interpolated between snapshots; their gas appears in sync with their delayed sphere.
