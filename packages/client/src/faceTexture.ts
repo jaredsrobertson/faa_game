@@ -330,11 +330,14 @@ function mouth(ctx: CanvasRenderingContext2D, style: number, y: number, hurt: bo
       ctx.restore();
       break;
     }
-    case 13: // toothy: open, top teeth showing
-      ctx.beginPath();
-      ctx.moveTo(-54, -16); ctx.lineTo(54, -16);
-      ctx.ellipse(0, -16, 54, 50, 0, 0, Math.PI);
-      ctx.closePath();
+    case 13: { // toothy: open, top teeth showing
+      const shape = () => {
+        ctx.beginPath();
+        ctx.moveTo(-54, -16); ctx.lineTo(54, -16);
+        ctx.ellipse(0, -16, 54, 50, 0, 0, Math.PI);
+        ctx.closePath();
+      };
+      shape();
       ctx.fillStyle = GUM;
       ctx.fill();
       ctx.save();
@@ -342,9 +345,11 @@ function mouth(ctx: CanvasRenderingContext2D, style: number, y: number, hurt: bo
       ctx.fillStyle = TOOTH;
       for (let i = 0; i < 4; i++) { ctx.beginPath(); ctx.roundRect(-47 + i * 24, -22, 22, 22, 6); ctx.fill(); }
       ctx.restore();
+      shape(); // (the teeth replaced the path: outline the mouth, not the last tooth)
       ctx.lineWidth = 8;
       ctx.stroke();
       break;
+    }
     case 14: // fangs
       ctx.fillStyle = TOOTH;
       ctx.lineWidth = 6;
