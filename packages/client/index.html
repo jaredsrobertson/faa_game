@@ -214,11 +214,20 @@
   #overlay.opaque .menu > button:hover { background: rgba(255,255,255,.3); transform: scale(1.03); }
   #overlay button { transition: transform .08s, background .12s; }
   body.title #hud, body.title #crosshair, body.title #score, body.title #feed, body.title #lookmode, body.title #room, body.title #matchbar, body.title #banner { display: none; }
+  #slots { display: flex; gap: 10px; justify-content: center; margin-top: 2px; }
+  .slot { position: relative; width: 50px; height: 50px; border-radius: 10px; background: rgba(10,14,20,.55); border: 2px solid rgba(255,255,255,.28); }
+  .slot img { position: absolute; inset: 5px; width: 36px; height: 36px; }
+  .slot kbd { position: absolute; right: -5px; bottom: -5px; font: bold 11px var(--mono); color: #fff; background: #1a2230; border: 1px solid rgba(255,255,255,.5); border-radius: 5px; padding: 0 5px; line-height: 16px; }
+  .slot .cd { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font: bold 17px var(--mono); color: #fff; text-shadow: 0 1px 3px #000; }
+  .slot.wait img { opacity: .28; filter: grayscale(1); }
+  .slot.ready { border-color: #d9a066; box-shadow: 0 0 10px rgba(217,160,102,.7); }
+  #specslot.ready { border-color: #ff6a5a; box-shadow: 0 0 12px rgba(255,90,70,.85); animation: megapulse .6s infinite alternate; }
+  #specslot img { display: none; } #specslot.ready img { display: block; }
   .howto { max-width: 640px; font-size: 13px; }
   .howto .keys { display: grid; grid-template-columns: auto 1fr; gap: 6px 14px; align-items: center; }
   .howto kbd { font: bold 12px var(--mono); background: rgba(255,255,255,.14); border: 1px solid rgba(255,255,255,.4); border-bottom-width: 3px; border-radius: 6px; padding: 2px 9px; text-align: center; white-space: nowrap; }
   .howto ul { margin: 14px 0 0; padding-left: 18px; opacity: .85; }
-  #hint { position: fixed; left: 50%; bottom: 96px; transform: translateX(-50%); background: rgba(10,18,32,.72); padding: 6px 16px; border-radius: 10px; white-space: nowrap; transition: opacity .6s; }
+  #hint { position: fixed; left: 50%; bottom: 158px; transform: translateX(-50%); background: rgba(10,18,32,.72); padding: 6px 16px; border-radius: 10px; white-space: nowrap; transition: opacity .6s; }
 </style>
 </head>
 <body>
@@ -240,13 +249,16 @@
 <div id="hitmark"></div>
 <div id="pops"></div>
 <div id="killcam" class="hud-text hidden"></div>
-<div id="hint" class="hud-text hidden">WASD move &middot; hold LEFT CLICK to fart &middot; RIGHT CLICK mega (full bar) &middot; SPACE jump, hold to bunny hop &middot; Q turd</div>
+<div id="hint" class="hud-text hidden">WASD move &middot; hold LEFT CLICK to fart &middot; RIGHT CLICK mega (full bar) &middot; SPACE jump, hold to bunny hop &middot; Q turd &middot; E special</div>
 <div id="board" class="board hidden"></div>
 <div id="hud">
   <div id="buffs"></div>
-  <div id="special"></div>
   <div class="bar" id="hpbar"><div class="fill" id="hpfill"></div></div>
   <div class="bar" id="fartbar"><div class="fill" id="fartfill"></div><div id="megatext">MEGA READY</div></div>
+  <div id="slots">
+    <div class="slot" id="turdslot"><img id="turdicon" alt=""><span class="cd" id="turdcd"></span><kbd>Q</kbd></div>
+    <div class="slot" id="specslot"><img id="specicon" alt=""><kbd>E</kbd></div>
+  </div>
 </div>
 <div id="chat" class="hidden">
   <div id="chatlog"></div>
@@ -317,7 +329,8 @@
         <kbd>LEFT CLICK</kbd><span>hold to fart &mdash; gas comes out behind you and pushes you forward</span>
         <kbd>RIGHT CLICK</kbd><span>MEGA FART when the bar is full &mdash; blast everyone nearby, launch yourself</span>
         <kbd>SPACE</kbd><span>jump &mdash; keep holding while running to bunny hop and build speed</span>
-        <kbd>Q</kbd><span>drop a turd &mdash; enemies who step on it slide or fall</span>
+        <kbd>Q</kbd><span>drop a turd &mdash; enemies who step on it slip</span>
+        <kbd>E</kbd><span>throw your special attack (from the red ? box) where you look &mdash; it homes in on the nearest enemy</span>
         <kbd>V</kbd><span>first / third person</span>
         <kbd>TAB</kbd><span>scoreboard</span>
         <kbd>ENTER</kbd><span>chat (online)</span>
@@ -327,7 +340,8 @@
         <li>Turn your back on enemies: farts fly out of your butt, not your face.</li>
         <li>Gas is heavy. It settles on the floor, pours into pits and lingers &mdash; jump or climb to get above it.</li>
         <li>Your own gas never hurts you. Fart in the air to glide.</li>
-        <li>Grab pickups: pill heals, beans and burrito refill the bar, egg boosts damage, chili boosts speed.</li>
+        <li>Pickups: first-aid kit heals, bean refills gas, egg boosts damage, chili boosts fart power.</li>
+        <li>Red ? box gives a special: MATCH ignites gas (chain reactions!), POOP STORM makes them poop everywhere, ROCKET BUTT makes them fart out of control.</li>
         <li>Jump pads launch you, slick floor has no grip, fans blow you (and gas) around. Pits are instant death.</li>
       </ul>
     </div>

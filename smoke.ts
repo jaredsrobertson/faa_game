@@ -1,6 +1,6 @@
 // Headless tests: physics, combat, mapgen, pickups, pits, bots.
 import { sandboxWorld, C, H, CELL, cellCenter, isWalkable, type World } from './packages/shared/src/world';
-import { deposit, stepField, sampleField, clearField, fieldCenter } from './packages/shared/src/gasfield';
+import { deposit, stepField, sampleField, clearField, fieldCenter, fieldIndex } from './packages/shared/src/gasfield';
 import { createPlayer, stepPlayer, type PlayerInput } from './packages/shared/src/physics';
 import { createSim, addPlayer, clearOwned, initPickups, simStep, type SimEvent, type SimPlayer, type Sim } from './packages/shared/src/sim';
 import { generateWorld, validateGrid } from './packages/shared/src/mapgen';
@@ -558,6 +558,67 @@ expect('bot-difficulty', hardK > easyK * 1.05, `hard killed easy ${hardK}x, easy
   simStep(ts, [still(), null], sandbox, DT, []);
   while (v1.slipKind !== 0 && t < 3) { simStep(ts, [still(), null], sandbox, DT, []); t += DT; maxY = Math.max(maxY, v1.phys.y); }
   expect('slip-one-second', Math.abs(t - TUNING.turd.fallTime) < 0.07 && maxY > 0.9, `control back after ${t.toFixed(2)} s, hopped to ${maxY.toFixed(2)} m`);
+}
+
+// ---------- special attacks ----------
+{
+  const mk = () => {
+    const ss = createSim(arenaW, 41);
+    const a = addPlayer(ss, arenaW, 'A', 0, false), v = addPlayer(ss, arenaW, 'V', 0, false);
+    place(a, L[0].x, 0.5, L[0].z, Math.PI); place(v, L[5].x, 0.5, L[5].z); // A faces +z toward V, 12.5 m away
+    a.protT = 0; v.protT = 0;
+    return { ss, a, v };
+  };
+  const throwIt = (ss: Sim, yaw: number) => { const e: SimEvent[] = []; for (let i = 0; i < 90; i++) simStep(ss, [{ ...still(yaw), special: i === 0, pitch: 0.1 }, still()], arenaW, DT, e); return e; };
+
+  // match: homes in, ignites the gas around the target, fire chains through touching gas, burnt gas is gone
+  let { ss, a, v } = mk();
+  a.special = 1;
+  const f = ss.field!;
+  const near = fieldIndex(f, v.phys.x, v.phys.z);
+  for (let k = -3; k <= 12; k++) { const i = near + k * f.n; if (!f.solid[i]) { f.d[i] = 1; f.owner[i] = 0; } } // a 19 m strip of gas through V
+  const farCell = near + 12 * f.n;
+  let ev5 = throwIt(ss, Math.PI + 0.9); // thrown well off to the side: it has to home
+  const ig = ev5.find((e) => e.type === 'ignite');
+  expect('match-homes-ignites', !!ig && ig.type === 'ignite' && ig.cells.includes(near) && v.hp < 70 && a.special === 0, `ignited ${ig && ig.type === 'ignite' ? ig.cells.length : 0} cells, victim hp ${v.hp.toFixed(0)}`);
+  expect('fire-chains', !!ig && ig.type === 'ignite' && ig.cells.includes(farCell) && f.d[farCell] === 0, 'fire ran 15 m down the strip and burnt it off');
+  // the thrower burns too if standing in the gas
+  ({ ss, a, v } = mk());
+  a.special = 1;
+  { const ff = ss.field!; const i0 = fieldIndex(ff, a.phys.x, a.phys.z), i1 = fieldIndex(ff, v.phys.x, v.phys.z);
+    for (let i = Math.min(i0, i1); i <= Math.max(i0, i1); i += ff.n) if (!ff.solid[i]) { ff.d[i] = 1; ff.owner[i] = 1; } }
+  a.hp = 100;
+  throwIt(ss, Math.PI);
+  expect('match-self-burn', a.hp < 80, `thrower hp ${a.hp.toFixed(0)}`);
+
+  // poop storm: ~15 turds in 5 s, they belong to the thrower
+  ({ ss, a, v } = mk());
+  a.special = 2;
+  ev5 = throwIt(ss, Math.PI);
+  for (let i = 0; i < 120; i++) simStep(ss, [still(Math.PI), still()], arenaW, DT, ev5);
+  const plops = ev5.filter((e) => e.type === 'turd' && e.id === v.id).length;
+  expect('poop-storm', ev5.some((e) => e.type === 'curse' && e.id === v.id) && plops >= 14 && plops <= 16 && ss.turds.every((t) => t.owner === a.id) && v.poopT === 0, `${plops} turds, owned by the thrower`);
+
+  // rocket butt: can't stop farting, triple thrust, bar untouched
+  ({ ss, a, v } = mk());
+  a.special = 3; v.bar = 40;
+  ev5 = throwIt(ss, Math.PI);
+  const cursed = ev5.some((e) => e.type === 'curse' && e.kind === 3);
+  let top = 0;
+  { const s2 = mk(); s2.v.rocketT = 5; s2.v.curseBy = 0; s2.v.bar = 40;
+    for (let i = 0; i < 30; i++) { simStep(s2.ss, [still(Math.PI), still(Math.PI)], arenaW, DT, []); top = Math.max(top, Math.hypot(s2.v.phys.vx, s2.v.phys.vz)); }
+    expect('rocket-butt', cursed && s2.v.farting && top > TUNING.fart.thrustBoost * 2.5 && s2.v.bar >= 40 && s2.v.lastDamager === 0, `forced fart at ${top.toFixed(1)} m/s, bar ${s2.v.bar.toFixed(0)}`); }
+
+  // box pickup hands out a special; can't hold two
+  ({ ss, a, v } = mk());
+  ss.pickups.push({ id: 0, kind: 'box', x: a.phys.x, y: 0.55, z: a.phys.z, active: true, t: 0 });
+  const pe: SimEvent[] = [];
+  simStep(ss, [still(), still()], arenaW, DT, pe);
+  const got = pe.find((e) => e.type === 'pickup');
+  ss.pickups[0].active = true; ss.pickups[0].x = a.phys.x; ss.pickups[0].z = a.phys.z;
+  const pe2: SimEvent[] = [];
+  simStep(ss, [still(), still()], arenaW, DT, pe2);
+  expect('box-pickup', a.special >= 1 && a.special <= 3 && !!got && got.type === 'pickup' && got.special === a.special && !pe2.some((e) => e.type === 'pickup'), `special ${a.special}, second box left alone`);
 }
 
 // ---------- arena fence: gaps, jump height, edge kills ----------

@@ -24,6 +24,7 @@ export class Input {
   private fartHeld = false;
   private megaLatch = false;
   private turdLatch = false;
+  private specialLatch = false;
   onStateChange: () => void = () => {};
 
   constructor(private el: HTMLElement) {
@@ -33,6 +34,7 @@ export class Input {
       if (e.code === 'Space' || e.code === 'Tab' || e.code.startsWith('Arrow')) e.preventDefault();
       if (e.code === 'KeyV' && !e.repeat) this.camMode = this.camMode === 'third' ? 'first' : 'third';
       if (e.code === 'KeyQ' && !e.repeat && this.active) this.turdLatch = true;
+      if (e.code === 'KeyE' && !e.repeat && this.active) this.specialLatch = true;
       if (e.code === 'Escape' && this.playing && !this.locked) this.pause();
       this.keys.add(e.code);
     });
@@ -138,9 +140,10 @@ export class Input {
   sample(): PlayerInput {
     const f = (this.keys.has('KeyW') ? 1 : 0) + (this.keys.has('KeyS') ? -1 : 0);
     const s = (this.keys.has('KeyD') ? 1 : 0) + (this.keys.has('KeyA') ? -1 : 0);
-    const mega = this.megaLatch, turd = this.turdLatch;
+    const mega = this.megaLatch, turd = this.turdLatch, special = this.specialLatch;
     this.megaLatch = false;
     this.turdLatch = false;
-    return { forward: f, strafe: s, yaw: this.yaw, jump: this.keys.has('Space'), fart: this.fartHeld, mega, turd };
+    this.specialLatch = false;
+    return { forward: f, strafe: s, yaw: this.yaw, jump: this.keys.has('Space'), fart: this.fartHeld, mega, turd, special, pitch: this.pitch };
   }
 }

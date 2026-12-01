@@ -31,6 +31,8 @@ Online play needs the page served by this server (browsers block game sockets fr
 - **Hazards:** jump pads (launch you ~7 m up and well toward the middle), slick floor (almost no grip), wall fans (push you and the gas down their lane; the housing is solid).
 - **Collisions:** spheres push each other, you can stand on heads, and ramming someone above ~8.5 m/s body-checks them (shove + short stun + kill credit if they fall in a pit). Mega needs line of sight — crates block it. Turds bounce off walls and land on crates. Stepping on one: feet fly out, backflip, back on your feet in 1 s (some turds also send you skidding 7 m, leaving a brown skid mark).
 - **Pacing:** 2 s respawn, 1.5 s spawn protection (attacking ends it), spawns avoid thick gas. Run speed 8.5 m/s; hold SPACE while running to bunny hop (each chained jump adds top speed, up to +5 m/s; it bleeds off when you stay grounded). Arenas are 70 m (45 m for 4 or fewer); pickups keep 10 m apart.
+- **Pickups:** first-aid kit (+40 HP), bean (+50% gas), egg (gas damage x1.75 for 12 s), chili (fart power x1.6 for 12 s), red ? box (a special attack). A small icon + label pops above whoever grabs one.
+- **Special attacks (E):** thrown where you look; after 3 m they home on the nearest enemy. MATCH ignites gas within 3 m of where it lands and the fire spreads through any touching gas (burns everyone in it, you included, and uses the gas up). POOP STORM: the target poops 3 turds a second for 5 s (they're your turds). ROCKET BUTT: the target farts uncontrollably at triple thrust for 5 s. One special held at a time; lost on death.
 - **Feedback:** hit markers + tick, kill ding and +1, announcer callouts with voice (FIRST WHIFF, DOUBLE DUTCH, TRIPLE TOOT, GASSING SPREE, AIRED OUT, PAYBACK…), a highlight reel of the match's best kills (mega kills, push-offs, multi-kills, yours) playing behind the results scoreboard, mega shockwave, FOV kick + speed lines, stereo-panned sound.
 - **Options:** sensitivity, invert Y, FOV, volumes, announcer + voice, speed effects, graphics quality (dynamic resolution backs off automatically when frames run long).
 
@@ -53,7 +55,7 @@ After that, every push to `main` runs typecheck + tests and deploys (`.github/wo
 
 ## Controls
 
-WASD move · mouse look · SPACE jump · hold LEFT CLICK fart · RIGHT CLICK mega (full bar) · Q turd (30 s cooldown) · fart mid-air to boost · V camera · TAB scores · ENTER chat · ESC menu
+WASD move · mouse look · SPACE jump · hold LEFT CLICK fart · RIGHT CLICK mega (full bar) · Q turd (20 s cooldown) · E special · fart mid-air to boost · V camera · TAB scores · ENTER chat · ESC menu
 
 ## Layout
 

@@ -50,6 +50,7 @@ export class SoloGame implements GameSource {
   get puffs() { return this.sim.puffs; }
   get pickups() { return this.sim.pickups; }
   get turds() { return this.sim.turds; }
+  get shots() { return this.sim.shots; }
   get field() { return this.sim.field; }
   get gscale() { return this.sim.gscale; }
   get match() { return this.ctl; }

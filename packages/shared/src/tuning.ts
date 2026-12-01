@@ -45,7 +45,7 @@ export const TUNING = {
     contactDmg: 6,
     contactRate: 5,       // max contact hits/s a single enemy can receive
     contactBurst: 2,      // token bucket cap
-    thrustBoost: 3.5,     // m/s forward while farting (ground + air) — movement tech
+    thrustBoost: 3.85,    // m/s forward while farting (ground + air) — movement tech
     airLift: 0.35,        // gravity reduced by this fraction while farting airborne (glide, not hover)
     buttOffset: 0.5,      // m behind center where puffs spawn
     maxPuffs: 400,
@@ -83,16 +83,17 @@ export const TUNING = {
     minPlayerDist: 3,     // m: new spot must be this far from players
     minApart: 10,         // m: pickups try to keep this far from each other
     // count on map at 10 players; scales down, min 1 each
-    counts: { pill: 2, egg: 1, burrito: 1, chili: 1, bean: 4 },
+    counts: { pill: 2, egg: 1, chili: 1, bean: 4, box: 2 },
     pillHeal: 40,
-    beanBar: 25,
+    beanBar: 50,
     eggMul: 1.75,         // gas damage multiplier
     chiliMul: 1.6,        // thrust + puff launch multiplier
     buffTime: 12,         // s
   },
   turd: {
     cooldown: 20,         // s between turds
-    life: 40,             // s a turd stays on the floor
+    life: 90,             // s a turd stays on the floor
+    maxTotal: 80,         // turds on the map at once (oldest go first)
     maxPerPlayer: 3,      // oldest disappears when exceeded
     popBack: 3,           // m/s backward launch out of the butt
     popUp: 4,             // m/s upward launch
@@ -105,6 +106,24 @@ export const TUNING = {
     fallTime: 1,          // s from slip to control again (feet out, backflip, land)
     flipHop: 5.5,         // m/s up when your feet fly out (the backflip's hang time)
     pitCredit: 3,         // s after slipping a pit death counts as a turd kill
+  },
+  special: {              // special attacks from the ? box (E to throw where you look)
+    speed: 16,            // m/s projectile
+    seekAfter: 3,         // m flown straight before it homes on the nearest enemy
+    seekRange: 45,        // m
+    turn: 7,              // 1/s how hard it steers
+    life: 4,              // s before it fizzles (a match ignites where it ends)
+    hitR: 0.45,           // m beyond the sphere's radius
+    igniteR: 3,           // m: gas this close to the match catches; fire spreads through touching gas
+    maxCells: 500,        // fire spread cap (gas cells)
+    matchHit: 6,          // damage for being hit by the match itself
+    fireBase: 16,         // damage for standing in burning gas...
+    fireDense: 22,        // ...plus this per unit density (capped at 1.5)
+    poopTime: 5,          // s of uncontrollable pooping
+    poopRate: 3,          // turds per second
+    poopTurdLife: 45,     // s those turds last
+    rocketTime: 5,        // s of uncontrollable farting
+    rocketMul: 3,         // thrust multiplier
   },
   hazards: {
     padUp: 19,            // m/s launch up

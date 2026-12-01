@@ -14,6 +14,8 @@ export interface PlayerInput {
   stunned?: boolean;    // no control: velocity slides (knockback carries)
   slip?: boolean;       // turd slide: no control and no friction at all
   turd?: boolean;       // drop a turd this tick (edge)
+  special?: boolean;    // throw the held special this tick (edge)
+  pitch?: number;       // look pitch (radians), for aiming specials
 }
 
 export interface PlayerState {

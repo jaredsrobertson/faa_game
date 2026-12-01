@@ -127,7 +127,8 @@ export function botInput(sim: Sim, world: World, me: SimPlayer, b: Brain, dt: nu
     let pd = Infinity;
     const want = (k: PickupKind): number => {
       if (k === 'pill') return me.hp < 45 ? 30 : 0;
-      if (k === 'bean' || k === 'burrito') return me.bar < 30 ? 14 : 0;
+      if (k === 'bean') return me.bar < 45 ? 14 : 0;
+      if (k === 'box') return me.special ? 0 : 10;
       if (k === 'egg') return me.eggT > 0 ? 0 : 9;
       return me.chiliT > 0 ? 0 : 9; // chili
     };
@@ -282,5 +283,7 @@ export function botInput(sim: Sim, world: World, me: SimPlayer, b: Brain, dt: nu
     if (me.hp < 30 && me.bar >= 100 && tDist < 6) mega = true;
   }
 
-  return { forward, strafe, yaw: b.yaw, jump, fart, mega, turd };
+  // specials home on their own: throw as soon as someone is in reach
+  const special = me.special > 0 && !!tgt && tDist < 30;
+  return { forward, strafe, yaw: b.yaw, jump, fart, mega, turd, special, pitch: 0.15 };
 }

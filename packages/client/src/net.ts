@@ -20,7 +20,7 @@ import {
 } from '../../shared/src/protocol';
 import { defaultConfig, unpackMatch, isLivePhase, gravityScale, type MatchView, type MatchConfig, type Results } from '../../shared/src/match';
 import { DEFAULT_FACE, type Face } from '../../shared/src/face';
-import type { GameSource, RenderPos } from './game';
+import type { GameSource, RenderPos, ShotView } from './game';
 
 const DT = TUNING.tickDt;
 const INTERP = TUNING.net.interp; // s remote players are shown in the past
@@ -65,6 +65,7 @@ export class NetGame implements GameSource {
   readonly pickups: Pickup[] = [];
   private readonly serverTurds: Turd[] = [];
   private seenTurds = new Set<number>();
+  shots: ShotView[] = [];
   private turdQueue: { time: number; turd: Turd }[] = [];
   private consumed = new Set<number>(); // server turds I've (predictively) stepped on
   field: GasField | null = null;        // shown gas (eased toward fieldTarget)
@@ -201,6 +202,7 @@ export class NetGame implements GameSource {
     this.serverTurds.length = 0;
     this.turdQueue.length = 0;
     this.consumed.clear();
+    this.shots = [];
     const f = createField(this.world);
     this.field = f;
     this.fieldTarget = new Float32Array(f ? f.d.length : 0);
@@ -240,7 +242,7 @@ export class NetGame implements GameSource {
     this.clock = this.latestServerTime = Number(m.tick) * DT;
     const mk = (puffs: Puff[]): Sim => ({
       players: this.players, puffs, pickups: [], turds: [],
-      nextTurdId: -1_000_000_000, nextPuffId: 1_000_000_000, time: 0, rng: mulberry32(1), pickupCells: [],
+      shots: [], nextShotId: 1, nextTurdId: -1_000_000_000, nextPuffId: 1_000_000_000, time: 0, rng: mulberry32(1), pickupCells: [],
       respawn: true, ring: 0, gscale: 1, field: null,
     });
     this.serverTurds.length = 0;
@@ -332,6 +334,7 @@ export class NetGame implements GameSource {
     }
 
     if (snap.field) this.applyField(snap.field);
+    if (m.h) this.shots = (m.h as number[][]).map((a) => ({ id: a[0], kind: a[1], x: a[2], y: a[3], z: a[4] }));
 
     for (const e of (m.e as SimEvent[] | undefined) ?? []) {
       if (e.id === this.me && PREDICTED.has(e.type)) continue;

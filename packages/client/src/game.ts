@@ -6,6 +6,8 @@ import type { MatchConfig, MatchView, Results } from '../../shared/src/match';
 import type { Face } from '../../shared/src/face';
 import type { GasField } from '../../shared/src/gasfield';
 
+export interface ShotView { id: number; kind: number; x: number; y: number; z: number; }
+
 export interface RenderPos { x: number; y: number; z: number; yaw: number; }
 
 export interface GameSource {
@@ -16,6 +18,7 @@ export interface GameSource {
   readonly puffs: Puff[];
   readonly pickups: Pickup[];
   readonly turds: Turd[];
+  readonly shots: readonly ShotView[]; // thrown specials in flight
   readonly field: GasField | null; // settled gas (render)
   readonly gscale: number;         // gravity scale (low-gravity mutator)
   readonly faces: Face[];

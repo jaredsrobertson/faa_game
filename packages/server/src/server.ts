@@ -76,6 +76,7 @@ export class Room {
   private lastSentPuff = 1;
   private lastPickups = '';
   private lastTurds = '';
+  private hadShots = false;
 
   constructor(
     readonly code: string,
@@ -285,16 +286,17 @@ export class Room {
       if (this.tick - s.lastRecvTick > this.opts.idleAfter * TUNING.tickRate) {
         return { forward: 0, strafe: 0, yaw: s.last.yaw, jump: false };
       }
-      return { ...s.last, mega: false, turd: false };
+      return { ...s.last, mega: false, turd: false, special: false };
     }
     s.backlog = s.queue.length > 1 ? s.backlog + 1 : 0;
     const keep = s.backlog > 6 ? 1 : QUEUE_SOFT_CAP;
     if (s.backlog > 6) s.backlog = 0;
-    let mega = false, jump = false, turd = false;
+    let mega = false, jump = false, turd = false, special = false;
     while (s.queue.length > keep) {
       const d = s.queue.shift()!;
       mega ||= !!d.inp.mega;
       turd ||= !!d.inp.turd;
+      special ||= !!d.inp.special;
       jump ||= d.inp.jump;
       s.ack = d.seq;
     }
@@ -303,6 +305,7 @@ export class Room {
     const inp = { ...e.inp };
     if (mega) inp.mega = true;
     if (turd) inp.turd = true;
+    if (special) inp.special = true;
     if (jump) inp.jump = true;
     s.last = inp;
     return inp;
@@ -327,7 +330,7 @@ export class Room {
         s.dcT += DT;
         if (s.dcT > this.opts.reconnectGrace) kick.push(i);
       } else if (playing && p.alive) {
-        const active = inp.forward !== 0 || inp.strafe !== 0 || inp.jump || inp.fart || inp.mega || inp.turd || Math.abs(inp.yaw - s.lastYaw) > 1e-3;
+        const active = inp.forward !== 0 || inp.strafe !== 0 || inp.jump || inp.fart || inp.mega || inp.turd || inp.special || Math.abs(inp.yaw - s.lastYaw) > 1e-3;
         s.lastYaw = inp.yaw;
         s.idleT = active ? 0 : s.idleT + DT;
         if (s.idleT > this.opts.afkKick) kick.push(i);
@@ -376,6 +379,9 @@ export class Room {
     const d = sim.turds.map(packTurd);
     const dStr = JSON.stringify(d);
     if (dStr !== this.lastTurds) { add('d', d); this.lastTurds = dStr; }
+    // thrown specials: positions every tick while any are flying (and once more when the last one lands)
+    if (sim.shots.length || this.hadShots) add('h', sim.shots.map((sh) => [sh.id, sh.kind, Math.round(sh.x * 100) / 100, Math.round(sh.y * 100) / 100, Math.round(sh.z * 100) / 100]));
+    this.hadShots = sim.shots.length > 0;
     const field = sim.field && this.tick % NET.fieldEvery === 0 ? packField(sim.field) : null;
 
     const shared = encodeShared(sim.players, newPuffs, extra ? JSON.stringify(extra) : '', field);

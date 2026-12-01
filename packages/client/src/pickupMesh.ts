@@ -5,7 +5,7 @@ import type { Pickup, PickupKind } from '../../shared/src/sim';
 const SCALE = 1.6;
 
 const GLOW: Record<PickupKind, number> = {
-  pill: 0xff6b6b, egg: 0xfff2b0, burrito: 0x9fe8ff, chili: 0xff4a2a, bean: 0xd9a066,
+  pill: 0x7dff8a, egg: 0xfff2b0, chili: 0xff4a2a, bean: 0xff8a5c, box: 0xff5050,
 };
 
 let haloTex: THREE.Texture | null = null;
@@ -36,55 +36,86 @@ function halo(): THREE.Texture {
 // self-lit so pickups read in shadow and at distance
 const lit = (c: number) => toon({ color: c, emissive: c, emissiveIntensity: 0.35 });
 
+function questionTexture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = c.height = 128;
+  const ctx = c.getContext('2d')!;
+  ctx.fillStyle = '#e0322c'; ctx.fillRect(0, 0, 128, 128);
+  ctx.strokeStyle = '#8f1a16'; ctx.lineWidth = 10; ctx.strokeRect(5, 5, 118, 118);
+  ctx.fillStyle = '#fff'; ctx.font = 'bold 96px Arial, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.fillText('?', 64, 70);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
 function makeMesh(kind: PickupKind): THREE.Object3D {
   const g = new THREE.Group();
   switch (kind) {
-    case 'pill': {
-      const geo = new THREE.CapsuleGeometry(0.14, 0.3, 6, 12);
-      const pos = geo.getAttribute('position');
-      const colors: number[] = [];
-      for (let i = 0; i < pos.count; i++) {
-        const top = pos.getY(i) > 0;
-        colors.push(top ? 0.95 : 0.9, top ? 0.95 : 0.2, top ? 0.95 : 0.24);
+    case 'pill': { // first-aid kit: white case, red cross on both faces, handle
+      const white = lit(0xf4f4ee), red = lit(0xe02a2a);
+      g.add(new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.32, 0.16), white));
+      for (const z of [0.085, -0.085]) {
+        const v = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.22, 0.02), red); v.position.z = z;
+        const h = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.08, 0.02), red); h.position.z = z;
+        g.add(v, h);
       }
-      geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
-      const m = new THREE.Mesh(geo, toon({ vertexColors: true, emissive: 0x552222 }));
-      m.rotation.z = 0.6;
-      g.add(m);
+      const handle = new THREE.Mesh(new THREE.TorusGeometry(0.08, 0.02, 6, 12, Math.PI), lit(0x8a8a86));
+      handle.position.y = 0.16;
+      g.add(handle);
       break;
     }
-    case 'egg': {
-      const m = new THREE.Mesh(new THREE.SphereGeometry(0.2, 16, 12), lit(0xf3ead6));
-      m.scale.set(1, 1.3, 1);
-      g.add(m);
+    case 'egg': { // proper egg: fat bottom, narrow top
+      const pts: THREE.Vector2[] = [];
+      for (let i = 0; i <= 16; i++) {
+        const t = (i / 16) * Math.PI;
+        pts.push(new THREE.Vector2(0.19 * Math.sin(t) * (1 + 0.24 * Math.cos(t)), -Math.cos(t) * 0.26));
+      }
+      g.add(new THREE.Mesh(new THREE.LatheGeometry(pts, 18), lit(0xfbf3de)));
       break;
     }
-    case 'burrito': {
-      const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.17, 0.4, 6, 12), lit(0xd9b277));
-      body.rotation.z = Math.PI / 2;
-      const band = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.18, 0.12, 14), lit(0xb8f0ff));
-      band.rotation.z = Math.PI / 2;
-      band.position.x = 0.12;
-      g.add(body, band);
+    case 'chili': { // curved tapering body, green cap, bent stem
+      const geo = new THREE.CylinderGeometry(0.115, 0.012, 0.62, 12, 12);
+      const pos = geo.getAttribute('position');
+      for (let i = 0; i < pos.count; i++) {
+        const y = pos.getY(i), k = 0.31 - y; // 0 at the shoulder, 0.62 at the tip
+        const bulge = 1 + 0.18 * Math.sin(Math.min(1, k / 0.3) * Math.PI); // slight belly under the cap
+        pos.setX(i, pos.getX(i) * bulge + k * k * 0.75);
+        pos.setZ(i, pos.getZ(i) * bulge);
+      }
+      geo.computeVertexNormals();
+      const body = new THREE.Mesh(geo, lit(0xd8281e));
+      const shoulder = new THREE.Mesh(new THREE.SphereGeometry(0.115, 12, 8, 0, Math.PI * 2, 0, Math.PI / 2), lit(0xd8281e));
+      shoulder.position.y = 0.31; shoulder.scale.y = 0.5;
+      const cap = new THREE.Mesh(new THREE.ConeGeometry(0.1, 0.09, 8), lit(0x3f9a35));
+      cap.position.y = 0.37;
+      const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.03, 0.16, 6), lit(0x3f9a35));
+      stem.position.set(0.03, 0.46, 0); stem.rotation.z = -0.5;
+      const all = new THREE.Group();
+      all.add(body, shoulder, cap, stem);
+      all.rotation.z = 0.5; all.position.x = -0.1;
+      g.add(all);
       break;
     }
-    case 'chili': {
-      const body = new THREE.Mesh(new THREE.ConeGeometry(0.13, 0.55, 12), lit(0xd8281e));
-      body.rotation.z = Math.PI * 0.85;
-      const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.05, 0.14, 8), lit(0x3f9a35));
-      stem.position.set(-0.08, 0.25, 0);
-      stem.rotation.z = 0.5;
-      g.add(body, stem);
+    case 'bean': { // kidney bean: a fat bent tube with round ends
+      const curve = new THREE.QuadraticBezierCurve3(new THREE.Vector3(-0.17, 0.05, 0), new THREE.Vector3(0, -0.12, 0), new THREE.Vector3(0.17, 0.05, 0));
+      const mat = lit(0x8c2f22);
+      g.add(new THREE.Mesh(new THREE.TubeGeometry(curve, 12, 0.105, 10), mat));
+      for (const x of [-0.17, 0.17]) {
+        const end = new THREE.Mesh(new THREE.SphereGeometry(0.105, 10, 8), mat);
+        end.position.set(x, 0.05, 0);
+        g.add(end);
+      }
+      g.scale.z = 0.8;
       break;
     }
-    case 'bean': {
-      const m = new THREE.Mesh(new THREE.SphereGeometry(0.13, 12, 8), lit(0x8a4b2a));
-      m.scale.set(1.35, 0.85, 0.85);
-      g.add(m);
+    case 'box': {
+      const tex = questionTexture();
+      g.add(new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.4, 0.4), toon({ map: tex, emissive: 0x661414, emissiveIntensity: 0.6 })));
       break;
     }
   }
-  g.scale.setScalar(SCALE);
+  g.scale.multiplyScalar(SCALE);
   return g;
 }
 

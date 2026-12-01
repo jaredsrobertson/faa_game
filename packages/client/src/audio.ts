@@ -147,6 +147,49 @@ export class GameAudio {
     setTimeout(() => this.blip('triangle', 1480, 1480, 0.16, 0.16), 80);
   }
 
+  // special thrown: quick whoosh up
+  toss(pos: Pos): void {
+    this.noiseBurst(pos, 0.3, 'bandpass', 500, 2600, 0.18);
+  }
+
+  // gas ignites: thump + roar
+  boom(pos: Pos, size: number): void {
+    const ctx = this.ctx;
+    const g = this.out(pos, Math.min(0.8, 0.35 + size * 0.004));
+    if (!ctx || !g) return;
+    const t = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(120, t);
+    osc.frequency.exponentialRampToValueAtTime(28, t + 0.5);
+    g.gain.setValueAtTime(g.gain.value, t);
+    g.gain.exponentialRampToValueAtTime(0.001, t + 0.6);
+    osc.connect(g);
+    osc.start(t); osc.stop(t + 0.65);
+    this.noiseBurst(pos, 0.6, 'lowpass', 3200, 140, 0.7);
+  }
+
+  // a curse lands on someone: descending wobble
+  curse(pos: Pos): void {
+    const ctx = this.ctx;
+    const g = this.out(pos, 0.3);
+    if (!ctx || !g) return;
+    const t = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    osc.type = 'square';
+    osc.frequency.setValueAtTime(700, t);
+    osc.frequency.exponentialRampToValueAtTime(140, t + 0.4);
+    const lfo = ctx.createOscillator();
+    lfo.frequency.value = 22;
+    const lg = ctx.createGain();
+    lg.gain.value = 90;
+    lfo.connect(lg).connect(osc.frequency);
+    g.gain.setValueAtTime(g.gain.value, t);
+    g.gain.exponentialRampToValueAtTime(0.001, t + 0.45);
+    osc.connect(g);
+    osc.start(t); lfo.start(t); osc.stop(t + 0.5); lfo.stop(t + 0.5);
+  }
+
   // jump pad: springy boing
   pad(pos: Pos): void {
     const ctx = this.ctx;

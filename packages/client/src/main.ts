@@ -13,6 +13,9 @@ import { Effects } from './fx';
 import { Announcer, type Callout } from './announcer';
 import { KillCam } from './killcam';
 import { TitleScene } from './titleScene';
+import { Popups } from './popups';
+import { iconUrl, SPECIAL_ICON, type IconName } from './icons';
+import { SPECIAL_NAMES } from '../../shared/src/sim';
 import type { Pos } from './audio';
 import { PlayerMesh } from './playerMesh';
 import { PickupMeshes } from './pickupMesh';
@@ -79,6 +82,7 @@ const input = new Input(canvas);
 const announcer = new Announcer();
 const killcam = new KillCam();
 const title = new TitleScene(scene);
+const popups = new Popups(scene);
 const NOBODY: SimPlayer[] = [];
 
 // stench ring wall
@@ -140,6 +144,7 @@ function clearScene(): void {
   builtWorld = null; meshRoster = -1; meshCount = -1;
   gasFog.setField(null); fogField = null;
   fx.clear();
+  popups.clear();
   killcam.reset();
   showReel(false);
   announcer.reset();
@@ -550,12 +555,16 @@ chatInput.addEventListener('keydown', (e) => {
 const hpFill = $('hpfill'), fartFill = $('fartfill'), fartBar = $('fartbar');
 const feedEl = $('feed'), scoreEl = $('score'), deathEl = $('death'), buffsEl = $('buffs');
 const boardEl = $('board'), matchBar = $('matchbar'), bannerEl = $('banner'), spectateEl = $('spectate');
-const ringWarn = $('ringwarn'), dmgDir = $('dmgdir'), specialEl = $('special');
+const ringWarn = $('ringwarn'), dmgDir = $('dmgdir');
+const turdSlot = $('turdslot'), turdCd = $('turdcd'), specSlot = $('specslot'), specIcon = $('specicon') as HTMLImageElement;
+($('turdicon') as HTMLImageElement).src = iconUrl('turd');
+let shownSpecial = 0;
 
 const PUNS: Record<DeathCause, string[]> = {
   gas: ['{k} crop-dusted {v}', '{k} gassed {v}', '{v} inhaled {k}\'s finest', '{k} dutch-ovened {v}', '{v} choked on {k}\'s cloud'],
   mega: ['{k} mega-blasted {v}', '{v} got thunderclapped by {k}', '{k} detonated on {v}'],
   pit: ['{k} sent {v} down the hole', '{v} took the plunge, courtesy of {k}'],
+  fire: ['{k} lit {v} up', '{k} flambéed {v}', '{v} went up in {k}\'s flames', '{k} struck a match near {v}'],
   edge: ['{k} shoved {v} off the edge', '{k} showed {v} the door', '{v} got bounced out by {k}'],
   ring: ['{v} got trapped in the stench, thanks to {k}', '{k} herded {v} into the ring'],
   turd: ['{v} slipped on {k}\'s turd and fell in', '{k}\'s turd sent {v} down the hole', '{v} rode {k}\'s turd into the pit'],
@@ -563,13 +572,16 @@ const PUNS: Record<DeathCause, string[]> = {
 const SOLO: Record<DeathCause, string[]> = {
   gas: ['{v} succumbed to the fumes'], mega: ['{v} blew up'],
   pit: ['{v} took the pit plunge', '{v} fell in. classic.'],
+  fire: ['{v} played with matches', '{v} lit their own fart'],
   edge: ['{v} left the arena. permanently.', '{v} fell off the edge'],
   ring: ['{v} lingered in the stench ring', '{v} was out-smelled by the ring'],
   turd: ['{v} slipped into the pit'],
 };
-const PICKUP_LABEL: Record<PickupKind, string> = {
-  pill: '+HP', egg: 'EGG: gas x1.75', burrito: 'BURRITO: bar full', chili: 'CHILI: boost x1.6', bean: '+BEAN',
+const PICKUP_POP: Record<PickupKind, [IconName, string, string]> = {
+  pill: ['pill', '+HP', '#6dff6a'], bean: ['bean', '+GAS', '#ff5a4a'], egg: ['egg', '+DMG', '#ff5a4a'],
+  chili: ['chili', '+PWR', '#ff5a4a'], box: ['box', '?', '#ffd27a'],
 };
+const SPECIAL_HELP = ['', 'MATCH — E to throw: ignites gas', 'POOP STORM — E to throw: they poop everywhere', 'ROCKET BUTT — E to throw: they fart out of control'];
 const pun = (cause: DeathCause, k: string | null, v: string, roll: number) => {
   const list = k ? PUNS[cause] : SOLO[cause];
   return list[Math.floor(roll * list.length)].replace('{k}', k ?? '').replace('{v}', v);
@@ -646,6 +658,7 @@ function handleEvents(s: GameSource, events: SimEvent[]): void {
   const me = s.players[s.me];
   for (const e of events) {
     if (e.type === 'announce') { banner(e.text, e.big ? 2.4 : 1.6, '', true); continue; }
+    if (e.type === 'ignite') { igniteFx(s, e.x, e.y, e.z, e.cells); continue; }
     const mesh = meshes[e.id];
     if (!mesh) continue;
     switch (e.type) {
@@ -716,9 +729,25 @@ function handleEvents(s: GameSource, events: SimEvent[]): void {
         mesh.land(14);
         if (e.id === s.me) fovKick = Math.max(fovKick, 7);
         break;
-      case 'pickup':
-        if (e.id === s.me) { audio.pickup(); feed(PICKUP_LABEL[e.kind], true); }
+      case 'pickup': {
+        const sp = e.kind === 'box' ? e.special ?? 0 : 0;
+        if (sp) popups.pop(e.id, SPECIAL_ICON[sp], SPECIAL_NAMES[sp], '#ffd27a');
+        else { const [ic, text, color] = PICKUP_POP[e.kind]; popups.pop(e.id, ic, text, color); }
+        if (e.id === s.me) { audio.pickup(); if (sp) feed(SPECIAL_HELP[sp], true); }
         break;
+      }
+      case 'special':
+        audio.toss(atPlayer(s, e.id));
+        mesh.bump('z', 6);
+        break;
+      case 'curse': {
+        audio.curse(atPlayer(s, e.id));
+        popups.pop(e.id, SPECIAL_ICON[e.kind], SPECIAL_NAMES[e.kind] + '!', '#ff5a4a');
+        const by = s.players[e.by]?.name ?? 'someone';
+        if (e.id === s.me) { feed(`${by} hit you with ${SPECIAL_NAMES[e.kind]}`, true); shakeT = Math.max(shakeT, 0.2); }
+        else if (e.by === s.me) { feed(`${SPECIAL_NAMES[e.kind]} landed on ${s.players[e.id].name}`, true); hitMarker(false); }
+        break;
+      }
       case 'turd':
         audio.plop(atPlayer(s, e.id));
         mesh.kickButt(1.2);
@@ -739,6 +768,23 @@ function handleEvents(s: GameSource, events: SimEvent[]): void {
 }
 
 // ---------- kill cam ----------
+// burning gas: fireballs spread outward from where the match landed
+function igniteFx(s: GameSource, x: number, y: number, z: number, cells: number[]): void {
+  const f = s.field;
+  fx.fire(x, y, z, 1.2, 0, 5);
+  if (f) {
+    const per = cells.length > 200 ? 1 : 2;
+    for (const i of cells) {
+      const cx = f.origin + ((i % f.n) + 0.5) * f.cell, cz = f.origin + (((i / f.n) | 0) + 0.5) * f.cell;
+      fx.fire(cx, f.surf[i] + 0.3, cz, f.cell * 1.3, Math.hypot(cx - x, cz - z) * 0.03, per);
+    }
+  }
+  audio.boom(at(x, z, 70), cells.length);
+  const me = s.players[s.me];
+  const d = Math.hypot(x - me.phys.x, z - me.phys.z);
+  if (cells.length > 4 && d < 25) { shakeT = Math.max(shakeT, 0.4 * (1 - d / 25)); fovKick = Math.max(fovKick, 8 * (1 - d / 25)); }
+}
+
 // ---------- highlight reel (results screen) ----------
 const killcamEl = $('killcam');
 const lastKillBy: number[] = [];
@@ -826,13 +872,21 @@ function updateHud(s: GameSource, dt: number): void {
   hitT -= dt;
   if (hitT <= 0) hitEl.style.opacity = '0';
 
-  // special (Q)
-  const sp = specialEl;
-  put(sp, me.turdCd <= 0 ? 'Q · TURD READY' : `TURD ${Math.ceil(me.turdCd)}s`);
-  sp.classList.toggle('ready', me.turdCd <= 0);
+  // turd (Q) + special (E) slots
+  const turdReady = me.turdCd <= 0;
+  turdSlot.classList.toggle('ready', turdReady);
+  turdSlot.classList.toggle('wait', !turdReady);
+  put(turdCd, turdReady ? '' : String(Math.ceil(me.turdCd)));
+  if (me.special !== shownSpecial) {
+    shownSpecial = me.special;
+    specSlot.classList.toggle('ready', me.special > 0);
+    if (me.special > 0) specIcon.src = iconUrl(SPECIAL_ICON[me.special]);
+  }
 
-  put(buffsEl, (me.eggT > 0 ? `<span class="buff egg">EGG ${me.eggT.toFixed(0)}s</span>` : '')
-    + (me.chiliT > 0 ? `<span class="buff chili">CHILI ${me.chiliT.toFixed(0)}s</span>` : ''), true);
+  put(buffsEl, (me.rocketT > 0 ? `<span class="buff chili">ROCKET BUTT ${me.rocketT.toFixed(0)}s</span>` : '')
+    + (me.poopT > 0 ? `<span class="buff egg" style="background:#6b3f1d">POOP STORM ${me.poopT.toFixed(0)}s</span>` : '')
+    + (me.eggT > 0 ? `<span class="buff egg">+DMG ${me.eggT.toFixed(0)}s</span>` : '')
+    + (me.chiliT > 0 ? `<span class="buff chili">+PWR ${me.chiliT.toFixed(0)}s</span>` : ''), true);
 
   const spectating = !me.alive && cfg.mode === 'lss' && m.phase !== 'warmup' && m.phase !== 'results';
   if (!me.alive && !spectating && m.phase !== 'results' && !me.gone) {
@@ -887,6 +941,7 @@ let frameAvg = 16;
 let resT = 0;
 const speedEl = $('speedlines'), vignetteEl = $('vignette');
 const frameEvents: SimEvent[] = [];
+const NO_SHOTS: never[] = [];
 const TITLE_POS: Pos = { vol: 0.3, pan: 0 };
 const farD: number[] = [], farSort: number[] = [];
 const gasSample = { d: 0, top: 0, surf: 0, owner: -1 };
@@ -1023,6 +1078,7 @@ function frame(now: number): void {
     mesh.setColor(p.team >= 0 ? TEAM_COLORS[p.team] : faceColor(s.faces[i]));
     mesh.setVisible(visible);
     mesh.setStatus(!replay && p.alive && p.protT > 0);
+    if (!replay) popups.follow(i, rp.x, rp.y, rp.z);
     // sliding on a turd leaves a brown skid mark
     if (!replay && p.alive && p.slipKind === 1 && p.phys.grounded) fx.skid(i, rp.x, rp.y - TUNING.player.radius, rp.z);
     else fx.endSkid(i);
@@ -1049,6 +1105,8 @@ function frame(now: number): void {
   pickupMeshes?.update(s.pickups, clock);
   worldView?.update(dt, clock);
   fx.update(dt);
+  popups.update(dt);
+  popups.shotsUpdate(replay ? NO_SHOTS : s.shots, dt, clock);
   ringMesh.visible = s.match.ring > 0;
   if (ringMesh.visible) ringMesh.scale.set(s.match.ring, 1, s.match.ring);
   updateHud(s, dt);

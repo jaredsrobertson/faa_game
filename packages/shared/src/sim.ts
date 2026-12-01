@@ -18,6 +18,7 @@ const GAS = TUNING.gas;
 const PL = TUNING.player;
 const R = PL.radius;
 const T = TUNING.turd;
+const SP = TUNING.special;
 
 export interface Puff {
   id: number;
@@ -45,10 +46,26 @@ export interface Turd {
   bounced: boolean;
   kind: number;       // what it does to the next enemy who steps on it (SLIP_SLIDE / SLIP_FALL)
   life: number;
+  free?: boolean;     // from a poop curse: doesn't count toward the owner's turd limit (server only)
 }
 
-export type PickupKind = 'pill' | 'egg' | 'burrito' | 'chili' | 'bean';
-export const PICKUP_KINDS: PickupKind[] = ['pill', 'egg', 'burrito', 'chili', 'bean'];
+export type PickupKind = 'pill' | 'egg' | 'chili' | 'bean' | 'box';
+export const PICKUP_KINDS: PickupKind[] = ['pill', 'egg', 'chili', 'bean', 'box'];
+
+// special attacks (from the ? box)
+export const SPECIAL_NONE = 0, SPECIAL_MATCH = 1, SPECIAL_POOP = 2, SPECIAL_ROCKET = 3;
+export const SPECIAL_NAMES = ['', 'MATCH', 'POOP STORM', 'ROCKET BUTT'];
+
+// a thrown special: flies straight, then homes on the nearest enemy
+export interface Shot {
+  id: number;
+  owner: number;
+  kind: number;       // SPECIAL_*
+  x: number; y: number; z: number;
+  vx: number; vy: number; vz: number;
+  travelled: number;
+  life: number;
+}
 
 export interface Pickup {
   id: number;
@@ -58,7 +75,8 @@ export interface Pickup {
   t: number; // respawn countdown while inactive
 }
 
-export type DeathCause = 'gas' | 'mega' | 'pit' | 'edge' | 'ring' | 'turd';
+export type DamageCause = 'gas' | 'mega' | 'fire';
+export type DeathCause = DamageCause | 'pit' | 'edge' | 'ring' | 'turd';
 
 export const SLIP_NONE = 0, SLIP_SLIDE = 1, SLIP_FALL = 2;
 
@@ -84,7 +102,7 @@ export interface SimPlayer {
   chiliT: number;
   lastDamager: number;
   lastDamageT: number;
-  lastCause: 'gas' | 'mega';
+  lastCause: DamageCause;
   kills: number;
   deaths: number;
   dmgDealt: number;
@@ -96,12 +114,17 @@ export interface SimPlayer {
   slipKind: number;   // SLIP_NONE / SLIP_SLIDE / SLIP_FALL
   lastSlipT: number;  // sim time of the last slip (pit kill attribution)
   hitEvT: number;     // sim time of the last 'hit' event from standing in gas (throttle)
+  special: number;    // held special attack (SPECIAL_*)
+  rocketT: number;    // s left of uncontrollable triple-thrust farting
+  poopT: number;      // s left of uncontrollable pooping
+  poopAcc: number;
+  curseBy: number;    // who threw the curse (kill credit, turd ownership)
 }
 
 export type SimEvent =
   | { type: 'puff'; id: number }
   | { type: 'mega'; id: number; x: number; y: number; z: number }
-  | { type: 'hit'; id: number; by: number; cause: 'gas' | 'mega' }
+  | { type: 'hit'; id: number; by: number; cause: DamageCause }
   | { type: 'death'; id: number; by: number; cause: DeathCause }
   | { type: 'respawn'; id: number }
   | { type: 'jump'; id: number }
@@ -109,7 +132,10 @@ export type SimEvent =
   | { type: 'bump'; id: number; axis: 'x' | 'z'; strength: number }
   | { type: 'check'; id: number; by: number; strength: number }
   | { type: 'pad'; id: number }
-  | { type: 'pickup'; id: number; kind: PickupKind }
+  | { type: 'pickup'; id: number; kind: PickupKind; special?: number }
+  | { type: 'special'; id: number; kind: number }                                   // thrown
+  | { type: 'curse'; id: number; by: number; kind: number }                         // poop / rocket landed on id
+  | { type: 'ignite'; id: number; x: number; y: number; z: number; cells: number[] } // id = who lit it
   | { type: 'turd'; id: number }
   | { type: 'slip'; id: number; kind: number; by: number }
   | { type: 'announce'; id: -1; text: string; big: boolean; who?: number[] };
@@ -119,6 +145,8 @@ export interface Sim {
   puffs: Puff[];
   pickups: Pickup[];
   turds: Turd[];
+  shots: Shot[];
+  nextShotId: number;
   nextTurdId: number;
   nextPuffId: number;
   time: number;
@@ -148,7 +176,7 @@ function pickupCellsOf(world: World): number[] {
 
 export function createSim(world: World, seed: number): Sim {
   return {
-    players: [], puffs: [], pickups: [], turds: [],
+    players: [], puffs: [], pickups: [], turds: [], shots: [], nextShotId: 1,
     nextTurdId: 1, nextPuffId: 1, time: 0,
     rng: mulberry32(seed ^ 0x5eed),
     pickupCells: pickupCellsOf(world),
@@ -172,6 +200,7 @@ export function blankPlayer(id: number, name: string, color: number, isBot: bool
     lastDamager: -1, lastDamageT: -1e9, lastCause: 'gas',
     kills: 0, deaths: 0, dmgDealt: 0, streak: 0, bestStreak: 0, pitKills: 0,
     turdCd: 0, slipT: 0, slipKind: SLIP_NONE, lastSlipT: -1e9, hitEvT: -1e9,
+    special: SPECIAL_NONE, rocketT: 0, poopT: 0, poopAcc: 0, curseBy: -1,
   };
 }
 
@@ -201,6 +230,7 @@ export function resetSlot(p: SimPlayer, name: string, color: number, isBot: bool
   p.eggT = 0; p.chiliT = 0;
   p.lastDamager = -1; p.lastDamageT = -1e9;
   p.turdCd = 0; p.slipT = 0; p.slipKind = SLIP_NONE;
+  p.special = SPECIAL_NONE; p.rocketT = 0; p.poopT = 0;
   resetStats(p);
 }
 
@@ -214,6 +244,7 @@ export function removeFromPlay(p: SimPlayer): void {
 export function clearOwned(sim: Sim, id: number): void {
   for (let k = sim.puffs.length - 1; k >= 0; k--) if (sim.puffs[k].owner === id) sim.puffs.splice(k, 1);
   for (let k = sim.turds.length - 1; k >= 0; k--) if (sim.turds[k].owner === id) sim.turds.splice(k, 1);
+  for (let k = sim.shots.length - 1; k >= 0; k--) if (sim.shots[k].owner === id) sim.shots.splice(k, 1);
   const f = sim.field;
   if (f) for (let i = 0; i < f.owner.length; i++) if (f.owner[i] === id) { f.owner[i] = -1; f.d[i] = 0; }
   for (const p of sim.players) if (p.lastDamager === id) p.lastDamager = -1;
@@ -241,6 +272,7 @@ export function resetWorld(sim: Sim, world: World): void {
   sim.field = createField(world);
   sim.puffs.length = 0;
   sim.turds.length = 0;
+  sim.shots.length = 0;
   for (const pk of sim.pickups) pk.active = false;
   for (const pk of sim.pickups) placePickup(sim, world, pk);
 }
@@ -373,6 +405,7 @@ function kill(sim: Sim, t: SimPlayer, cause: DeathCause, events: SimEvent[]): vo
   t.respawnT = HP.respawnTime;
   t.farting = false;
   t.eggT = 0; t.chiliT = 0;
+  t.special = SPECIAL_NONE; t.rocketT = 0; t.poopT = 0;
   t.streak = 0;
   const recent = sim.time - t.lastDamageT <= HP.killCreditWindow;
   const by = recent && t.lastDamager !== t.id ? t.lastDamager : -1;
@@ -389,7 +422,7 @@ function kill(sim: Sim, t: SimPlayer, cause: DeathCause, events: SimEvent[]): vo
 
 function applyDamage(
   sim: Sim, target: SimPlayer, by: number, dmg: number,
-  cause: 'gas' | 'mega', events: SimEvent[], dot = false,
+  cause: DamageCause, events: SimEvent[], dot = false,
 ): void {
   if (!target.alive || dmg <= 0 || target.protT > 0) return;
   const src = by >= 0 ? sim.players[by] : undefined;
@@ -445,6 +478,7 @@ function placeAt(p: SimPlayer, sp: V3, events: SimEvent[]): void {
   p.farting = false;
   p.lastDamager = -1;
   p.slipT = 0; p.slipKind = SLIP_NONE;
+  p.rocketT = 0; p.poopT = 0;
   events.push({ type: 'respawn', id: p.id });
 }
 
@@ -470,6 +504,7 @@ export function spawnAll(sim: Sim, world: World, events: SimEvent[]): void {
 export function clearGas(sim: Sim): void {
   sim.puffs.length = 0;
   sim.turds.length = 0;
+  sim.shots.length = 0;
   if (sim.field) clearField(sim.field);
 }
 
@@ -509,6 +544,122 @@ function turdStep(sim: Sim, p: SimPlayer, events: SimEvent[], predict: boolean):
   }
 }
 
+// A turd pops out of p's butt. owner: who it belongs to (a poop curse makes it the thrower's).
+function dropTurd(sim: Sim, world: World, p: SimPlayer, owner: number, free: boolean, events: SimEvent[]): void {
+  const bx = Math.sin(p.phys.yaw), bz = Math.cos(p.phys.yaw);
+  let sx = p.phys.x + bx * 0.55, sz = p.phys.z + bz * 0.55;
+  if (insideSolid(world, sx, p.phys.y - 0.1, sz)) { sx = p.phys.x; sz = p.phys.z; }
+  const spread = free ? (sim.rng() - 0.5) * 3 : 0;
+  sim.turds.push({
+    id: sim.nextTurdId++, owner,
+    x: sx, y: p.phys.y - 0.1, z: sz,
+    vx: bx * T.popBack + p.phys.vx * 0.3 + bz * spread, vy: T.popUp, vz: bz * T.popBack + p.phys.vz * 0.3 - bx * spread,
+    landed: false, bounced: false,
+    kind: sim.rng() < T.slipChance ? SLIP_SLIDE : SLIP_FALL,
+    life: free ? SP.poopTurdLife : T.life,
+    free,
+  });
+  if (!free) {
+    const mine = sim.turds.filter((t) => t.owner === owner && !t.free);
+    if (mine.length > T.maxPerPlayer) sim.turds.splice(sim.turds.indexOf(mine[0]), 1);
+  }
+  if (sim.turds.length > T.maxTotal) sim.turds.shift();
+  events.push({ type: 'turd', id: p.id });
+}
+
+// Burn gas: everything within igniteR of the point catches, and fire spreads through touching gas.
+// Burning gas is consumed. Hurts anyone standing in it — the thrower too (teammates are safe).
+function ignite(sim: Sim, by: number, x: number, y: number, z: number, events: SimEvent[]): void {
+  const f = sim.field;
+  const cells: number[] = [];
+  if (f) {
+    const seen = new Uint8Array(f.d.length);
+    const r = SP.igniteR, n = f.n;
+    for (let i = 0; i < f.d.length; i++) {
+      if (f.d[i] < GAS.minDensity) continue;
+      const cx = f.origin + ((i % n) + 0.5) * f.cell, cz = f.origin + (((i / n) | 0) + 0.5) * f.cell;
+      if ((cx - x) * (cx - x) + (cz - z) * (cz - z) <= r * r) { seen[i] = 1; cells.push(i); }
+    }
+    for (let q = 0; q < cells.length && cells.length < SP.maxCells; q++) {
+      const i = cells[q], cx = i % n, cz = (i / n) | 0;
+      for (const j of [cx > 0 ? i - 1 : -1, cx < n - 1 ? i + 1 : -1, cz > 0 ? i - n : -1, cz < n - 1 ? i + n : -1]) {
+        if (j < 0 || seen[j] || f.d[j] < GAS.minDensity) continue;
+        seen[j] = 1; cells.push(j);
+      }
+    }
+    for (const p of sim.players) {
+      if (!p.alive) continue;
+      const cx = Math.floor((p.phys.x - f.origin) / f.cell), cz = Math.floor((p.phys.z - f.origin) / f.cell);
+      if (cx < 0 || cz < 0 || cx >= n || cz >= n) continue;
+      const i = cz * n + cx;
+      if (!seen[i] || p.phys.y - R > f.surf[i] + f.d[i] * GAS.thickness + 0.8) continue;
+      applyDamage(sim, p, by, SP.fireBase + SP.fireDense * Math.min(1.5, f.d[i]), 'fire', events);
+      if (p.alive) { p.phys.vy = Math.max(p.phys.vy, 5); p.phys.grounded = false; }
+    }
+    for (let k = sim.puffs.length - 1; k >= 0; k--) {
+      const pf = sim.puffs[k];
+      const cx = Math.floor((pf.x - f.origin) / f.cell), cz = Math.floor((pf.z - f.origin) / f.cell);
+      if (cx >= 0 && cz >= 0 && cx < n && cz < n && seen[cz * n + cx]) sim.puffs.splice(k, 1);
+    }
+    for (const i of cells) { f.d[i] = 0; f.owner[i] = -1; }
+  }
+  events.push({ type: 'ignite', id: by, x, y, z, cells });
+}
+
+// Thrown specials: straight for seekAfter metres, then home on the nearest enemy.
+function stepShots(sim: Sim, world: World, dt: number, events: SimEvent[]): void {
+  for (let k = sim.shots.length - 1; k >= 0; k--) {
+    const s = sim.shots[k];
+    const owner = sim.players[s.owner];
+    s.life -= dt;
+    if (s.travelled >= SP.seekAfter) {
+      let best: SimPlayer | null = null, bd: number = SP.seekRange;
+      for (const t of sim.players) {
+        if (!t.alive || t.id === s.owner || (owner && sameTeam(owner, t))) continue;
+        const d = Math.hypot(t.phys.x - s.x, t.phys.y - s.y, t.phys.z - s.z);
+        if (d < bd) { bd = d; best = t; }
+      }
+      if (best) {
+        const tx = (best.phys.x - s.x) / bd, ty = (best.phys.y - s.y) / bd, tz = (best.phys.z - s.z) / bd;
+        const b = Math.min(1, SP.turn * dt);
+        let vx = s.vx / SP.speed + (tx - s.vx / SP.speed) * b, vy = s.vy / SP.speed + (ty - s.vy / SP.speed) * b, vz = s.vz / SP.speed + (tz - s.vz / SP.speed) * b;
+        const l = Math.hypot(vx, vy, vz) || 1;
+        vx /= l; vy /= l; vz /= l;
+        s.vx = vx * SP.speed; s.vy = vy * SP.speed; s.vz = vz * SP.speed;
+      }
+    }
+    s.x += s.vx * dt; s.y += s.vy * dt; s.z += s.vz * dt;
+    s.travelled += SP.speed * dt;
+    const g = groundHeightAt(world, s.x, s.z, s.y + 1);
+    if (Number.isFinite(g) && s.y < g + 0.3) { s.y = g + 0.3; if (s.vy < 0) s.vy = 0; } // skims the floor
+
+    let hit: SimPlayer | null = null;
+    for (const t of sim.players) {
+      if (!t.alive || t.id === s.owner || (owner && sameTeam(owner, t))) continue;
+      if (Math.hypot(t.phys.x - s.x, t.phys.y - s.y, t.phys.z - s.z) < R + SP.hitR) { hit = t; break; }
+    }
+    let blocked = false;
+    if (!hit) {
+      for (const b of world.boxes) {
+        if (b.kind === 'floor' || b.kind === 'fence') continue;
+        if (pointInBox(b, s.x, s.y, s.z)) { blocked = true; break; }
+      }
+    }
+    if (!hit && !blocked && s.life > 0 && s.y > -8) continue;
+
+    sim.shots.splice(k, 1);
+    if (s.kind === SPECIAL_MATCH) {
+      if (hit) applyDamage(sim, hit, s.owner, SP.matchHit, 'fire', events);
+      ignite(sim, s.owner, s.x, s.y, s.z, events); // a match lights wherever it ends up
+    } else if (hit && hit.protT <= 0) {
+      hit.curseBy = s.owner;
+      if (s.kind === SPECIAL_POOP) { hit.poopT = SP.poopTime; hit.poopAcc = 0; }
+      else hit.rocketT = SP.rocketTime;
+      events.push({ type: 'curse', id: hit.id, by: s.owner, kind: s.kind });
+    }
+  }
+}
+
 // One living player's tick: buffs, bar, mega, turd, movement, hazards, pit, trail puffs.
 // predict=true (client-side): no damage to others, no pit death — the server decides those.
 export function stepOnePlayer(
@@ -520,7 +671,39 @@ export function stepOnePlayer(
   p.chiliT = Math.max(0, p.chiliT - dt);
   p.turdCd = Math.max(0, p.turdCd - dt);
   p.protT = Math.max(0, p.protT - dt);
-  if (raw.fart || raw.mega || raw.turd) p.protT = 0; // attacking ends spawn protection
+  if (raw.fart || raw.mega || raw.turd || raw.special) p.protT = 0; // attacking ends spawn protection
+
+  // special attack: thrown where you look (server decides; clients see it in the next snapshot)
+  if (raw.special && p.special !== SPECIAL_NONE && !predict) {
+    const pitch = Math.max(-1.4, Math.min(1.4, raw.pitch ?? 0));
+    const cp = Math.cos(pitch);
+    const dx = -Math.sin(p.phys.yaw) * cp, dy = Math.sin(pitch), dz = -Math.cos(p.phys.yaw) * cp;
+    sim.shots.push({
+      id: sim.nextShotId++, owner: p.id, kind: p.special,
+      x: p.phys.x + dx * 0.8, y: p.phys.y + 0.25 + dy * 0.8, z: p.phys.z + dz * 0.8,
+      vx: dx * SP.speed, vy: dy * SP.speed, vz: dz * SP.speed,
+      travelled: 0, life: SP.life,
+    });
+    events.push({ type: 'special', id: p.id, kind: p.special });
+    p.special = SPECIAL_NONE;
+  }
+
+  // curses
+  const rocket = p.rocketT > 0;
+  if (rocket) {
+    p.rocketT = Math.max(0, p.rocketT - dt);
+    if (p.curseBy >= 0 && !predict) { p.lastDamager = p.curseBy; p.lastDamageT = sim.time; } // their kill if it flings you off
+  }
+  if (p.poopT > 0) {
+    p.poopT = Math.max(0, p.poopT - dt);
+    if (!predict) {
+      p.poopAcc += dt;
+      while (p.poopAcc >= 1 / SP.poopRate) {
+        p.poopAcc -= 1 / SP.poopRate;
+        dropTurd(sim, world, p, p.curseBy >= 0 ? p.curseBy : p.id, true, events);
+      }
+    }
+  }
   if (p.slipT > 0) {
     p.slipT = Math.max(0, p.slipT - dt);
     if (p.slipT === 0) p.slipKind = SLIP_NONE;
@@ -537,23 +720,10 @@ export function stepOnePlayer(
     inp = raw;
   }
 
-  // turd special: pops out of the butt, arcs to the floor. What it does is rolled now.
+  // turd special: pops out of the butt, arcs to the floor
   if (raw.turd && p.turdCd <= 0 && p.slipKind === SLIP_NONE) {
     p.turdCd = T.cooldown;
-    const bx = Math.sin(p.phys.yaw), bz = Math.cos(p.phys.yaw);
-    let sx = p.phys.x + bx * 0.55, sz = p.phys.z + bz * 0.55;
-    if (insideSolid(world, sx, p.phys.y - 0.1, sz)) { sx = p.phys.x; sz = p.phys.z; }
-    sim.turds.push({
-      id: sim.nextTurdId++, owner: p.id,
-      x: sx, y: p.phys.y - 0.1, z: sz,
-      vx: bx * T.popBack + p.phys.vx * 0.3, vy: T.popUp, vz: bz * T.popBack + p.phys.vz * 0.3,
-      landed: false, bounced: false,
-      kind: sim.rng() < T.slipChance ? SLIP_SLIDE : SLIP_FALL,
-      life: T.life,
-    });
-    const mine = sim.turds.filter((t) => t.owner === p.id);
-    if (mine.length > T.maxPerPlayer) sim.turds.splice(sim.turds.indexOf(mine[0]), 1);
-    events.push({ type: 'turd', id: p.id });
+    dropTurd(sim, world, p, p.id, false, events);
   }
 
   // mega request + input buffer. Checked BEFORE the fart drains the bar, so holding fart
@@ -570,8 +740,9 @@ export function stepOnePlayer(
   }
 
   // fart bar
-  p.farting = !!raw.fart && p.bar > 0 && !megaNow;
-  if (p.farting) p.bar = Math.max(0, p.bar - (100 / F.drainTime) * dt);
+  p.farting = rocket || (!!raw.fart && p.bar > 0 && !megaNow);
+  if (rocket) { /* cursed farts are free */ }
+  else if (p.farting) p.bar = Math.max(0, p.bar - (100 / F.drainTime) * dt);
   else if (!megaNow) p.bar = Math.min(100, p.bar + (100 / F.chargeTime) * dt);
 
   // physics
@@ -579,7 +750,7 @@ export function stepOnePlayer(
   const wasGrounded = p.phys.grounded;
   const vyBefore = p.phys.vy, vxBefore = p.phys.vx, vzBefore = p.phys.vz;
   if (wasGrounded && inp.jump) events.push({ type: 'jump', id: p.id });
-  const flags = stepPlayer(p.phys, { ...inp, fartThrust: p.farting ? F.thrustBoost * chili : 0 }, world, dt, sim.gscale);
+  const flags = stepPlayer(p.phys, { ...inp, fartThrust: p.farting ? F.thrustBoost * chili * (rocket ? SP.rocketMul : 1) : 0 }, world, dt, sim.gscale);
   if (flags & STEP_PAD) events.push({ type: 'pad', id: p.id });
   if (!wasGrounded && p.phys.grounded) events.push({ type: 'land', id: p.id, impact: -vyBefore });
   const dvx = Math.abs(vxBefore) - Math.abs(p.phys.vx);
@@ -710,6 +881,7 @@ export function simStep(
   }
 
   playerCollisions(sim, world, events);
+  stepShots(sim, world, dt, events);
 
   // ---- pickups ----
   for (const pk of sim.pickups) {
@@ -722,10 +894,10 @@ export function simStep(
       if (!p.alive) continue;
       const dx = p.phys.x - pk.x, dy = p.phys.y - pk.y, dz = p.phys.z - pk.z;
       if (dx * dx + dy * dy + dz * dz > (R + PK.radius) ** 2) continue;
-      if (!applyPickup(p, pk.kind)) continue;
+      if (!applyPickup(sim, p, pk.kind)) continue;
       pk.active = false;
       pk.t = PK.respawnDelay;
-      events.push({ type: 'pickup', id: p.id, kind: pk.kind });
+      events.push(pk.kind === 'box' ? { type: 'pickup', id: p.id, kind: pk.kind, special: p.special } : { type: 'pickup', id: p.id, kind: pk.kind });
       break;
     }
   }
@@ -783,7 +955,7 @@ export function simStep(
 }
 
 // returns false if the pickup would be wasted (full hp / full bar)
-function applyPickup(p: SimPlayer, kind: PickupKind): boolean {
+function applyPickup(sim: Sim, p: SimPlayer, kind: PickupKind): boolean {
   switch (kind) {
     case 'pill':
       if (p.hp >= HP.max) return false;
@@ -793,9 +965,9 @@ function applyPickup(p: SimPlayer, kind: PickupKind): boolean {
       if (p.bar >= 100) return false;
       p.bar = Math.min(100, p.bar + PK.beanBar);
       return true;
-    case 'burrito':
-      if (p.bar >= 100) return false;
-      p.bar = 100;
+    case 'box': // one special at a time
+      if (p.special !== SPECIAL_NONE) return false;
+      p.special = 1 + Math.floor(sim.rng() * 3);
       return true;
     case 'egg':
       p.eggT = PK.buffTime;
