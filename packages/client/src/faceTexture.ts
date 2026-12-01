@@ -8,7 +8,28 @@ const C = S / 2;
 const INK = '#141414';
 const hex = (c: number) => `#${c.toString(16).padStart(6, '0')}`;
 
-export const FACE_PATCH = 1.9; // radians the patch spans, both directions
+// The face area: the front quarter of the sphere's surface = everything within 60° of straight ahead.
+// The patch (and so the canvas) spans exactly that, 120° both ways; eyes and mouth are kept inside the cap.
+export const FACE_PATCH = (Math.PI * 2) / 3;
+const RAD = 1.9 / S;          // radians per drawing unit (features are drawn in the units of the old 1.9 rad canvas)
+const K = 1.9 / FACE_PATCH;   // drawing units -> canvas pixels
+// is the point (dx, dy drawing units from the face centre) inside the face area?
+const inFace = (dx: number, dy: number) => Math.cos(dx * RAD) * Math.cos(dy * RAD) >= 0.5;
+
+// Where the eyes and mouth go: slider values -> offsets from the face centre, pulled in until every part
+// of them (at their size) is inside the face area.
+export function faceLayout(f: Face): { ex: number; ey: number; my: number } {
+  const es = f.eyeSize, ms = f.mouthSize;
+  const ew = 42 * es, eh = 40 * es, exMin = 36 * es + 3;       // eye half-extents; eyes may touch, not overlap
+  let ex = Math.max(exMin, 36 + f.eyeSpacing * 124), ey = 56 - f.eyeHeight * 216;
+  for (let i = 0; i < 80 && !(inFace(ex + ew, ey - eh) && inFace(ex + ew, ey + eh)); i++) {
+    ex = Math.max(exMin, ex * 0.97); ey *= 0.97;
+  }
+  const mw = 98 * ms, mh = 46 * ms;
+  let my = 215 - f.mouthHeight * 205;
+  for (let i = 0; i < 80 && !(inFace(mw, my - mh) && inFace(mw, my + mh)); i++) my *= 0.97;
+  return { ex, ey, my };
+}
 
 function ellipse(ctx: CanvasRenderingContext2D, x: number, y: number, rx: number, ry: number): void {
   ctx.beginPath();
@@ -143,13 +164,39 @@ export function drawFace(face: Face, bodyColor: number, hurt = false): HTMLCanva
   const c = document.createElement('canvas');
   c.width = c.height = S;
   const ctx = c.getContext('2d')!;
-  const ey = 300 - face.eyeHeight * 150;          // 150 (high) .. 300 (low)
-  const ex = 42 + face.eyeSpacing * 88;           // half distance between eyes
-  const my = 445 - face.mouthHeight * 145;        // 300 .. 445
+  ctx.translate(C, C); ctx.scale(K, K); ctx.translate(-C, -C);
+  const { ex, ey, my } = faceLayout(face);
   const body = hex(bodyColor);
-  eye(ctx, face.eyes, C - ex, ey, -1, body, hurt);
-  eye(ctx, face.eyes, C + ex, ey, 1, body, hurt);
-  mouth(ctx, face.mouth, my, face.mouthCurve, hurt);
+  for (const side of [-1, 1]) {
+    ctx.save();
+    ctx.translate(C + side * ex, C + ey); ctx.scale(face.eyeSize, face.eyeSize);
+    eye(ctx, face.eyes, 0, 0, side, body, hurt);
+    ctx.restore();
+  }
+  ctx.translate(C, C + my); ctx.scale(face.mouthSize, face.mouthSize); ctx.translate(-C, 0);
+  mouth(ctx, face.mouth, 0, face.mouthCurve, hurt);
+  return c;
+}
+
+// small picture of one eye / mouth style, for the creator's option grid
+export function drawThumb(kind: 'eyes' | 'mouth', style: number, bodyColor: number): HTMLCanvasElement {
+  const c = document.createElement('canvas');
+  c.width = 132; c.height = 88;
+  const ctx = c.getContext('2d')!;
+  const body = hex(bodyColor);
+  ctx.fillStyle = body;
+  ctx.fillRect(0, 0, c.width, c.height);
+  if (kind === 'eyes') {
+    for (const side of [-1, 1]) {
+      ctx.save();
+      ctx.translate(66 + side * 30, 44); ctx.scale(0.62, 0.62);
+      eye(ctx, style, 0, 0, side, body, false);
+      ctx.restore();
+    }
+  } else {
+    ctx.translate(66, style === 3 ? 44 : 36); ctx.scale(0.55, 0.55); ctx.translate(-C, 0);
+    mouth(ctx, style, 0, 0.7, false);
+  }
   return c;
 }
 

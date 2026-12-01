@@ -81,7 +81,7 @@ export class TitleScene {
     // four clearly different characters: no shared color, eyes or mouth
     const pick = (len: number) => Array.from({ length: len }, (_, k) => k).sort(() => Math.random() - 0.5);
     const colors = pick(BODY_COLORS.length), eyes = pick(EYE_STYLES.length), mouths = pick(MOUTH_STYLES.length);
-    const butts = [0.7, 1, 1.25, 1.55].sort(() => Math.random() - 0.5);
+    const butts = [0.85, 0.95, 1.08, 1.2].sort(() => Math.random() - 0.5);
     for (let i = 0; i < 4; i++) {
       const face: Face = { ...randomFace(Math.random), color: colors[i], eyes: eyes[i], mouth: mouths[i % mouths.length], butt: butts[i] };
       const mesh = new PlayerMesh(this.scene, face);

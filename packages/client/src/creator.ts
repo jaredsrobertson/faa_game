@@ -2,8 +2,9 @@
 import * as THREE from 'three';
 import { PlayerMesh } from './playerMesh';
 import {
-  BODY_COLORS, EYE_STYLES, MOUTH_STYLES, DEFAULT_FACE, sanitizeFace, randomFace, type Face,
+  BODY_COLORS, EYE_STYLES, MOUTH_STYLES, DEFAULT_FACE, BUTT_MIN, BUTT_MAX, SIZE_MIN, SIZE_MAX, sanitizeFace, randomFace, faceColor, type Face,
 } from '../../shared/src/face';
+import { drawThumb } from './faceTexture';
 
 const KEY = 'faa.face';
 
@@ -22,6 +23,10 @@ export class Creator {
   private mesh: PlayerMesh;
   private open = false;
   private spin = Math.PI;   // facing the camera
+  private spinTo: number | null = null; // easing toward this view (front for face edits, back for the butt)
+  private root: HTMLElement;
+  private tab: 'eyes' | 'mouth' = 'eyes';
+  private thumbColor = -1;
   autoSpin = false;
   private dragging = false;
   private lastX = 0;
@@ -35,7 +40,8 @@ export class Creator {
     this.cam.position.set(0, 0.25, 2.6);
     this.cam.lookAt(0, 0, 0);
     this.mesh = new PlayerMesh(this.scene, this.face, undefined, false);
-    canvas.addEventListener('pointerdown', (e) => { this.dragging = true; this.lastX = e.clientX; });
+    this.root = controls.parentElement!;
+    canvas.addEventListener('pointerdown', (e) => { this.dragging = true; this.spinTo = null; this.lastX = e.clientX; });
     window.addEventListener('pointerup', () => { this.dragging = false; });
     window.addEventListener('pointermove', (e) => {
       if (!this.dragging) return;
@@ -65,54 +71,86 @@ export class Creator {
 
   private buildControls(): void {
     const swatches = BODY_COLORS.map((c, i) =>
-      `<button class="swatch" data-color="${i}" style="background:#${c.toString(16).padStart(6, '0')}"></button>`).join('');
+      `<button class="swatch" data-color="${i}" aria-label="color ${i + 1}" style="background:#${c.toString(16).padStart(6, '0')}"></button>`).join('');
     const slider = (k: keyof Face, label: string, min: number, max: number) =>
-      `<label class="srow"><span>${label}</span><input type="range" data-k="${k}" min="${min}" max="${max}" step="0.01"></label>`;
-    const picker = (k: 'eyes' | 'mouth', label: string) =>
-      `<div class="srow"><span>${label}</span><span class="picker"><button data-step="${k}" data-d="-1">&#9664;</button><b data-name="${k}"></b><button data-step="${k}" data-d="1">&#9654;</button></span></div>`;
-    this.controls.innerHTML = `
+      `<label class="srow" data-row="${k}"><span>${label}</span><input type="range" data-k="${k}" min="${min}" max="${max}" step="0.01"></label>`;
+    const options = (k: 'eyes' | 'mouth', names: string[]) =>
+      `<div class="optgrid">${names.map((n, i) => `<button class="opt" data-opt="${k}" data-i="${i}" title="${n}" aria-label="${n}"></button>`).join('')}</div>`;
+    // under the preview: who you are
+    this.canvas.insertAdjacentHTML('afterend', `
       <label class="srow"><span>Name</span><input type="text" id="name" maxlength="16" placeholder="your name" autocomplete="off" spellcheck="false"></label>
       <div class="srow"><span>Color</span><div class="swatches">${swatches}</div></div>
-      ${picker('eyes', 'Eyes')}
-      ${slider('eyeSpacing', 'Eye spacing', 0, 1)}
-      ${slider('eyeHeight', 'Eye position', 0, 1)}
-      ${picker('mouth', 'Mouth')}
-      ${slider('mouthHeight', 'Mouth position', 0, 1)}
-      ${slider('mouthCurve', 'Frown ↔ Smile', -1, 1)}
-      ${slider('butt', 'Butt size', 0.6, 1.6)}
-      <div class="srow" style="margin-top:8px"><span></span><span class="picker"><button id="randomface">RANDOMIZE</button>
-        <label class="spin"><input type="checkbox" id="spintoggle"> spin</label></span></div>
-      <div class="note" style="margin-top:4px">drag the preview to turn it</div>`;
-    this.controls.querySelector<HTMLInputElement>('#spintoggle')!.addEventListener('change', (e) => {
+      ${slider('butt', 'Butt size', BUTT_MIN, BUTT_MAX)}
+      <div class="row" style="justify-content:space-between"><button id="randomface">RANDOMIZE</button>
+        <label class="spin"><input type="checkbox" id="spintoggle"> spin</label></div>
+      <div class="note">drag the preview to turn it</div>`);
+    // beside it: the face, one tab per feature
+    this.controls.innerHTML = `
+      <div class="ctabs" role="tablist" aria-orientation="vertical">
+        <button role="tab" data-tab="eyes">EYES</button>
+        <button role="tab" data-tab="mouth">MOUTH</button>
+      </div>
+      <div class="ctab" role="tabpanel" data-panel="eyes">
+        ${options('eyes', EYE_STYLES)}
+        ${slider('eyeSize', 'Size', SIZE_MIN, SIZE_MAX)}
+        ${slider('eyeSpacing', 'Spacing', 0, 1)}
+        ${slider('eyeHeight', 'Position', 0, 1)}
+      </div>
+      <div class="ctab" role="tabpanel" data-panel="mouth">
+        ${options('mouth', MOUTH_STYLES)}
+        ${slider('mouthSize', 'Size', SIZE_MIN, SIZE_MAX)}
+        ${slider('mouthHeight', 'Position', 0, 1)}
+        ${slider('mouthCurve', 'Frown · Smile', -1, 1)}
+      </div>`;
+    this.root.querySelector<HTMLInputElement>('#spintoggle')!.addEventListener('change', (e) => {
       this.autoSpin = (e.target as HTMLInputElement).checked;
+      this.spinTo = null;
     });
-    this.controls.addEventListener('click', (e) => {
+    this.root.addEventListener('click', (e) => {
       const b = (e.target as HTMLElement).closest('button');
       if (!b) return;
       if (b.dataset.color !== undefined) this.set({ color: Number(b.dataset.color) });
-      else if (b.dataset.step) {
-        const k = b.dataset.step as 'eyes' | 'mouth';
-        const n = (k === 'eyes' ? EYE_STYLES : MOUTH_STYLES).length;
-        this.set({ [k]: (this.face[k] + Number(b.dataset.d) + n) % n });
-      } else if (b.id === 'randomface') this.set(randomFace(Math.random));
+      else if (b.dataset.opt) { this.set({ [b.dataset.opt]: Number(b.dataset.i) }); this.look(Math.PI); }
+      else if (b.dataset.tab) { this.tab = b.dataset.tab as 'eyes' | 'mouth'; this.syncControls(); this.look(Math.PI); }
+      else if (b.id === 'randomface') this.set(randomFace(Math.random));
     });
-    this.controls.addEventListener('input', (e) => {
+    this.root.addEventListener('input', (e) => {
       const t = e.target as HTMLInputElement;
-      if (t.dataset.k) this.set({ [t.dataset.k]: Number(t.value) });
+      if (!t.dataset.k) return;
+      this.set({ [t.dataset.k]: Number(t.value) });
+      this.look(t.dataset.k === 'butt' ? 0 : Math.PI); // show what's being changed
     });
     this.syncControls();
   }
 
+  // turn the preview to the front (PI) or the back (0), unless it's spinning by itself
+  private look(yaw: number): void {
+    if (!this.autoSpin) this.spinTo = yaw;
+  }
+
   private syncControls(): void {
-    for (const el of this.controls.querySelectorAll<HTMLInputElement>('input[data-k]')) {
+    for (const el of this.root.querySelectorAll<HTMLInputElement>('input[data-k]')) {
       el.value = String(this.face[el.dataset.k as keyof Face]);
     }
-    for (const el of this.controls.querySelectorAll<HTMLElement>('[data-name]')) {
-      el.textContent = el.dataset.name === 'eyes' ? EYE_STYLES[this.face.eyes] : MOUTH_STYLES[this.face.mouth];
-    }
-    for (const el of this.controls.querySelectorAll<HTMLElement>('.swatch')) {
+    for (const el of this.root.querySelectorAll<HTMLElement>('.swatch')) {
       el.classList.toggle('on', Number(el.dataset.color) === this.face.color);
     }
+    for (const el of this.root.querySelectorAll<HTMLElement>('[data-tab]')) {
+      const on = el.dataset.tab === this.tab;
+      el.classList.toggle('on', on);
+      el.setAttribute('aria-selected', String(on));
+    }
+    for (const el of this.root.querySelectorAll<HTMLElement>('[data-panel]')) el.classList.toggle('hidden', el.dataset.panel !== this.tab);
+    const redraw = this.thumbColor !== this.face.color; // thumbnails wear the body color
+    this.thumbColor = this.face.color;
+    for (const el of this.root.querySelectorAll<HTMLElement>('.opt')) {
+      const k = el.dataset.opt as 'eyes' | 'mouth', i = Number(el.dataset.i);
+      el.classList.toggle('on', this.face[k] === i);
+      el.setAttribute('aria-pressed', String(this.face[k] === i));
+      if (redraw) el.replaceChildren(drawThumb(k, i, faceColor(this.face)));
+    }
+    // the open mouth has no smile / frown
+    this.root.querySelector('[data-row="mouthCurve"]')!.classList.toggle('off', MOUTH_STYLES[this.face.mouth] === 'open');
   }
 
   frame(dt: number): void {
@@ -124,6 +162,12 @@ export class Creator {
       this.cam.updateProjectionMatrix();
     }
     if (!this.dragging && this.autoSpin) this.spin += dt * 0.6;
+    else if (this.spinTo !== null) {
+      let d = this.spinTo - this.spin;
+      d -= Math.PI * 2 * Math.round(d / (Math.PI * 2));
+      if (Math.abs(d) < 0.01) this.spinTo = null;
+      else this.spin += d * Math.min(1, dt * 8);
+    }
     this.mesh.update(0, 0, 0, this.spin, 0, 0, true, dt, null);
     this.renderer.render(this.scene, this.cam);
   }
