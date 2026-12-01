@@ -19,7 +19,7 @@ const SHADOW_GEO = new THREE.CircleGeometry(R, 20);
 const BAR_GEO = new THREE.PlaneGeometry(0.9, 0.1);
 const BAR_BG = new THREE.MeshBasicMaterial({ color: 0x1c222b });
 
-// Lambert + fresnel rim so spheres pop off any background; uRim also drives the bounty glow
+// Lambert + fresnel rim so spheres pop off any background; uRim is the rim light color
 function rimMaterial(rim: { value: THREE.Color }): THREE.MeshLambertMaterial {
   const m = new THREE.MeshLambertMaterial();
   m.onBeforeCompile = (sh) => {
@@ -72,7 +72,6 @@ export class PlayerMesh {
   private bodyMat = rimMaterial(this.rim);
   private cheekMat = rimMaterial(this.rim);
   private blink = false;
-  private bounty = false;
   private time = 0;
   private pivot = new THREE.Group();
   private tilt = 0;
@@ -181,7 +180,7 @@ export class PlayerMesh {
   }
 
   land(impact: number): void {
-    this.sq.y.v += Math.max(0, impact - 4) * 0.55;
+    this.sq.y.v += Math.max(0, impact - 2.5) * 0.7;
     this.kickButt(Math.min(1.5, impact / 10));
   }
 
@@ -191,10 +190,9 @@ export class PlayerMesh {
 
   flash(): void { this.flashT = 0.12; this.hurtT = HURT_TIME; }
 
-  // spawn protection: flicker; bounty: pulsing gold rim
-  setStatus(protectedNow: boolean, bounty: boolean): void {
+  // spawn protection: flicker
+  setStatus(protectedNow: boolean): void {
     this.blink = protectedNow;
-    this.bounty = bounty;
   }
 
   setHp(h01: number): void {
@@ -216,8 +214,6 @@ export class PlayerMesh {
     this.pivot.rotation.y = yaw;
     this.time += dt;
     this.bob.visible = !this.blink || Math.floor(this.time * 14) % 2 === 0;
-    if (this.bounty) this.rim.value.setRGB(1.1, 0.8, 0.15).multiplyScalar(0.7 + 0.5 * Math.sin(this.time * 6));
-    else this.rim.value.setScalar(0.32);
     // slip pose: 1 slide = pitched forward, 2 fall = sat on the butt, face up
     const lean = slip === 1 ? -0.55 : slip === 2 ? 1.05 : 0;
     this.tilt += (lean - this.tilt) * Math.min(1, dt * (slip ? 14 : 6));
@@ -227,10 +223,10 @@ export class PlayerMesh {
 
     // bounce: idle breathing hop + speed-scaled hop, grounded only
     this.bobPhase += dt * Math.PI * 2 * (1.4 + speed * 0.22);
-    const amp = grounded ? 0.045 + Math.min(speed, 10) * 0.017 : 0;
+    const amp = grounded ? 0.075 + Math.min(speed, 12) * 0.024 : 0;
     const hop = Math.abs(Math.sin(this.bobPhase));
     this.bob.position.y += (hop * amp - this.bob.position.y) * Math.min(1, dt * 22);
-    if (grounded && hop < 0.2 && this.hopUp && amp > 0.06) { this.sq.y.v += amp * 4.5; this.hopUp = false; }
+    if (grounded && hop < 0.2 && this.hopUp) { this.sq.y.v += 0.25 + amp * 7; this.hopUp = false; } // squish on every touchdown, idle too
     if (hop > 0.6) this.hopUp = true;
 
     if (speed > 0.05) {
@@ -239,9 +235,9 @@ export class PlayerMesh {
       this.body.quaternion.premultiply(this.tmpQ);
     }
 
-    stepSpring(this.sq.x, 200, 13, dt, -0.25, 0.35);
-    stepSpring(this.sq.y, 200, 13, dt, -0.25, 0.42);
-    stepSpring(this.sq.z, 200, 13, dt, -0.25, 0.35);
+    stepSpring(this.sq.x, 170, 10, dt, -0.3, 0.42);
+    stepSpring(this.sq.y, 170, 10, dt, -0.32, 0.5);
+    stepSpring(this.sq.z, 170, 10, dt, -0.3, 0.42);
     const sx = this.sq.x.s, sy = this.sq.y.s, sz = this.sq.z.s;
     this.squash.scale.set(1 - sx + 0.5 * (sy + sz), 1 - sy + 0.5 * (sx + sz), 1 - sz + 0.5 * (sx + sy));
     this.squash.position.y = -sy * R;

@@ -8,5 +8,5 @@
     "skipLibCheck": true,
     "forceConsistentCasingInFileNames": true
   },
-  "include": ["packages/**/*.ts"]
+  "include": ["packages/**/*.ts", "smoke.ts", "nettest.ts"]
 }

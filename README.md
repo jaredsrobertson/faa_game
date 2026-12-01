@@ -25,9 +25,9 @@ Online play needs the page served by this server (browsers block game sockets fr
 ## The arena
 
 - **Gas** flies out as puffs (soft smoke sprites, contact hits), then settles as a heavy volumetric fog (raymarched per pixel; a noise sheet on low graphics): it spreads on the floor, pours off platforms, pools in pits, stops at walls, gets blown by fans, fades over ~6 s. Standing in an enemy's gas hurts (more the thicker it is); jump or climb above it to escape. Team gas is tinted; your own reads pale.
-- **Hazards:** jump pads (launch you up and toward the middle), slick floor (almost no grip), wall fans (push you and the gas down their lane; the housing is solid).
-- **Collisions:** spheres push each other, you can stand on heads, and ramming someone above ~8.5 m/s body-checks them (shove + short stun + kill credit if they fall in a pit). Mega needs line of sight — crates block it. Turds bounce off walls and land on crates.
-- **Pacing:** 2 s respawn, 1.5 s spawn protection (attacking ends it), spawns avoid thick gas. A runaway leader (3+ kills, 2+ ahead) carries a bounty: stop them for an extra point.
+- **Hazards:** jump pads (launch you ~7 m up and well toward the middle), slick floor (almost no grip), wall fans (push you and the gas down their lane; the housing is solid).
+- **Collisions:** spheres push each other, you can stand on heads, and ramming someone above ~8.5 m/s body-checks them (shove + short stun + kill credit if they fall in a pit). Mega needs line of sight — crates block it. Turds bounce off walls and land on crates; sliding on one leaves a brown skid mark, falling on one splashes.
+- **Pacing:** 2 s respawn, 1.5 s spawn protection (attacking ends it), spawns avoid thick gas. Run speed 8.5 m/s; hold SPACE while running to bunny hop (each chained jump adds top speed, up to +5 m/s; it bleeds off when you stay grounded). Arenas are 70 m (45 m for 4 or fewer); pickups keep 10 m apart.
 - **Feedback:** hit markers + tick, kill ding and +1, announcer callouts with voice (FIRST WHIFF, DOUBLE DUTCH, TRIPLE TOOT, GASSING SPREE, AIRED OUT, PAYBACK…), kill cam from beside your killer (click/space skips), mega shockwave, FOV kick + speed lines, stereo-panned sound.
 - **Options:** sensitivity, invert Y, FOV, volumes, announcer + voice, speed effects, graphics quality (dynamic resolution backs off automatically when frames run long).
 
@@ -69,5 +69,5 @@ All gameplay numbers live in `packages/shared/src/tuning.ts`.
 - Server simulates at 30 Hz and sends snapshots at 15 Hz (players every time; pickups and turds only when they change; the gas field every 4 ticks as a compact base64 blob). ~12 KB/s per player in a full room.
 - Your sphere, jumps, farts and mega are predicted locally the same frame you press; server snapshots are reconciled by replaying unacknowledged inputs, small errors fade out.
 - Your own gas and turds are emitted locally (zero latency); stepping on a turd is predicted too. Damage, hits and pickups are server-only. The settled-gas field eases toward the server's copy.
-- Room creation is rate limited per address (5 per minute; reads Fly-Client-IP behind Fly.io).
-- Other players render 120 ms in the past, interpolated between snapshots; their gas appears in sync with their delayed sphere.
+- Hardening: page served brotli/gzip with ETag from memory; sockets only from our own origin (`ALLOWED_ORIGINS` env adds more); 8 sockets per address; 120 messages/s per socket; heartbeat drops dead sockets; room creation 5 per minute per address; SIGTERM warns players before a deploy restarts the server.
+- Other players render 150 ms in the past (two snapshots plus jitter room), interpolated between snapshots; their gas appears in sync with their delayed sphere.

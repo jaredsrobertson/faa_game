@@ -4,7 +4,7 @@ export const TUNING = {
   tickDt: 1 / 30,
   player: {
     radius: 0.5,
-    runSpeed: 7,          // m/s
+    runSpeed: 8.5,        // m/s
     backpedalFactor: 1.0, // CS-style full-speed backpedal; drop to ~0.6 if backpedal-spray dominates
     accelTime: 0.1,       // s to reach full speed on ground
     airControl: 0.7,
@@ -12,21 +12,25 @@ export const TUNING = {
     gravity: 25,          // m/s^2
     maxFall: 30,          // terminal velocity m/s
     pushApart: 0.5,       // fraction of overlap each sphere resolves
-    bodyCheckSpeed: 8.5,  // m/s closing speed that turns a bump into a body-check
+    hopWindow: 0.22,      // s after landing a jump still counts as chained (hold SPACE to bunny hop)
+    hopStep: 1.3,         // m/s top speed gained per chained jump
+    hopMax: 5.2,          // m/s most that chaining adds
+    hopDecay: 14,         // m/s per s the bonus bleeds off once you stay on the ground
+    bodyCheckSpeed: 10.5, // m/s closing speed that turns a bump into a body-check
     bodyCheckImpulse: 9,  // m/s shove at the threshold, scales with closing speed
     bodyCheckStun: 0.25,  // s
   },
   hp: {
     max: 100,
     respawnTime: 2,       // s
-    respawnBar: 30,       // Fart Bar after respawn
+    respawnBar: 50,       // Fart Bar after respawn
     spawnProtect: 1.5,    // s invulnerable after spawning (attacking ends it early)
     pitDeathY: -3,        // below this = fell in a pit
     killCreditWindow: 5,  // s: last damager gets pit/DoT kills
     spawnGasClear: 0.3,   // gas density at a spawn point that counts as "gassed"
   },
   fart: {
-    chargeTime: 8,        // s empty -> full
+    chargeTime: 6,        // s empty -> full
     drainTime: 3,         // s full -> empty while farting
     puffInterval: 0.1,    // s between puffs
     puffSpeed: 6,         // m/s backward launch
@@ -38,7 +42,7 @@ export const TUNING = {
     puffSettleSpeed: 1.2, // m/s: slower than this (after 0.4 s) settles early
     puffR0: 0.4,          // m radius at birth
     puffR1: 0.9,          // m radius when it settles
-    contactDmg: 4,
+    contactDmg: 6,
     contactRate: 5,       // max contact hits/s a single enemy can receive
     contactBurst: 2,      // token bucket cap
     thrustBoost: 3.5,     // m/s forward while farting (ground + air) — movement tech
@@ -48,7 +52,7 @@ export const TUNING = {
   },
   gas: {
     cell: 1.25,           // m per gas field cell (half a map cell)
-    puffAmount: 0.32,     // density a settling puff adds
+    puffAmount: 0.38,     // density a settling puff adds
     megaAmount: 1.6,      // density added per cell inside the mega cloud
     megaCloudR: 3.2,      // m radius of the mega cloud
     thickness: 0.55,      // m of gas height per unit density
@@ -57,7 +61,7 @@ export const TUNING = {
     pour: 7,              // 1/s how fast gas pours off ledges / into pits
     spread: 0.9,          // 1/s how fast gas levels out on flat ground
     fanPush: 1.6,         // 1/s fraction of density fans blow onward
-    dps: 13,              // damage/s at density 1 (capped at 1.5x)
+    dps: 18,              // damage/s at density 1 (capped at 1.5x)
     minDensity: 0.04,     // below this a cell is clear
     pitFloor: -1.4,       // gas pools this deep in pits
   },
@@ -77,6 +81,7 @@ export const TUNING = {
     radius: 0.6,          // collect distance beyond player radius
     respawnDelay: 2,      // s before a grabbed pickup reappears elsewhere
     minPlayerDist: 3,     // m: new spot must be this far from players
+    minApart: 10,         // m: pickups try to keep this far from each other
     // count on map at 10 players; scales down, min 1 each
     counts: { pill: 2, egg: 1, burrito: 1, chili: 1, bean: 4 },
     pillHeal: 40,
@@ -86,14 +91,14 @@ export const TUNING = {
     buffTime: 12,         // s
   },
   turd: {
-    cooldown: 30,         // s between turds
+    cooldown: 20,         // s between turds
     life: 40,             // s a turd stays on the floor
     maxPerPlayer: 3,      // oldest disappears when exceeded
     popBack: 3,           // m/s backward launch out of the butt
     popUp: 4,             // m/s upward launch
     gravity: 20,
     radius: 0.18,
-    triggerR: 0.7,        // m: step this close (xz) to trigger
+    triggerR: 1.15,       // m: step this close (xz) to trigger
     slipChance: 0.5,      // chance of slide; otherwise fall on butt (rolled when dropped)
     slideSpeed: 13,       // m/s, no control, no friction
     slideDist: 7,         // m
@@ -101,8 +106,8 @@ export const TUNING = {
     pitCredit: 3,         // s after slipping a pit death counts as a turd kill
   },
   hazards: {
-    padUp: 15,            // m/s launch up
-    padForward: 7,        // m/s launch toward the arena center
+    padUp: 19,            // m/s launch up
+    padForward: 12,       // m/s launch toward the arena center
     slickAccel: 0.12,     // fraction of normal grip on slick floor
     fanForce: 20,         // m/s^2 push in the wind zone
     fanReach: 5,          // cells of wind in front of a fan
@@ -123,13 +128,17 @@ export const TUNING = {
     results: 12,          // s results shown (public rooms then auto-continue)
     sudden: 60,           // s sudden death after a tied timer
     quickPlayTime: 180,   // s Quick Play match length
-    bountyKills: 3,       // leader with at least this many kills and a 2-kill lead carries a bounty
   },
   net: {
     reconnectGrace: 30,   // s a dropped player's sphere waits for them
     afkKick: 180,         // s fully idle mid-match (hiding still is fine)
     idleAfter: 0.25,      // s with no input packets (tab hidden) before the server treats you as idle
     snapshotEvery: 2,     // ticks between snapshots (15 Hz)
+    interp: 0.15,         // s remote players render in the past (2 snapshots + jitter room)
+    hitEventEvery: 0.3,   // s between 'hit' events for one player standing in gas
+    maxConnsPerAddr: 8,   // sockets one address may hold open
+    maxMsgsPerSec: 120,   // messages/s per socket before it is dropped
+    heartbeat: 15,        // s between pings; no pong by the next one = dead socket
     fieldEvery: 4,        // ticks between gas field syncs (7.5 Hz)
     roomCreateBurst: 5,   // rooms one address may create per roomCreateWindow
     roomCreateWindow: 60, // s

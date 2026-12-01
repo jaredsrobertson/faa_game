@@ -4,12 +4,13 @@
 import http from 'node:http';
 import fs from 'node:fs';
 import crypto from 'node:crypto';
+import zlib from 'node:zlib';
 import { WebSocketServer, WebSocket, type RawData } from 'ws';
 import { TUNING } from '../../shared/src/tuning';
 import { generateWorld } from '../../shared/src/mapgen';
 import type { World } from '../../shared/src/world';
 import {
-  createSim, addPlayer, initPickups, resetWorld, simStep, resetSlot, removeFromPlay,
+  createSim, addPlayer, initPickups, resetWorld, simStep, resetSlot, removeFromPlay, clearOwned,
   type Sim, type SimEvent,
 } from '../../shared/src/sim';
 import { packField } from '../../shared/src/gasfield';
@@ -187,7 +188,7 @@ export class Room {
 
   private removeSlot(id: number): void {
     const p = this.sim.players[id];
-    if (p) removeFromPlay(p);
+    if (p) { removeFromPlay(p); clearOwned(this.sim, id); this.lastTurds = ''; }
     this.slots[id] = newSlot();
   }
 
@@ -396,6 +397,7 @@ export interface ServerOptions {
 export interface GameServer {
   port: number;
   rooms: Map<string, Room>;
+  notice(text: string): void; // system chat line to every room
   close(): Promise<void>;
 }
 
@@ -427,6 +429,22 @@ export function startServer(opts: ServerOptions): Promise<GameServer> {
     }
   };
 
+  // the page: read once, compressed once (re-read only if the file changes)
+  let pageCache: { mtime: number; raw: Buffer; gz: Buffer; br: Buffer; etag: string } | null = null;
+  const page = () => {
+    try {
+      const mtime = fs.statSync(opts.htmlPath!).mtimeMs;
+      if (!pageCache || pageCache.mtime !== mtime) {
+        const raw = fs.readFileSync(opts.htmlPath!);
+        pageCache = {
+          mtime, raw, gz: zlib.gzipSync(raw, { level: 9 }), br: zlib.brotliCompressSync(raw),
+          etag: `"${crypto.createHash('sha1').update(raw).digest('hex').slice(0, 16)}"`,
+        };
+      }
+      return pageCache;
+    } catch { return null; }
+  };
+
   const httpServer = http.createServer((req, res) => {
     const url = (req.url ?? '/').split('?')[0];
     if (url === '/favicon.ico') { res.writeHead(204); res.end(); return; }
@@ -436,17 +454,36 @@ export function startServer(opts: ServerOptions): Promise<GameServer> {
       return;
     }
     if ((url === '/' || url === '/index.html') && opts.htmlPath) {
-      fs.readFile(opts.htmlPath, (err, data) => {
-        if (err) { res.writeHead(500); res.end('client not built: run npm run build'); return; }
-        res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-cache' });
-        res.end(data);
-      });
+      const p = page();
+      if (!p) { res.writeHead(500); res.end('client not built: run npm run build'); return; }
+      const head = { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-cache', etag: p.etag, vary: 'accept-encoding' };
+      if (req.headers['if-none-match'] === p.etag) { res.writeHead(304, head); res.end(); return; }
+      const enc = String(req.headers['accept-encoding'] ?? '');
+      if (enc.includes('br')) { res.writeHead(200, { ...head, 'content-encoding': 'br' }); res.end(p.br); }
+      else if (enc.includes('gzip')) { res.writeHead(200, { ...head, 'content-encoding': 'gzip' }); res.end(p.gz); }
+      else { res.writeHead(200, head); res.end(p.raw); }
       return;
     }
     res.writeHead(404); res.end('not found');
   });
 
-  const wss = new WebSocketServer({ server: httpServer, path: '/ws', maxPayload: 4096 });
+  // browsers send Origin: only accept sockets opened by our own page (or extra allowed origins)
+  const allowed = (process.env.ALLOWED_ORIGINS ?? '').split(',').map((s) => s.trim()).filter(Boolean);
+  const originOk = (origin: string | undefined, host: string | undefined): boolean => {
+    if (!origin) return true; // non-browser clients (tests, tools)
+    try { return new URL(origin).host === host || allowed.includes(origin); } catch { return false; }
+  };
+  const conns = new Map<string, number>();
+  const addrOf = (req: http.IncomingMessage): string => {
+    const fwd = req.headers['fly-client-ip'] ?? req.headers['x-forwarded-for'];
+    return (Array.isArray(fwd) ? fwd[0] : fwd)?.split(',')[0].trim() || req.socket.remoteAddress || '?';
+  };
+
+  const wss = new WebSocketServer({
+    server: httpServer, path: '/ws', maxPayload: 4096,
+    verifyClient: (info: { origin: string; req: http.IncomingMessage }) =>
+      originOk(info.origin, info.req.headers.host) && (conns.get(addrOf(info.req)) ?? 0) < NET.maxConnsPerAddr,
+  });
 
   const send = (c: Client, msg: unknown) => {
     if (c.ws.readyState === WebSocket.OPEN) c.ws.send(JSON.stringify(msg));
@@ -476,9 +513,27 @@ export function startServer(opts: ServerOptions): Promise<GameServer> {
 
   wss.on('connection', (ws, req) => {
     const c: Client = { ws, room: null, slot: -1 };
-    const fwd = req.headers['fly-client-ip'] ?? req.headers['x-forwarded-for'];
-    const ip = (Array.isArray(fwd) ? fwd[0] : fwd)?.split(',')[0].trim() || req.socket.remoteAddress || '?';
+    const ip = addrOf(req);
+    conns.set(ip, (conns.get(ip) ?? 0) + 1);
+    let alive = true, msgs = 0, msgWindow = Date.now(), gone = false;
+    ws.on('pong', () => { alive = true; });
+    const beat = setInterval(() => {
+      if (!alive) { ws.terminate(); return; } // half-open socket: free the slot
+      alive = false;
+      try { ws.ping(); } catch { /* closing */ }
+    }, NET.heartbeat * 1000);
+    const bye = () => {
+      if (gone) return;
+      gone = true;
+      clearInterval(beat);
+      const left = (conns.get(ip) ?? 1) - 1;
+      if (left <= 0) conns.delete(ip); else conns.set(ip, left);
+      leaveRoom(c, false);
+    };
     ws.on('message', (raw: RawData) => {
+      const nowMs = Date.now();
+      if (nowMs - msgWindow >= 1000) { msgWindow = nowMs; msgs = 0; }
+      if (++msgs > NET.maxMsgsPerSec) { ws.terminate(); return; } // flooding
       let m: Record<string, unknown>;
       try { m = JSON.parse(String(raw)); } catch { return; }
       if (!m || typeof m !== 'object') return;
@@ -488,6 +543,9 @@ export function startServer(opts: ServerOptions): Promise<GameServer> {
       const isHost = !!room && mine && room.host === c.slot;
 
       switch (m.t) {
+        case 'ping':
+          send(c, { t: 'pong', n: Number(m.n) || 0 });
+          return;
         case 'in': {
           if (!mine) return;
           const msg = unpackInput(m);
@@ -588,8 +646,8 @@ export function startServer(opts: ServerOptions): Promise<GameServer> {
         }
       }
     });
-    ws.on('close', () => leaveRoom(c, false));
-    ws.on('error', () => leaveRoom(c, false));
+    ws.on('close', bye);
+    ws.on('error', bye);
   });
 
   let next = performance.now();
@@ -633,6 +691,7 @@ export function startServer(opts: ServerOptions): Promise<GameServer> {
       const port = typeof addr === 'object' && addr ? addr.port : opts.port;
       resolve({
         port, rooms,
+        notice: (text: string) => { for (const r of rooms.values()) r.broadcast(JSON.stringify({ t: 'chat', id: -1, text })); },
         close: () => new Promise<void>((done) => {
           if (timer) clearTimeout(timer);
           for (const cl of wss.clients) cl.terminate();

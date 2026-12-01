@@ -95,6 +95,7 @@ export interface SimPlayer {
   slipT: number;      // s left slipping
   slipKind: number;   // SLIP_NONE / SLIP_SLIDE / SLIP_FALL
   lastSlipT: number;  // sim time of the last slip (pit kill attribution)
+  hitEvT: number;     // sim time of the last 'hit' event from standing in gas (throttle)
 }
 
 export type SimEvent =
@@ -170,7 +171,7 @@ export function blankPlayer(id: number, name: string, color: number, isBot: bool
     eggT: 0, chiliT: 0,
     lastDamager: -1, lastDamageT: -1e9, lastCause: 'gas',
     kills: 0, deaths: 0, dmgDealt: 0, streak: 0, bestStreak: 0, pitKills: 0,
-    turdCd: 0, slipT: 0, slipKind: SLIP_NONE, lastSlipT: -1e9,
+    turdCd: 0, slipT: 0, slipKind: SLIP_NONE, lastSlipT: -1e9, hitEvT: -1e9,
   };
 }
 
@@ -207,6 +208,15 @@ export function removeFromPlay(p: SimPlayer): void {
   p.gone = true;
   p.alive = false;
   p.farting = false;
+}
+
+// A player left: their puffs, turds and settled gas go with them (the slot may be reused).
+export function clearOwned(sim: Sim, id: number): void {
+  for (let k = sim.puffs.length - 1; k >= 0; k--) if (sim.puffs[k].owner === id) sim.puffs.splice(k, 1);
+  for (let k = sim.turds.length - 1; k >= 0; k--) if (sim.turds[k].owner === id) sim.turds.splice(k, 1);
+  const f = sim.field;
+  if (f) for (let i = 0; i < f.owner.length; i++) if (f.owner[i] === id) { f.owner[i] = -1; f.d[i] = 0; }
+  for (const p of sim.players) if (p.lastDamager === id) p.lastDamager = -1;
 }
 
 // Counts scale with playerCount, rounded up to even so pickups can alternate map halves (fair for teams).
@@ -249,8 +259,10 @@ function placePickup(sim: Sim, world: World, pk: Pickup): boolean {
       if (pl.alive && Math.hypot(pl.phys.x - p.x, pl.phys.z - p.z) < PK.minPlayerDist) { ok = false; break; }
     }
     if (ok) {
+      // spread out: keep clear of other pickups (relaxed if the map is too tight)
+      const apart = tries < 30 ? PK.minApart : CELL;
       for (const o of sim.pickups) {
-        if (o !== pk && o.active && Math.abs(o.x - p.x) < CELL / 2 && Math.abs(o.z - p.z) < CELL / 2) { ok = false; break; }
+        if (o !== pk && o.active && Math.hypot(o.x - p.x, o.z - p.z) < apart) { ok = false; break; }
       }
     }
     if (!ok) continue;
@@ -377,7 +389,7 @@ function kill(sim: Sim, t: SimPlayer, cause: DeathCause, events: SimEvent[]): vo
 
 function applyDamage(
   sim: Sim, target: SimPlayer, by: number, dmg: number,
-  cause: 'gas' | 'mega', events: SimEvent[],
+  cause: 'gas' | 'mega', events: SimEvent[], dot = false,
 ): void {
   if (!target.alive || dmg <= 0 || target.protT > 0) return;
   const src = by >= 0 ? sim.players[by] : undefined;
@@ -389,7 +401,11 @@ function applyDamage(
   target.lastDamager = by;
   target.lastDamageT = sim.time;
   target.lastCause = cause;
-  events.push({ type: 'hit', id: target.id, by, cause });
+  // damage over time would fire this every tick: one event per hitEventEvery is plenty
+  if (!dot || sim.time - target.hitEvT >= TUNING.net.hitEventEvery) {
+    if (dot) target.hitEvT = sim.time;
+    events.push({ type: 'hit', id: target.id, by, cause });
+  }
   if (target.hp <= 0) kill(sim, target, cause, events);
 }
 
@@ -745,7 +761,7 @@ export function simStep(
       if (t.phys.y + R < s.surf - 0.6) continue;
       const o = sim.players[s.owner];
       if (o && sameTeam(o, t)) continue;
-      applyDamage(sim, t, s.owner, GAS.dps * Math.min(1.5, s.d) * dt, 'gas', events);
+      applyDamage(sim, t, s.owner, GAS.dps * Math.min(1.5, s.d) * dt, 'gas', events, true);
     }
   }
 

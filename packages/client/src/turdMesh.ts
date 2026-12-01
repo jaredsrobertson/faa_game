@@ -75,12 +75,12 @@ export class TurdMeshes {
       if (t.landed) {
         // little wobble so they catch the eye
         const w = 1 + Math.sin(time * 5 + t.id) * 0.04;
-        m.scale.set(1.25 * w, 1.25 * (2 - w), 1.25 * w);
+        m.scale.set(1.7 * w, 1.7 * (2 - w), 1.7 * w);
         m.rotation.x = m.rotation.z = 0;
       } else {
         m.rotation.x = time * 9;
         m.rotation.z = time * 6;
-        m.scale.setScalar(1.25);
+        m.scale.setScalar(1.7);
       }
     }
   }

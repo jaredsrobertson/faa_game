@@ -21,6 +21,8 @@ export interface PlayerState {
   vx: number; vy: number; vz: number;
   yaw: number;
   grounded: boolean;
+  hop: number;     // m/s extra top speed from chained jumps
+  groundT: number; // s on the ground since landing
 }
 
 // stepPlayer result flags
@@ -32,7 +34,7 @@ const HZ = TUNING.hazards;
 export const JUMP_VEL = Math.sqrt(2 * P.gravity * P.jumpHeight) + (P.gravity * TUNING.tickDt) / 2;
 
 export function createPlayer(x: number, y: number, z: number): PlayerState {
-  return { x, y, z, vx: 0, vy: 0, vz: 0, yaw: 0, grounded: false };
+  return { x, y, z, vx: 0, vy: 0, vz: 0, yaw: 0, grounded: false, hop: 0, groundT: 1 };
 }
 
 const clamp = (v: number, lo: number, hi: number) => (v < lo ? lo : v > hi ? hi : v);
@@ -126,8 +128,19 @@ export function stepPlayer(s: PlayerState, inp: PlayerInput, world: World, dt: n
   const fx = -sin, fz = -cos;  // forward
   const rx = cos, rz = -sin;   // right
   const boost = inp.fartThrust ?? 0; // fart recoil pushes forward
-  const tx = fx * (f * P.runSpeed + boost) + rx * st * P.runSpeed;
-  const tz = fz * (f * P.runSpeed + boost) + rz * st * P.runSpeed;
+
+  // bunny hop: jump again right after landing to keep building top speed; it bleeds off on the ground
+  if (s.grounded) {
+    s.groundT += dt;
+    if (s.groundT > P.hopWindow) s.hop = Math.max(0, s.hop - P.hopDecay * dt);
+  }
+  const jumping = s.grounded && inp.jump && !inp.stunned;
+  if (jumping && s.groundT <= P.hopWindow && Math.hypot(s.vx, s.vz) > P.runSpeed * 0.7) {
+    s.hop = Math.min(P.hopMax, s.hop + P.hopStep);
+  }
+  const run = P.runSpeed + (f > 0 ? s.hop : 0);
+  const tx = fx * (f * run + boost) + rx * st * P.runSpeed;
+  const tz = fz * (f * run + boost) + rz * st * P.runSpeed;
 
   if (inp.stunned) {
     // knocked: slide, light friction on the ground only (turd slides: none)
@@ -169,6 +182,7 @@ export function stepPlayer(s: PlayerState, inp: PlayerInput, world: World, dt: n
 
   // ---- vertical ----
   if (s.grounded && inp.jump) { s.vy = JUMP_VEL; s.grounded = false; }
+  const wasAir = !s.grounded;
   const lift = !s.grounded && boost > 0 ? TUNING.fart.airLift : 0; // fart glide
   s.vy -= P.gravity * gscale * (1 - lift) * dt;
   if (s.vy < -P.maxFall) s.vy = -P.maxFall;
@@ -182,6 +196,7 @@ export function stepPlayer(s: PlayerState, inp: PlayerInput, world: World, dt: n
   // ---- collide ----
   s.grounded = false;
   resolveWorld(s, world);
+  if (s.grounded && wasAir) s.groundT = 0; // just landed
 
   // safety net: far out of world -> reset (pit deaths are handled by the sim)
   if (s.y < -40) {

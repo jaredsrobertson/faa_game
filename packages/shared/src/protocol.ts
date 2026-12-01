@@ -6,10 +6,6 @@ import type { MatchConfig } from './match';
 import { TUNING } from './tuning';
 
 export const MAX_PLAYERS = 10;
-export const PALETTE = [
-  0xff8a3d, 0x5c9ded, 0x7bc47f, 0xe0627a, 0xb48be0,
-  0xf2c94c, 0x4fc1c9, 0xe88a4f, 0x9aa0a6, 0xd977c4,
-];
 export const BOT_NAMES = ['Dusty', 'Gusty', 'Musty', 'Tooty', 'Rusty', 'Fumes', 'Whiffy', 'Stinky', 'Breezy', 'Puffy'];
 
 export interface RosterEntry {
@@ -34,6 +30,7 @@ export type JoinMsg =
 export type ClientMsg =
   | JoinMsg
   | { t: 'leave' }
+  | { t: 'ping'; n: number }
   | { t: 'chat'; text: string }
   | { t: 'ready'; v: boolean }
   | { t: 'config'; config: Partial<MatchConfig> }
@@ -46,7 +43,7 @@ const r = (v: number) => Math.round(v * 1000) / 1000;
 
 const r2 = (v: number) => Math.round(v * 100) / 100;
 
-// [x,y,z,vx,vy,vz,yaw,flags,hp,bar,respawnT,eggT,chiliT,stunT,kills,deaths,megaReqT,lastDamager,fartAcc,team,turdCd,slipT,slipKind,protT,streak]
+// [x,y,z,vx,vy,vz,yaw,flags,hp,bar,respawnT,eggT,chiliT,stunT,kills,deaths,megaReqT,lastDamager,fartAcc,team,turdCd,slipT,slipKind,protT,streak,hop,groundT]
 export function packPlayer(p: SimPlayer): number[] {
   const ph = p.phys;
   const fl = (ph.grounded ? 1 : 0) | (p.alive ? 2 : 0) | (p.farting ? 4 : 0) | (p.gone ? 8 : 0);
@@ -54,7 +51,7 @@ export function packPlayer(p: SimPlayer): number[] {
     r(ph.x), r(ph.y), r(ph.z), r2(ph.vx), r2(ph.vy), r2(ph.vz), Math.round(ph.yaw * 1e4) / 1e4, fl,
     r2(p.hp), r2(p.bar), r2(p.respawnT), r2(p.eggT), r2(p.chiliT), r(p.stunT),
     p.kills, p.deaths, r(p.megaReqT), p.lastDamager, r(p.fartAcc), p.team,
-    r2(p.turdCd), r(p.slipT), p.slipKind, r2(p.protT), p.streak,
+    r2(p.turdCd), r(p.slipT), p.slipKind, r2(p.protT), p.streak, r(ph.hop), r(Math.min(ph.groundT, 1)),
   ];
 }
 
@@ -75,6 +72,7 @@ export function unpackPlayer(a: number[], p: SimPlayer): void {
   p.team = a[19];
   p.turdCd = a[20]; p.slipT = a[21]; p.slipKind = a[22];
   p.protT = a[23]; p.streak = a[24];
+  ph.hop = a[25] ?? 0; ph.groundT = a[26] ?? 1;
 }
 
 export function packTurd(t: Turd): number[] {
@@ -130,7 +128,7 @@ export function unpackInput(m: Record<string, unknown>): { seq: number; inp: Pla
   return {
     seq: s,
     inp: {
-      forward: clampAxis(f), strafe: clampAxis(st), yaw: y,
+      forward: clampAxis(f), strafe: clampAxis(st), yaw: Math.max(-1e4, Math.min(1e4, y)),
       jump: !!(b & 1), fart: !!(b & 2), mega: !!(b & 4), turd: !!(b & 8),
     },
   };

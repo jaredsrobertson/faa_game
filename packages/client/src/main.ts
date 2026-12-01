@@ -4,7 +4,7 @@ import type { World } from '../../shared/src/world';
 import { puffRadius, puffStrength, type SimEvent, type DeathCause, type PickupKind } from '../../shared/src/sim';
 import { sampleField } from '../../shared/src/gasfield';
 import type { PlayerInput } from '../../shared/src/physics';
-import { MODE_NAMES, MODE_DEFAULTS, defaultConfig, bountyHolder, type Mode, type MatchConfig, type Results } from '../../shared/src/match';
+import { MODE_NAMES, MODE_DEFAULTS, defaultConfig, type Mode, type MatchConfig, type Results } from '../../shared/src/match';
 import { TEAM_COLORS, TEAM_NAMES, faceColor } from '../../shared/src/face';
 import type { JoinMsg } from '../../shared/src/protocol';
 import { Input } from './input';
@@ -63,6 +63,9 @@ function resize(): void {
   cam.updateProjectionMatrix();
 }
 window.addEventListener('resize', resize);
+// GPU reset / laptop sleep: let three.js rebuild its state instead of leaving a dead canvas
+canvas.addEventListener('webglcontextlost', (e) => e.preventDefault());
+canvas.addEventListener('webglcontextrestored', () => { resize(); });
 resize();
 
 const gas = new GasMesh(scene);
@@ -599,12 +602,14 @@ function at(x: number, z: number, range = 35): Pos {
   const d = Math.hypot(dx, dz);
   scratchPos.vol = Math.max(0, 1 - d / range);
   scratchPos.pan = d < 0.5 ? 0 : ((dx * Math.cos(input.yaw) - dz * Math.sin(input.yaw)) / d) * 0.8;
-  return { ...scratchPos };
+  return scratchPos; // shared scratch: use it before the next call
 }
+const HERE: Pos = { vol: 1, pan: 0 };
 const atPlayer = (s: GameSource, id: number, range = 35): Pos => {
-  if (id === s.me) return { vol: 1, pan: 0 };
+  if (id === s.me) return HERE;
   const p = s.players[id];
-  return p ? at(p.phys.x, p.phys.z, range) : { vol: 0, pan: 0 };
+  if (!p) { scratchPos.vol = 0; scratchPos.pan = 0; return scratchPos; }
+  return at(p.phys.x, p.phys.z, range);
 };
 
 let deathText = '';
@@ -692,6 +697,7 @@ function handleEvents(s: GameSource, events: SimEvent[]): void {
         break;
       case 'slip': {
         audio.squish(atPlayer(s, e.id), e.kind !== 1);
+        { const sp = s.players[e.id].phys; fx.splat(sp.x, sp.y - TUNING.player.radius + 0.1, sp.z, e.kind !== 1); }
         const who = s.players[e.by]?.name ?? 'someone';
         const how = e.kind === 1 ? 'went skating' : 'landed on their butt';
         if (e.id === s.me) feed(`You stepped in ${who}'s turd and ${e.kind === 1 ? 'went skating' : 'fell on your butt'}`, true);
@@ -735,18 +741,33 @@ function showDamageDir(s: GameSource): void {
 }
 
 let lastCount = -1;
+// DOM writes are the slow part of a HUD: remember what each element shows and skip no-ops
+const shown = new Map<HTMLElement, string>();
+function put(el: HTMLElement, v: string, html = false): void {
+  if (shown.get(el) === v) return;
+  shown.set(el, v);
+  if (html) el.innerHTML = v; else el.textContent = v;
+}
+function width(el: HTMLElement, pct: number): void {
+  const v = `${Math.round(pct * 2) / 2}%`;
+  if (shown.get(el) === v) return;
+  shown.set(el, v);
+  el.style.width = v;
+}
+
 function updateHud(s: GameSource, dt: number): void {
   const me = s.players[s.me];
   const m = s.match, cfg = s.config;
-  hpFill.style.width = `${me.hp}%`;
-  fartFill.style.width = `${me.bar}%`;
+  width(hpFill, me.hp);
+  width(fartFill, me.bar);
   fartBar.classList.toggle('ready', me.bar >= 100);
-  scoreEl.textContent = cfg.mode === 'lss' ? `ROUNDS ${m.roundWins[s.me] ?? 0}  K ${me.kills}` : `K ${me.kills}   D ${me.deaths}`;
+  put(scoreEl, cfg.mode === 'lss' ? `ROUNDS ${m.roundWins[s.me] ?? 0}  K ${me.kills}` : `K ${me.kills}   D ${me.deaths}`);
   const net = netOf(s);
   if (net) {
-    const humans = s.players.filter((p) => !p.gone && !p.isBot).length;
-    roomEl.textContent = `room ${net.code} · ${humans} human${humans === 1 ? '' : 's'} · ${Math.round(net.rtt * 1000)} ms`;
-  } else roomEl.textContent = '';
+    let humans = 0;
+    for (const p of s.players) if (!p.gone && !p.isBot) humans++;
+    put(roomEl, `room ${net.code} · ${humans} human${humans === 1 ? '' : 's'} · ${Math.round(net.rtt * 1000)} ms`);
+  } else put(roomEl, '');
 
   // match bar
   const live = s.players.filter((p) => !p.gone);
@@ -765,7 +786,7 @@ function updateHud(s: GameSource, dt: number): void {
       bar = `${fmtTime(m.phase === 'playing' ? m.t : cfg.timeLimit)} · leader ${esc(top?.name ?? '-')} ${top?.kills ?? 0}/${cfg.killLimit}`;
     }
   }
-  if (matchBar.innerHTML !== bar) matchBar.innerHTML = bar;
+  put(matchBar, bar, true);
 
   // countdown beeps
   if (m.phase === 'countdown') {
@@ -784,18 +805,16 @@ function updateHud(s: GameSource, dt: number): void {
 
   // special (Q)
   const sp = specialEl;
-  if (me.turdCd <= 0) { sp.textContent = 'Q · TURD READY'; sp.classList.add('ready'); }
-  else { sp.textContent = `TURD ${Math.ceil(me.turdCd)}s`; sp.classList.remove('ready'); }
+  put(sp, me.turdCd <= 0 ? 'Q · TURD READY' : `TURD ${Math.ceil(me.turdCd)}s`);
+  sp.classList.toggle('ready', me.turdCd <= 0);
 
-  const buffs: string[] = [];
-  if (me.eggT > 0) buffs.push(`<span class="buff egg">EGG ${me.eggT.toFixed(0)}s</span>`);
-  if (me.chiliT > 0) buffs.push(`<span class="buff chili">CHILI ${me.chiliT.toFixed(0)}s</span>`);
-  buffsEl.innerHTML = buffs.join('');
+  put(buffsEl, (me.eggT > 0 ? `<span class="buff egg">EGG ${me.eggT.toFixed(0)}s</span>` : '')
+    + (me.chiliT > 0 ? `<span class="buff chili">CHILI ${me.chiliT.toFixed(0)}s</span>` : ''), true);
 
   const spectating = !me.alive && cfg.mode === 'lss' && m.phase !== 'warmup' && m.phase !== 'results';
   if (!me.alive && !spectating && m.phase !== 'results' && !me.gone) {
     deathEl.classList.remove('hidden');
-    deathEl.innerHTML = `${esc(deathText || 'Spawning')}<br><small>respawning in ${Math.max(0, me.respawnT).toFixed(1)}</small>`;
+    put(deathEl, `${esc(deathText || 'Spawning')}<br><small>respawning in ${Math.max(0, me.respawnT).toFixed(1)}</small>`, true);
   } else deathEl.classList.add('hidden');
 
   ringWarn.classList.toggle('on', m.ring > 0 && me.alive && Math.hypot(me.phys.x, me.phys.z) > m.ring);
@@ -805,12 +824,12 @@ function updateHud(s: GameSource, dt: number): void {
   if (showBoard) {
     const lss = cfg.mode === 'lss';
     const rows = [...live].sort((a, b) => (lss ? (m.roundWins[b.id] ?? 0) - (m.roundWins[a.id] ?? 0) : 0) || b.kills - a.kills || a.deaths - b.deaths);
-    boardEl.innerHTML = `<div class="row head"><span>${MODE_NAMES[cfg.mode]}</span><span>${lss ? 'RND' : ''}</span><span>K</span><span>D</span></div>` +
+    put(boardEl, `<div class="row head"><span>${MODE_NAMES[cfg.mode]}</span><span>${lss ? 'RND' : ''}</span><span>K</span><span>D</span></div>` +
       rows.map((p) => {
         const color = p.team >= 0 ? TEAM_COLORS[p.team] : faceColor(s.faces[p.id]);
         const tag = p.isBot ? ' <em>bot</em>' : net?.dc[p.id] ? ' <em>reconnecting</em>' : '';
         return `<div class="row${p.id === s.me ? ' mine' : ''}${p.team >= 0 ? ` t${p.team}` : ''}"><span><i style="background:${hex(color)}"></i>${esc(p.name)}${tag}</span><span>${lss ? m.roundWins[p.id] ?? 0 : ''}</span><span>${p.kills}</span><span>${p.deaths}</span></div>`;
-      }).join('');
+      }).join(''), true);
   }
 
   const next = document.getElementById('nextin');
@@ -829,6 +848,9 @@ function drainChat(net: NetGame): void {
   }
 }
 
+// tab hidden: the frame loop stops, so silence every looping voice (otherwise farts drone on)
+document.addEventListener('visibilitychange', () => { if (document.hidden) audio.stopAll(); });
+
 // ---------- loop ----------
 let last = performance.now();
 let clock = 0;
@@ -842,6 +864,7 @@ let frameAvg = 16;
 let resT = 0;
 const speedEl = $('speedlines'), vignetteEl = $('vignette');
 const frameEvents: SimEvent[] = [];
+const farD: number[] = [], farSort: number[] = [];
 const gasSample = { d: 0, top: 0, surf: 0, owner: -1 };
 const idle = (): PlayerInput => ({ forward: 0, strafe: 0, yaw: input.yaw, jump: false });
 const sample = (): PlayerInput => (input.active && document.activeElement !== chatInput && !killcam.active ? input.sample() : idle());
@@ -892,7 +915,7 @@ function frame(now: number): void {
 
   if (!s || !ensureBuilt(s)) {
     centerEl.textContent = net?.status === 'connecting' ? 'connecting…' : '';
-    matchBar.textContent = '';
+    put(matchBar, '', true);
     turdMeshes.update([], clock);
     renderer.render(scene, cam);
     return;
@@ -916,17 +939,20 @@ function frame(now: number): void {
   const me = s.players[s.me];
   const live = phase === 'playing' || phase === 'sudden';
 
-  const farters = s.players
-    .filter((p) => p.alive && p.farting)
-    .map((p) => ({ id: p.id, d: Math.hypot(p.phys.x - me.phys.x, p.phys.z - me.phys.z) }))
-    .sort((x, y) => x.d - y.d)
-    .slice(0, 8);
+  // fart voices: the 8 nearest farters (no allocations)
+  let nFar = 0;
   for (const p of s.players) {
-    const f = farters.find((q) => q.id === p.id);
-    audio.setFarting(p.id, !!f && (input.active || s.online), f ? (p.id === s.me ? { vol: 1, pan: 0 } : at(p.phys.x, p.phys.z)) : undefined);
+    if (!p.alive || !p.farting) { farD[p.id] = Infinity; continue; }
+    farD[p.id] = Math.hypot(p.phys.x - me.phys.x, p.phys.z - me.phys.z);
+    nFar++;
+  }
+  let cut = Infinity;
+  if (nFar > 8) { farSort.length = 0; for (const p of s.players) farSort.push(farD[p.id]); farSort.sort((x, y) => x - y); cut = farSort[7]; }
+  for (const p of s.players) {
+    const on = farD[p.id] <= cut && farD[p.id] !== Infinity && (input.active || s.online);
+    audio.setFarting(p.id, on, on ? (p.id === s.me ? HERE : at(p.phys.x, p.phys.z)) : undefined);
   }
 
-  const bounty = live ? bountyHolder(s.players, s.config.mode) : -1;
   const replay = killcam.step(dt);
   if (killcam.active === false && document.body.classList.contains('killcam')) endKillcam();
 
@@ -946,7 +972,10 @@ function frame(now: number): void {
     }
     mesh.setColor(p.team >= 0 ? TEAM_COLORS[p.team] : faceColor(s.faces[i]));
     mesh.setVisible(visible);
-    mesh.setStatus(!replay && p.alive && p.protT > 0, i === bounty);
+    mesh.setStatus(!replay && p.alive && p.protT > 0);
+    // sliding on a turd leaves a brown skid mark
+    if (!replay && p.alive && p.slipKind === 1 && p.phys.grounded) fx.skid(i, rp.x, rp.y - TUNING.player.radius, rp.z);
+    else fx.endSkid(i);
     mesh.update(rp.x, rp.y, rp.z, yaw, p.phys.vx, p.phys.vz, p.phys.grounded, dt, s.world, cam.position, slip);
     mesh.setHp(p.hp / TUNING.hp.max);
   }

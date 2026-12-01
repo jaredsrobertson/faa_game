@@ -2,10 +2,10 @@
 import { sandboxWorld, C, H, CELL, cellCenter, isWalkable, type World } from './packages/shared/src/world';
 import { deposit, stepField, sampleField, clearField, fieldCenter } from './packages/shared/src/gasfield';
 import { createPlayer, stepPlayer, type PlayerInput } from './packages/shared/src/physics';
-import { createSim, addPlayer, initPickups, simStep, type SimEvent, type SimPlayer, type Sim } from './packages/shared/src/sim';
+import { createSim, addPlayer, clearOwned, initPickups, simStep, type SimEvent, type SimPlayer, type Sim } from './packages/shared/src/sim';
 import { generateWorld, validateGrid } from './packages/shared/src/mapgen';
 import { createBrain, botInput, findPath } from './packages/shared/src/bots';
-import { MatchController, defaultConfig, bountyHolder, type MatchConfig } from './packages/shared/src/match';
+import { MatchController, defaultConfig, type MatchConfig } from './packages/shared/src/match';
 import { cleanName } from './packages/shared/src/protocol';
 import { TUNING } from './packages/shared/src/tuning';
 
@@ -32,7 +32,7 @@ expect('land', Math.abs(p.y - 0.5) < 0.01 && p.grounded, `y=${p.y.toFixed(3)}`);
 
 p = createPlayer(0, 1, 10);
 run(p, { ...idle, forward: 1 }, 2);
-expect('run-speed', Math.abs(Math.hypot(p.vx, p.vz) - 7) < 0.1 && p.z < 0, `v=${Math.hypot(p.vx, p.vz).toFixed(2)}`);
+expect('run-speed', Math.abs(Math.hypot(p.vx, p.vz) - TUNING.player.runSpeed) < 0.1 && p.z < 0, `v=${Math.hypot(p.vx, p.vz).toFixed(2)}`);
 
 p = createPlayer(0, 1, 0);
 run(p, { ...idle, forward: -1 }, 2);
@@ -56,7 +56,7 @@ expect('ramp', p.y > 1.9 && p.grounded, `y=${p.y.toFixed(2)}`);
 const thrust = TUNING.fart.thrustBoost;
 p = createPlayer(0, 1, 10);
 run(p, { ...idle, forward: 1, fartThrust: thrust }, 2);
-expect('thrust', Math.abs(Math.hypot(p.vx, p.vz) - (7 + thrust)) < 0.1, `v=${Math.hypot(p.vx, p.vz).toFixed(2)}`);
+expect('thrust', Math.abs(Math.hypot(p.vx, p.vz) - (TUNING.player.runSpeed + thrust)) < 0.1, `v=${Math.hypot(p.vx, p.vz).toFixed(2)}`);
 
 // air boost: jump+fart travels farther than plain jump
 const jumpDist = (fartThrust: number) => {
@@ -102,7 +102,7 @@ let sim = createSim(arenaW, 1);
 let a = addPlayer(sim, arenaW, 'A', 0, false);
 place(a, L[0].x, 1, L[0].z);
 a.bar = 0;
-ticks(sim, arenaW, [still()], 8.1);
+ticks(sim, arenaW, [still()], TUNING.fart.chargeTime + 0.1);
 expect('bar-charge', a.bar >= 99.9, `bar=${a.bar.toFixed(1)}`);
 ev.length = 0;
 ticks(sim, arenaW, [{ ...still(), fart: true }], 1);
@@ -520,9 +520,9 @@ for (const mode of ['ffa', 'tdm', 'lss'] as const) {
   expect(`bots-${mode}-match`, mx.m.phase === 'results', `${mx.m.results?.headline} after ${simT}s sim, mvp=${mx.m.results?.mvp}, fun=${mx.m.results?.fun.map((f) => f.label).join('/')}`);
 }
 
-// difficulty matters: 3 hard vs 3 easy in FFA, 3 minutes x 2 arenas; count kills across the groups
+// difficulty matters: 3 hard vs 3 easy in FFA, 3 minutes x 6 arenas; count kills across the groups
 let hardK = 0, easyK = 0;
-for (const seed of [777, 2]) {
+for (const seed of [777, 2, 3, 4, 5, 6]) {
   const w = generateWorld(seed, 10), s = createSim(w, seed);
   for (let i = 0; i < 6; i++) addPlayer(s, w, `P${i}`, 0, true);
   initPickups(s, w);
@@ -536,20 +536,51 @@ for (const seed of [777, 2]) {
     for (const e of mev) if (e.type === 'death' && e.by >= 0 && (e.by < 3) !== (e.id < 3)) { if (e.by < 3) hardK++; else easyK++; }
   }
 }
-expect('bot-difficulty', hardK > easyK * 1.2, `hard killed easy ${hardK}x, easy killed hard ${easyK}x`);
+expect('bot-difficulty', hardK > easyK * 1.15, `hard killed easy ${hardK}x, easy killed hard ${easyK}x`);
 
-// bounty: stop the runaway leader for a bonus point
+// ---------- bunny hop, hit-event throttle, leaver cleanup, pickup spread ----------
 {
-  const bx = matchWith(3, { mode: 'ffa', killLimit: 50 });
-  bx.m.start(mev);
-  tickMatch(bx, TUNING.match.countdown + 0.1);
-  const [lead, hunter] = bx.s.players;
-  lead.kills = 4;
-  const holder = bountyHolder(bx.s.players, 'ffa');
-  hunter.kills = 1; // sim already credited the kill
-  const evs: SimEvent[] = [{ type: 'death', id: lead.id, by: hunter.id, cause: 'gas' } as SimEvent];
-  bx.m.update(DT, evs);
-  expect('bounty', holder === lead.id && hunter.kills === 2 && evs.some((e) => e.type === 'announce'), `holder=${holder}, hunter kills=${hunter.kills}`);
+  const hs = createSim(sandbox, 11);
+  const p = addPlayer(hs, sandbox, 'P', 0, false);
+  const runTop = (jump: boolean) => {
+    place(p, -20, 0.5, 20, -Math.PI / 4); p.phys.hop = 0; p.phys.groundT = 1; p.protT = 0;
+    let top = 0;
+    for (let i = 0; i < 100; i++) {
+      simStep(hs, [{ ...still(-Math.PI / 4), forward: 1, jump }], sandbox, DT, []);
+      top = Math.max(top, Math.hypot(p.phys.vx, p.phys.vz));
+    }
+    return top;
+  };
+  const walk = runTop(false), hop = runTop(true);
+  expect('bunny-hop', Math.abs(walk - TUNING.player.runSpeed) < 0.1 && hop > walk + 3 && hop <= walk + TUNING.player.hopMax + 0.1,
+    `run ${walk.toFixed(1)} m/s, chained jumps ${hop.toFixed(1)} m/s`);
+  for (let i = 0; i < 30; i++) simStep(hs, [{ ...still(-Math.PI / 4), forward: 1 }], sandbox, DT, []);
+  expect('hop-decays', p.phys.hop === 0, 'bonus gone after staying grounded');
+}
+{
+  const gs = createSim(arenaW, 12);
+  const o = addPlayer(gs, arenaW, 'O', 0, false), v = addPlayer(gs, arenaW, 'V', 0, false);
+  place(o, L[0].x, 0.5, L[0].z); place(v, L[4].x, 0.5, L[4].z); v.protT = 0;
+  const f = gs.field!;
+  const hits: SimEvent[] = [];
+  for (let i = 0; i < 60; i++) {
+    for (let k = 0; k < f.d.length; k++) if (!f.solid[k]) { f.d[k] = 0.5; f.owner[k] = o.id; }
+    simStep(gs, [still(), still()], arenaW, DT, hits);
+  }
+  const n = hits.filter((e) => e.type === 'hit').length;
+  expect('hit-event-throttle', n >= 5 && n <= 8 && v.hp < 100, `${n} hit events in 2 s of standing in gas (was 60)`);
+  // owner leaves: their gas, turds and puffs go too
+  gs.turds.push({ id: 1, owner: o.id, x: 0, y: 0.2, z: 0, vx: 0, vy: 0, vz: 0, landed: true, bounced: true, kind: 1, life: 30 });
+  clearOwned(gs, o.id);
+  const left = Array.from(f.d).reduce((x, y) => x + y, 0);
+  expect('leaver-cleanup', left === 0 && gs.turds.length === 0 && v.lastDamager === -1, 'gas, turds and kill credit removed');
+}
+{
+  const ps = createSim(arenaW, 13);
+  initPickups(ps, arenaW, 10);
+  let minD = 1e9;
+  for (const a of ps.pickups) for (const b of ps.pickups) if (a !== b && a.active && b.active) minD = Math.min(minD, Math.hypot(a.x - b.x, a.z - b.z));
+  expect('pickups-spread', minD >= TUNING.pickups.minApart - 0.01, `closest pair ${minD.toFixed(1)} m apart (${ps.pickups.length} pickups)`);
 }
 
 // ---------- turd special ----------

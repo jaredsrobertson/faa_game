@@ -67,9 +67,6 @@ export class KillCam {
     return this.frames[i];
   }
 
-  // progress 0..1 (for the HUD)
-  get progress(): number { return Math.min(1, (this.play - this.start) / Math.max(0.01, this.end - this.start)); }
-
   static pose(fr: PoseFrame, i: number): { x: number; y: number; z: number; yaw: number; visible: boolean; slip: number } | null {
     const o = i * PS;
     if (o + PS > fr.p.length) return null;

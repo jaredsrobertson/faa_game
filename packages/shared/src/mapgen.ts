@@ -21,7 +21,7 @@ function emptyGrid(n: number): Grid {
 }
 
 export function generateWorld(seed: number, players: number): World {
-  const n = players <= 4 ? 16 : 24;
+  const n = players <= 4 ? 18 : 28; // 45 m / 70 m arenas
   const rng = mulberry32(seed);
   const fourWay = rng() < 0.5;
   for (let attempt = 0; attempt < 80; attempt++) {

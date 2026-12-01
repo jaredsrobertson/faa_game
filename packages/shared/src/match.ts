@@ -103,18 +103,6 @@ export const isLivePhase = (p: Phase): boolean => p === 'warmup' || p === 'playi
 
 export const gravityScale = (cfg: MatchConfig): number => (cfg.lowGravity ? TUNING.mutators.lowGravity : 1);
 
-// The runaway leader carries a bounty: worth an extra point to whoever stops them.
-export function bountyHolder(players: SimPlayer[], mode: Mode): number {
-  if (mode === 'lss') return -1;
-  let best: SimPlayer | null = null, second = 0;
-  for (const p of players) {
-    if (p.gone) continue;
-    if (!best || p.kills > best.kills) { if (best) second = Math.max(second, best.kills); best = p; }
-    else second = Math.max(second, p.kills);
-  }
-  if (!best || best.kills < TUNING.match.bountyKills || best.kills - second < 2) return -1;
-  return best.id;
-}
 
 export class MatchController implements MatchView {
   phase: Phase = 'warmup';
@@ -228,16 +216,6 @@ export class MatchController implements MatchView {
           const k = e.by >= 0 ? this.sim.players[e.by] : undefined;
           const v = this.sim.players[e.id];
           if (k && k.team >= 0 && k.team !== v.team) this.teamScore[k.team]++;
-          // bounty: the victim was running away with it (killer's kill already counted, so compare pre-kill)
-          if (k && cfg.mode !== 'lss' && v.kills >= TUNING.match.bountyKills) {
-            let others = 0;
-            for (const o of this.active()) if (o !== v) others = Math.max(others, o === k ? o.kills - 1 : o.kills);
-            if (v.kills - others >= 2) {
-              if (cfg.mode === 'tdm' && k.team >= 0) this.teamScore[k.team]++;
-              else k.kills++;
-              this.say(events, `${k.name} CLAIMED THE BOUNTY ON ${v.name}`, true, [k.id, v.id]);
-            }
-          }
         }
 
         if (this.phase === 'sudden') {

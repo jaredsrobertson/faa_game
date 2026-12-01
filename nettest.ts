@@ -115,7 +115,7 @@ async function main(): Promise<void> {
   const out = { x: 0, y: 0, z: 0, yaw: 0 };
   B.g.pos(0, out);
   const remoteErr = Math.hypot(out.x - sa.phys.x, out.z - sa.phys.z);
-  expect('remote-interp', remoteErr < 0.1 && serverMoved < Math.hypot(sa.phys.x - s0.x, sa.phys.z - s0.z), `B sees A within ${remoteErr.toFixed(3)}m, A moved ${Math.hypot(sa.phys.x - s0.x, sa.phys.z - s0.z).toFixed(1)}m`);
+  expect('remote-interp', remoteErr < 0.1 + drift * 3 && serverMoved < Math.hypot(sa.phys.x - s0.x, sa.phys.z - s0.z), `B sees A within ${remoteErr.toFixed(3)}m, A moved ${Math.hypot(sa.phys.x - s0.x, sa.phys.z - s0.z).toFixed(1)}m`);
 
   // ---------- combat: place B 2.5 m behind A (A faces -Z) ----------
   const g = room.world.grid!;
@@ -123,7 +123,8 @@ async function main(): Promise<void> {
   for (let z = 2; z < g.n - 3 && cell < 0; z++) {
     for (let x = 2; x < g.n - 2; x++) {
       const i = z * g.n + x;
-      if ([i, i + g.n, i + 2 * g.n, i - g.n].every((c) => g.type[c] === C.Floor)) { cell = i; break; }
+      // open, hazard-free floor (no fans, pads or slick) three cells wide
+      if ([i, i + g.n, i + 2 * g.n, i - g.n].every((c) => [c - 1, c, c + 1].every((k) => g.type[k] === C.Floor && g.haz[k] === 0))) { cell = i; break; }
     }
   }
   const ca = cellCenter(g, cell), cb = cellCenter(g, cell + g.n);
@@ -324,6 +325,42 @@ async function main(): Promise<void> {
   expect('room-create-limit', refused.g.status === 'error' && /too many rooms/.test(refused.g.statusText), `${made.filter((m) => m.g.status === 'live').length} created, then: ${refused.g.statusText}`);
   for (const m of made) m.g.dispose();
   await s3.close();
+
+  // ---------- hardening: gzip page, foreign origins refused, floods dropped, ping ----------
+  {
+    const fs = await import('node:fs'); const os = await import('node:os'); const path = await import('node:path');
+    const html = path.join(os.tmpdir(), `faa-test-${process.pid}.html`);
+    fs.writeFileSync(html, '<!doctype html>' + 'fart '.repeat(20000));
+    const s5 = await startServer({ port: 0, htmlPath: html });
+    const base = `http://127.0.0.1:${s5.port}`;
+    const res = await fetch(base + '/', { headers: { 'accept-encoding': 'gzip' } });
+    const body = await res.text();
+    const etag = res.headers.get('etag') ?? '';
+    const again = await fetch(base + '/', { headers: { 'if-none-match': etag } });
+    expect('page-compressed', res.headers.get('content-encoding') === 'gzip' && body.length > 100000 && again.status === 304, `gzip + etag, revisit = ${again.status}`);
+    const tryOpen = (headers: Record<string, string>) => new Promise<boolean>((done) => {
+      const w = new WebSocket(`ws://127.0.0.1:${s5.port}/ws`, { headers });
+      w.on('open', () => { w.close(); done(true); });
+      w.on('error', () => done(false));
+    });
+    const foreign = await tryOpen({ origin: 'https://evil.example' });
+    const own = await tryOpen({ origin: `http://127.0.0.1:${s5.port}` });
+    expect('origin-check', !foreign && own, `foreign site ${foreign ? 'accepted' : 'refused'}, own page ${own ? 'accepted' : 'refused'}`);
+    const flood = new WebSocket(`ws://127.0.0.1:${s5.port}/ws`);
+    const dropped = await new Promise<boolean>((done) => {
+      flood.on('open', () => { for (let i = 0; i < 400; i++) flood.send('{"t":"ping","n":1}'); });
+      flood.on('close', () => done(true));
+      flood.on('error', () => {});
+      setTimeout(() => done(false), 2000);
+    });
+    expect('flood-dropped', dropped, 'socket closed after 400 messages in a burst');
+    const P = await connect(`ws://127.0.0.1:${s5.port}/ws`, { t: 'create', name: 'Pinger', bots: 0 });
+    await run([P], 2.5);
+    expect('ping', P.g.rtt > 0.1 && P.g.rtt < 0.2, `${(P.g.rtt * 1000).toFixed(0)} ms on a ${ONE_WAY_MS * 2} ms link`);
+    P.g.dispose();
+    await s5.close();
+    fs.unlinkSync(html);
+  }
 
   // ---------- bandwidth: full public room (1 human + 9 bots) ----------
   const s4 = await startServer({ port: 0 });

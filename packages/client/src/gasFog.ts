@@ -105,15 +105,12 @@ void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }
 const FOG_FS = /* glsl */ `
 precision highp float;
 precision highp sampler3D;
-#include <packing>
 varying vec2 vUv;
 uniform sampler2D tDepth;
 uniform mat4 uProjInv;
 uniform mat4 uCamWorld;
-uniform float uNear, uFar;
 uniform float uYMin, uYMax;
 uniform int uSteps;
-uniform float uFrame;
 ${FIELD_GLSL}
 
 // interleaved gradient noise: stable per pixel, so a still view doesn't shimmer
@@ -249,7 +246,7 @@ export class GasFog {
   private quadScene = new THREE.Scene();
   private quadCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
   private yMax = 4;
-  private frameNo = 0;
+  private hasGas = false;
 
   // low path
   private sheet: THREE.Mesh | null = null;
@@ -261,8 +258,8 @@ export class GasFog {
       uniforms: {
         ...this.uniforms,
         tDepth: { value: null }, uProjInv: { value: new THREE.Matrix4() }, uCamWorld: { value: new THREE.Matrix4() },
-        uNear: { value: 0.1 }, uFar: { value: 300 }, uYMin: { value: -1.6 }, uYMax: { value: 4 },
-        uSteps: { value: 24 }, uFrame: { value: 0 },
+        uYMin: { value: -1.6 }, uYMax: { value: 4 },
+        uSteps: { value: 24 },
       },
     });
     this.compMat = new THREE.ShaderMaterial({
@@ -314,10 +311,12 @@ export class GasFog {
     this.uniforms.uTeams.value = teams ? 1 : 0;
     if (!f || !this.fieldTex || f.n !== this.n) return;
     const data = this.fieldData, inv = 255 / G.maxDensity;
+    let any = false;
     for (let i = 0; i < f.d.length; i++) {
       const o = i * 4, dd = f.solid[i] ? 0 : f.d[i];
       const d = dd < G.minDensity ? 0 : dd;
       data[o] = Math.min(255, Math.round(d * inv));
+      if (d > 0) any = true;
       // walls count as floor height so gas never appears to climb onto them at cell edges
       const surf = f.solid[i] ? 0 : f.surf[i];
       data[o + 1] = Math.round(Math.min(1, Math.max(0, (surf + SURF_OFS) / SURF_RANGE)) * 255);
@@ -329,7 +328,8 @@ export class GasFog {
       }
       data[o + 2] = b; data[o + 3] = a;
     }
-    this.fieldTex.needsUpdate = true;
+    if (any || this.hasGas) this.fieldTex.needsUpdate = true; // nothing to upload while the arena is clear
+    this.hasGas = any;
   }
 
   private ensureTargets(): void {
@@ -341,7 +341,7 @@ export class GasFog {
       this.sceneRT?.dispose();
       this.sceneRT = new THREE.WebGLRenderTarget(w, h, {
         type: THREE.HalfFloatType,
-        samples: this.quality === 'high' ? 4 : 0,
+        samples: 4,
         depthTexture: new THREE.DepthTexture(w, h, THREE.UnsignedIntType),
       });
     }
@@ -366,15 +366,15 @@ export class GasFog {
     u.tDepth.value = sceneRT.depthTexture;
     u.uProjInv.value.copy(cam.projectionMatrixInverse);
     u.uCamWorld.value.copy(cam.matrixWorld);
-    u.uNear.value = cam.near; u.uFar.value = cam.far;
     u.uYMax.value = this.yMax;
     u.uSteps.value = this.quality === 'high' ? 28 : 18;
-    u.uFrame.value = this.frameNo = (this.frameNo + 1) % 64;
-    this.quad.material = this.fogMat;
     r.setRenderTarget(fogRT);
     r.setClearColor(0x000000, 0);
     r.clear(true, false, false);
-    r.render(this.quadScene, this.quadCam);
+    if (this.hasGas) { // no gas anywhere: skip the raymarch entirely
+      this.quad.material = this.fogMat;
+      r.render(this.quadScene, this.quadCam);
+    }
 
     this.compMat.uniforms.tScene.value = sceneRT.texture;
     this.compMat.uniforms.tFog.value = fogRT.texture;

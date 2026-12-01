@@ -22,7 +22,7 @@ import { DEFAULT_FACE, type Face } from '../../shared/src/face';
 import type { GameSource, RenderPos } from './game';
 
 const DT = TUNING.tickDt;
-const INTERP = 0.12;      // s remote players are shown in the past (snapshots arrive at 15 Hz)
+const INTERP = TUNING.net.interp; // s remote players are shown in the past
 const FIELD_RATE = 8;     // 1/s how fast the shown gas field eases toward the server's
 const SNAP_DIST = 3;      // m: bigger corrections snap instead of fading
 const ERR_DECAY = 12;     // 1/s: how fast prediction errors fade
@@ -77,7 +77,10 @@ export class NetGame implements GameSource {
   results: Results | null = null;
   readonly chat: ChatLine[] = [];   // drained by the UI
 
-  rtt = 0;
+  rtt = 0;   // s round trip, measured with dedicated pings
+  private pingN = 0;
+  private pingAt = 0;
+  private pingT = 0;
   lastError = 0;
 
   private sock: SocketLike;
@@ -161,6 +164,10 @@ export class NetGame implements GameSource {
       case 'room': this.room = m.room as RoomInfo; this.roomVersion++; this.applyGravity(); return;
       case 'snap': return this.onSnap(m);
       case 'results': this.results = m.results as Results; return;
+      case 'pong': {
+        if (Number(m.n) === this.pingN) { const v = (this.now() - this.pingAt) / 1000; this.rtt = this.rtt ? this.rtt + (v - this.rtt) * 0.3 : v; }
+        return;
+      }
       case 'map': return this.setWorld(Number(m.seed), Number(m.mapPlayers));
       case 'chat': {
         const id = Number(m.id);
@@ -339,8 +346,6 @@ export class NetGame implements GameSource {
     const bx = p.phys.x, by = p.phys.y, bz = p.phys.z;
     const wasAlive = p.alive;
 
-    const acked = this.pending.find((e) => e.seq === ack);
-    if (acked) this.rtt += ((this.now() - acked.sentAt) / 1000 - this.rtt) * 0.2;
 
     unpackPlayer(a, p);
     this.pending = this.pending.filter((e) => e.seq > ack);
@@ -379,6 +384,9 @@ export class NetGame implements GameSource {
       return;
     }
     if (!this.ready || this.status !== 'live' || this.sock.readyState !== 1) return;
+
+    this.pingT -= dt;
+    if (this.pingT <= 0) { this.pingT = 1; this.pingAt = this.now(); this.send({ t: 'ping', n: ++this.pingN }); }
 
     this.clock += dt;
     const drift = this.latestServerTime - this.clock;

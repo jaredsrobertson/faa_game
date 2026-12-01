@@ -5,11 +5,16 @@ import { TUNING } from '../../shared/src/tuning';
 const RING_GEO = new THREE.RingGeometry(0.82, 1, 48).rotateX(-Math.PI / 2);
 const DOME_GEO = new THREE.SphereGeometry(1, 24, 12, 0, Math.PI * 2, 0, Math.PI / 2);
 const BIT_GEO = new THREE.IcosahedronGeometry(0.09, 0);
-const BIT_MAT = new THREE.MeshLambertMaterial({ color: 0x7a8a34 });
+const BIT_MAT = new THREE.MeshLambertMaterial({ color: 0xffffff });
+const GAS_BIT = new THREE.Color(0x9bb81e), BROWN = new THREE.Color(0x5a3414);
+const STREAK_GEO = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
+const MAX_STREAKS = 240;
+const STREAK_LIFE = 9; // s
 const MAX_BITS = 160;
 
 interface Wave { ring: THREE.Mesh; dome: THREE.Mesh; t: number; }
-interface Bit { x: number; y: number; z: number; vx: number; vy: number; vz: number; t: number; }
+interface Bit { x: number; y: number; z: number; vx: number; vy: number; vz: number; t: number; brown: boolean; }
+interface Streak { x: number; y: number; z: number; yaw: number; len: number; w: number; t: number; }
 
 export class Effects {
   private group = new THREE.Group();
@@ -20,13 +25,73 @@ export class Effects {
   private q = new THREE.Quaternion();
   private p = new THREE.Vector3();
   private s = new THREE.Vector3();
+  private streaks: Streak[] = [];
+  private streakMesh: THREE.InstancedMesh;
+  private streakAlpha: THREE.InstancedBufferAttribute;
+  private lastStreak = new Map<number, { x: number; z: number }>();
+  private yAxis = new THREE.Vector3(0, 1, 0);
+  private q2 = new THREE.Quaternion();
 
   constructor(scene: THREE.Scene) {
     scene.add(this.group);
     this.bitMesh = new THREE.InstancedMesh(BIT_GEO, BIT_MAT, MAX_BITS);
     this.bitMesh.frustumCulled = false;
     this.bitMesh.count = 0;
+    this.bitMesh.setColorAt(0, GAS_BIT);
     this.group.add(this.bitMesh);
+
+    // skid marks: flat brown quads on the floor, fading out
+    const geo = STREAK_GEO.clone();
+    this.streakAlpha = new THREE.InstancedBufferAttribute(new Float32Array(MAX_STREAKS), 1);
+    geo.setAttribute('aAlpha', this.streakAlpha);
+    const mat = new THREE.MeshBasicMaterial({ color: 0x4a2a10, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 });
+    mat.onBeforeCompile = (sh) => {
+      sh.vertexShader = sh.vertexShader
+        .replace('#include <common>', '#include <common>\nattribute float aAlpha;\nvarying float vAlpha;\nvarying vec2 vSUv;')
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvAlpha = aAlpha;\nvSUv = uv;');
+      sh.fragmentShader = sh.fragmentShader
+        .replace('#include <common>', '#include <common>\nvarying float vAlpha;\nvarying vec2 vSUv;')
+        .replace('vec4 diffuseColor = vec4( diffuse, opacity );',
+          'float edge = smoothstep(0.0, 0.3, vSUv.x) * smoothstep(1.0, 0.7, vSUv.x);\nvec4 diffuseColor = vec4( diffuse, opacity * vAlpha * edge );');
+    };
+    this.streakMesh = new THREE.InstancedMesh(geo, mat, MAX_STREAKS);
+    this.streakMesh.frustumCulled = false;
+    this.streakMesh.count = 0;
+    this.streakMesh.renderOrder = 1;
+    this.group.add(this.streakMesh);
+  }
+
+  // brown splash: slipped on a turd
+  splat(x: number, y: number, z: number, big: boolean): void {
+    const n = big ? 26 : 12;
+    for (let i = 0; i < n; i++) {
+      const a = Math.random() * Math.PI * 2, sp = (big ? 2 : 1.2) + Math.random() * (big ? 5 : 3);
+      this.addBit({ x, y, z, vx: Math.cos(a) * sp, vy: 2.5 + Math.random() * (big ? 5 : 3), vz: Math.sin(a) * sp, t: 0, brown: true });
+    }
+    // a blotch where it happened
+    for (let i = 0; i < (big ? 5 : 2); i++) {
+      this.addStreak(x + (Math.random() - 0.5) * 0.7, y, z + (Math.random() - 0.5) * 0.7, Math.random() * 6.28, 0.5 + Math.random() * 0.5, 0.5 + Math.random() * 0.4);
+    }
+  }
+
+  // call every frame for a sphere that is sliding on a turd: lays a skid mark behind it
+  skid(id: number, x: number, floorY: number, z: number): void {
+    const last = this.lastStreak.get(id);
+    if (!last) { this.lastStreak.set(id, { x, z }); return; }
+    const dx = x - last.x, dz = z - last.z, d = Math.hypot(dx, dz);
+    if (d < 0.35) return;
+    if (d < 3) this.addStreak((x + last.x) / 2, floorY, (z + last.z) / 2, Math.atan2(dx, dz), d * 1.15, 0.42);
+    last.x = x; last.z = z;
+  }
+  endSkid(id: number): void { this.lastStreak.delete(id); }
+
+  private addBit(b: Bit): void {
+    if (this.bits.length < MAX_BITS) this.bits.push(b);
+    else this.bits[(Math.random() * MAX_BITS) | 0] = b;
+  }
+  private addStreak(x: number, y: number, z: number, yaw: number, len: number, w: number): void {
+    if (this.streaks.length >= MAX_STREAKS) this.streaks.shift();
+    this.streaks.push({ x, y: y + 0.02, z, yaw, len, w, t: 0 });
   }
 
   mega(x: number, y: number, z: number): void {
@@ -44,9 +109,7 @@ export class Effects {
     w.ring.visible = w.dome.visible = true;
     for (let i = 0; i < 28; i++) {
       const a = Math.random() * Math.PI * 2, sp = 5 + Math.random() * 7;
-      const bit = { x, y: y - 0.2, z, vx: Math.cos(a) * sp, vy: 3 + Math.random() * 6, vz: Math.sin(a) * sp, t: 0 };
-      if (this.bits.length < MAX_BITS) this.bits.push(bit);
-      else this.bits[(Math.random() * MAX_BITS) | 0] = bit;
+      this.addBit({ x, y: y - 0.2, z, vx: Math.cos(a) * sp, vy: 3 + Math.random() * 6, vz: Math.sin(a) * sp, t: 0, brown: false });
     }
   }
 
@@ -54,6 +117,9 @@ export class Effects {
     for (const w of this.waves) { w.t = 1; w.ring.visible = w.dome.visible = false; }
     this.bits.length = 0;
     this.bitMesh.count = 0;
+    this.streaks.length = 0;
+    this.streakMesh.count = 0;
+    this.lastStreak.clear();
   }
 
   update(dt: number): void {
@@ -79,9 +145,29 @@ export class Effects {
       this.p.set(b.x, b.y, b.z);
       this.s.setScalar(1.2 * (1 - b.t / 1.1) + 0.2);
       this.m4.compose(this.p, this.q, this.s);
+      this.bitMesh.setColorAt(n, b.brown ? BROWN : GAS_BIT);
       this.bitMesh.setMatrixAt(n++, this.m4);
     }
+    if (this.bitMesh.instanceColor) this.bitMesh.instanceColor.needsUpdate = true;
     this.bitMesh.count = n;
     this.bitMesh.instanceMatrix.needsUpdate = true;
+
+    if (this.streaks.length || this.streakMesh.count) {
+      while (this.streaks.length && this.streaks[0].t > STREAK_LIFE) this.streaks.shift();
+      const al = this.streakAlpha.array as Float32Array;
+      for (let i = 0; i < this.streaks.length; i++) {
+        const st = this.streaks[i];
+        st.t += dt;
+        this.p.set(st.x, st.y, st.z);
+        this.q2.setFromAxisAngle(this.yAxis, st.yaw);
+        this.s.set(st.w, 1, st.len);
+        this.m4.compose(this.p, this.q2, this.s);
+        this.streakMesh.setMatrixAt(i, this.m4);
+        al[i] = 0.85 * Math.min(1, (STREAK_LIFE - st.t) / 3);
+      }
+      this.streakMesh.count = this.streaks.length;
+      this.streakMesh.instanceMatrix.needsUpdate = true;
+      this.streakAlpha.needsUpdate = true;
+    }
   }
 }
