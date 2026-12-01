@@ -1,7 +1,7 @@
 // Deterministic player physics. No dependencies, no three.js.
 // Runs identically in browser (prediction / solo sim) and Node (server).
 import { TUNING } from './tuning';
-import { H, cellAt, cellSurface, type World, type Ramp } from './world';
+import { H, cellAt, cellSurface, sandHeight, type World, type Ramp } from './world';
 
 export interface PlayerInput {
   forward: number;      // -1..1, + = toward facing
@@ -63,6 +63,7 @@ export function groundHeightAt(world: World, x: number, z: number, belowY: numbe
     const h = rampHeightAt(r, x, z);
     if (h <= belowY + 0.01 && h > g) g = h;
   }
+  if (g === 0) g = sandHeight(world, x, z); // lumpy sand on the arena floor
   return g;
 }
 
@@ -85,6 +86,15 @@ export function resolveWorld(s: PlayerState, world: World): void {
       else if (m === dr) { s.x = rp.maxX + 0.01; if (s.vx < 0) s.vx = 0; }
       else if (m === db) { s.z = rp.minZ - 0.01; if (s.vz > 0) s.vz = 0; }
       else { s.z = rp.maxZ + 0.01; if (s.vz < 0) s.vz = 0; }
+    }
+  }
+  // lumpy sand: ride the lumps (and stick to them going downhill, so you stay grounded)
+  if (s.y - r < 0.6 && s.y - r > -0.2) {
+    const sh = sandHeight(world, s.x, s.z);
+    if (sh > 0 && s.y - r < sh + (s.vy <= 0.5 ? 0.16 : 0)) {
+      s.y = sh + r;
+      if (s.vy < 0) s.vy = 0;
+      s.grounded = true;
     }
   }
   for (let pass = 0; pass < 3; pass++) {

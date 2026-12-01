@@ -128,7 +128,7 @@ export function botInput(sim: Sim, world: World, me: SimPlayer, b: Brain, dt: nu
     const want = (k: PickupKind): number => {
       if (k === 'pill') return me.hp < 45 ? 30 : 0;
       if (k === 'bean') return me.bar < 45 ? 14 : 0;
-      if (k === 'box') return me.special ? 0 : 10;
+      if (k === 'box') return me.special || b.diff === 0 ? 0 : 10;
       if (k === 'egg') return me.eggT > 0 ? 0 : 9;
       return me.chiliT > 0 ? 0 : 9; // chili
     };
@@ -284,6 +284,7 @@ export function botInput(sim: Sim, world: World, me: SimPlayer, b: Brain, dt: nu
   }
 
   // specials home on their own: throw as soon as someone is in reach
-  const special = me.special > 0 && !!tgt && tDist < 30;
+  // (easy bots only bother with boxes half the time and throw late)
+  const special = me.special > 0 && !!tgt && tDist < (b.diff === 0 ? 8 : 30);
   return { forward, strafe, yaw: b.yaw, jump, fart, mega, turd, special, pitch: 0.15 };
 }

@@ -1,5 +1,5 @@
 // Headless tests: physics, combat, mapgen, pickups, pits, bots.
-import { sandboxWorld, C, H, CELL, cellCenter, isWalkable, type World } from './packages/shared/src/world';
+import { sandboxWorld, C, H, CELL, SAND_H, sandHeight, cellCenter, isWalkable, type World } from './packages/shared/src/world';
 import { deposit, stepField, sampleField, clearField, fieldCenter, fieldIndex } from './packages/shared/src/gasfield';
 import { createPlayer, stepPlayer, type PlayerInput } from './packages/shared/src/physics';
 import { createSim, addPlayer, clearOwned, initPickups, simStep, type SimEvent, type SimPlayer, type Sim } from './packages/shared/src/sim';
@@ -558,6 +558,42 @@ expect('bot-difficulty', hardK > easyK * 1.05, `hard killed easy ${hardK}x, easy
   simStep(ts, [still(), null], sandbox, DT, []);
   while (v1.slipKind !== 0 && t < 3) { simStep(ts, [still(), null], sandbox, DT, []); t += DT; maxY = Math.max(maxY, v1.phys.y); }
   expect('slip-one-second', Math.abs(t - TUNING.turd.fallTime) < 0.07 && maxY > 0.9, `control back after ${t.toFixed(2)} s, hopped to ${maxY.toFixed(2)} m`);
+}
+
+// ---------- floors: 2-3 materials, lumpy sand you ride over ----------
+{
+  let sandy: World | null = null, mixes = 0;
+  for (let k = 1; k <= 30; k++) {
+    const w = generateWorld(k * 3331, 10), g = w.grid!;
+    const kinds = new Set(Array.from(g.floor));
+    if (kinds.size >= 2 && kinds.size <= 3) mixes++;
+    if (!sandy && g.sandW.some((v) => v === 1)) sandy = w;
+  }
+  expect('floor-mix', mixes === 30 && !!sandy, `${mixes}/30 arenas mix 2-3 floor types`);
+  const g = sandy!.grid!, m = g.n + 1;
+  let ci = -1;
+  for (let i = 0; i < g.sandW.length - m - 1 && ci < 0; i++) if (g.sandW[i] && g.sandW[i + 1] && g.sandW[i + m] && g.sandW[i + m + 1]) ci = i;
+  const x0 = g.origin + (ci % m) * CELL, z0 = g.origin + Math.floor(ci / m) * CELL;
+  let lo = 9, hi = -9;
+  for (let a = 0; a <= 10; a++) for (let b = 0; b <= 10; b++) { const h = sandHeight(sandy!, x0 + a * 0.25, z0 + b * 0.25); lo = Math.min(lo, h); hi = Math.max(hi, h); }
+  expect('sand-lumps', lo >= 0 && hi <= SAND_H + 1e-9 && hi - lo > 0.08, `heights ${lo.toFixed(2)}..${hi.toFixed(2)} m`);
+  // roll across it: stays grounded, follows the lumps, never sinks or launches
+  const p = createPlayer(x0 + 0.2, 0.5 + SAND_H, z0 + 1.25);
+  let air = 0, worst = 0;
+  for (let i = 0; i < 8; i++) {
+    stepPlayer(p, { ...idle, yaw: -Math.PI / 2, forward: 1 }, sandy!, DT);
+    if (i > 1 && !p.grounded) air++;
+    worst = Math.max(worst, Math.abs(p.y - 0.5 - sandHeight(sandy!, p.x, p.z)));
+  }
+  expect('sand-ride', air === 0 && worst < 0.02 && p.x > x0 + 1, `grounded all the way, max gap ${worst.toFixed(3)} m`);
+  // borders are flat: no step between sand and its neighbours
+  let edge = 0;
+  for (let i = 0; i < g.n * g.n; i++) {
+    if (g.floor[i] === 2) continue;
+    const c = cellCenter(g, i);
+    edge = Math.max(edge, sandHeight(sandy!, c.x, c.z));
+  }
+  expect('sand-edges-flat', edge === 0, 'non-sand cells are flat');
 }
 
 // ---------- special attacks ----------

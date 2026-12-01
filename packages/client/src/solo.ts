@@ -28,7 +28,8 @@ export class SoloGame implements GameSource {
   private alpha = 1;
   private startEvents: SimEvent[] = [];
 
-  constructor(readonly seed: number, readonly config: MatchConfig, name: string, face: Face) {
+  // free: no match — just the arena (and any bots), forever
+  constructor(readonly seed: number, readonly config: MatchConfig, name: string, face: Face, readonly free = false) {
     const n = config.bots + 1;
     this.world = generateWorld(seed, n);
     this.sim = createSim(this.world, seed);
@@ -42,7 +43,7 @@ export class SoloGame implements GameSource {
     initPickups(this.sim, this.world);
     this.brains = this.sim.players.map((p) => (p.isBot ? createBrain(p.phys.yaw, config.difficulty) : null));
     this.ctl = new MatchController(this.sim, this.world, config);
-    this.ctl.start(this.startEvents);
+    if (free) this.ctl.warmup(); else this.ctl.start(this.startEvents);
     this.prev = this.sim.players.map((p) => ({ x: p.phys.x, y: p.phys.y, z: p.phys.z }));
   }
 

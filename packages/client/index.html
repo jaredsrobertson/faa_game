@@ -223,6 +223,20 @@
   .slot.ready { border-color: #d9a066; box-shadow: 0 0 10px rgba(217,160,102,.7); }
   #specslot.ready { border-color: #ff6a5a; box-shadow: 0 0 12px rgba(255,90,70,.85); animation: megapulse .6s infinite alternate; }
   #specslot img { display: none; } #specslot.ready img { display: block; }
+  .barlabel { position: absolute; left: 8px; top: 0; font: bold 10px/15px var(--mono); letter-spacing: 1.5px; color: #fff; text-shadow: 0 1px 2px rgba(0,0,0,.8); }
+  #fartbar.ready .barlabel { opacity: 0; }
+  #lobbybtn { position: fixed; top: 52px; left: 50%; transform: translateX(-50%); z-index: 6; font: bold 13px var(--mono); letter-spacing: 1px; color: #fff; background: rgba(12,22,40,.75); border: 1px solid var(--gold); border-radius: 8px; padding: 6px 14px; cursor: pointer; }
+  body.title #lobbybtn, body.overlay-up #lobbybtn { display: none; }
+  #lobbybtn small { opacity: .65; margin-left: 6px; }
+  /* shared match setup module (solo + lobby): modes stacked left, description right, option lines under */
+  .cfg { width: min(560px, 90vw); }
+  .modepick { display: grid; grid-template-columns: 190px 1fr; gap: 12px; margin-bottom: 10px; }
+  .modepick .modes { display: flex; flex-direction: column; gap: 7px; }
+  #overlay .modepick .modes button { width: 100%; text-align: left; padding: 8px 12px; font-size: 13px; }
+  .modeinfo { background: rgba(0,0,0,.28); border: 1px solid rgba(255,255,255,.16); border-radius: 10px; padding: 10px 14px; text-align: left; }
+  .modeinfo b { display: block; font: 400 20px/1.1 var(--display); letter-spacing: 1px; color: var(--gold); margin-bottom: 6px; }
+  .modeinfo p { margin: 0; font-size: 13px; line-height: 1.5; opacity: .9; }
+  .modeinfo small { display: block; margin-top: 8px; opacity: .6; font-size: 11px; }
   .howto { max-width: 640px; font-size: 13px; }
   .howto .keys { display: grid; grid-template-columns: auto 1fr; gap: 6px 14px; align-items: center; }
   .howto kbd { font: bold 12px var(--mono); background: rgba(255,255,255,.14); border: 1px solid rgba(255,255,255,.4); border-bottom-width: 3px; border-radius: 6px; padding: 2px 9px; text-align: center; white-space: nowrap; }
@@ -249,12 +263,13 @@
 <div id="hitmark"></div>
 <div id="pops"></div>
 <div id="killcam" class="hud-text hidden"></div>
+<button id="lobbybtn" class="hidden">&#9776; LOBBY <small>ESC</small></button>
 <div id="hint" class="hud-text hidden">WASD move &middot; hold LEFT CLICK to fart &middot; RIGHT CLICK mega (full bar) &middot; SPACE jump, hold to bunny hop &middot; Q turd &middot; E special</div>
 <div id="board" class="board hidden"></div>
 <div id="hud">
   <div id="buffs"></div>
-  <div class="bar" id="hpbar"><div class="fill" id="hpfill"></div></div>
-  <div class="bar" id="fartbar"><div class="fill" id="fartfill"></div><div id="megatext">MEGA READY</div></div>
+  <div class="bar" id="hpbar"><div class="fill" id="hpfill"></div><span class="barlabel">HP</span></div>
+  <div class="bar" id="fartbar"><div class="fill" id="fartfill"></div><span class="barlabel">FART</span><div id="megatext">MEGA FART READY</div></div>
   <div id="slots">
     <div class="slot" id="turdslot"><img id="turdicon" alt=""><span class="cd" id="turdcd"></span><kbd>Q</kbd></div>
     <div class="slot" id="specslot"><img id="specicon" alt=""><kbd>E</kbd></div>
@@ -278,19 +293,7 @@
 
   <div id="solosetup" class="section">
     <h2>SOLO</h2>
-    <div class="panel section">
-      <div class="label">mode</div>
-      <div class="row" id="modebtns">
-        <button data-mode="ffa">FREE-FOR-ALL</button><button data-mode="tdm">TEAMS</button><button data-mode="lss">LAST SPHERE</button>
-      </div>
-      <div id="modedesc" style="opacity:.7;font-size:12px"></div>
-      <div class="label">bots</div>
-      <div class="row"><button class="small" id="botminus">&minus;</button><span class="num" id="botcount">5</span><button class="small" id="botplus">+</button></div>
-      <div class="label">bot skill</div>
-      <div class="row" id="diffbtns"><button class="small" data-diff="0">EASY</button><button class="small" data-diff="1">NORMAL</button><button class="small" data-diff="2">HARD</button></div>
-      <div class="label">mutator</div>
-      <div class="row"><button class="small" id="lowgrav">LOW GRAVITY</button></div>
-    </div>
+    <div id="solocfg" class="panel"></div>
     <div class="row"><button class="primary" id="startsolo">START</button><button data-go="back">BACK</button></div>
   </div>
 

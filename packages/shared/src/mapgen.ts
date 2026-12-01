@@ -1,7 +1,7 @@
 // Seeded, mirrored arena generator. Same seed -> identical World on every machine.
 import { mulberry32 } from './rng';
 import {
-  C, H, CELL, FAN_HEIGHT, canStep, cellCenter, isWalkable, makeBox, fenceBoxes,
+  C, H, FLOOR, CELL, FAN_HEIGHT, canStep, cellCenter, isWalkable, makeBox, fenceBoxes,
   type Box, type Fan, type Grid, type Ramp, type Rect, type V3, type World,
 } from './world';
 import { TUNING } from './tuning';
@@ -17,6 +17,7 @@ function emptyGrid(n: number): Grid {
     rdx: new Int8Array(N), rdz: new Int8Array(N),
     rlo: new Float32Array(N), rhi: new Float32Array(N),
     haz: new Uint8Array(N), hdx: new Int8Array(N), hdz: new Int8Array(N),
+    floor: new Uint8Array(N), sandW: new Uint8Array((n + 1) * (n + 1)), sandPhase: 0,
   };
 }
 
@@ -233,10 +234,39 @@ function bfs(g: Grid, start: number, reverse: boolean): number {
   return count;
 }
 
+// Floor materials: 2-3 of concrete / grass / sand in big patches, mirrored like the layout.
+// Uses its own random stream so arena layouts don't depend on it.
+function paintFloors(g: Grid, seed: number): void {
+  const rng = mulberry32((seed ^ 0xf100d) >>> 0);
+  const n = g.n, mid = (n - 1) / 2;
+  const all = [FLOOR.Concrete, FLOOR.Grass, FLOOR.Sand].sort(() => rng() - 0.5);
+  const mats = rng() < 0.45 ? all : all.slice(0, 2);
+  // Voronoi patches in the folded quadrant (|x|, |z|): symmetric on every map type
+  const sites = Array.from({ length: mats.length + 2 + Math.floor(rng() * 2) }, (_, k) => ({ x: rng() * mid, z: rng() * mid, m: mats[k % mats.length] }));
+  for (let z = 0; z < n; z++) for (let x = 0; x < n; x++) {
+    const ax = Math.abs(x - mid), az = Math.abs(z - mid);
+    let best = sites[0], bd = Infinity;
+    for (const s of sites) { const d = (s.x - ax) ** 2 + (s.z - az) ** 2; if (d < bd) { bd = d; best = s; } }
+    g.floor[z * n + x] = best.m;
+  }
+  // lumps only where all four cells around a corner are plain open sand
+  const open = (x: number, z: number) => {
+    if (x < 0 || z < 0 || x >= n || z >= n) return false;
+    const i = z * n + x;
+    return g.floor[i] === FLOOR.Sand && g.type[i] === C.Floor && g.haz[i] === H.None;
+  };
+  const m = n + 1;
+  for (let z = 0; z <= n; z++) for (let x = 0; x <= n; x++) {
+    g.sandW[z * m + x] = open(x - 1, z - 1) && open(x, z - 1) && open(x - 1, z) && open(x, z) ? 1 : 0;
+  }
+  g.sandPhase = rng() * 6.283;
+}
+
 function buildWorld(g: Grid, seed: number, rng: () => number): World {
   const n = g.n, o = g.origin, S = -o;
   const wx = (x: number) => o + x * CELL;
   const boxes: Box[] = [];
+  paintFloors(g, seed);
 
   // floor strips (row runs of non-pit cells)
   for (let z = 0; z < n; z++) {

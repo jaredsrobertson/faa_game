@@ -638,6 +638,8 @@ export function startServer(opts: ServerOptions): Promise<GameServer> {
         }
         case 'start': {
           if (!isHost || room!.match.phase !== 'warmup') return;
+          // everyone else has to be ready first (the host starting counts as the host being ready)
+          if (room!.slots.some((sl, i) => sl.human && sl.client && i !== room!.host && !sl.ready)) return;
           room!.startMatch();
           return;
         }

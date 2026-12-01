@@ -244,14 +244,7 @@ function refreshMenu(): void {
   seedEl.classList.toggle('hidden', inTitle);
   document.body.classList.toggle('overlay-up', !input.active);
 
-  for (const b of $('modebtns').querySelectorAll<HTMLElement>('button')) b.classList.toggle('on', b.dataset.mode === solo.mode);
-  for (const b of $('diffbtns').querySelectorAll<HTMLElement>('button')) b.classList.toggle('on', Number(b.dataset.diff) === solo.difficulty);
-  $('botcount').textContent = String(solo.bots);
-  $('lowgrav').classList.toggle('on', !!solo.lowGravity);
-  $('lowgrav').textContent = solo.lowGravity ? 'LOW GRAVITY: ON' : 'LOW GRAVITY: OFF';
-  $('modedesc').textContent = solo.mode === 'lss'
-    ? `${MODE_NAMES[solo.mode]} · best of ${solo.rounds}, no respawns, stench ring closes`
-    : `${MODE_NAMES[solo.mode]} · ${solo.mode === 'tdm' ? 'team' : 'first to'} ${solo.killLimit} kills or ${fmtTime(solo.timeLimit)}`;
+  if (panel === 'solosetup') renderSolo();
 
   const net = netOf(src);
   $('netroom').textContent = net ? `room ${net.code}` : '';
@@ -308,25 +301,78 @@ window.addEventListener('keydown', (e) => {
 });
 
 const saveSolo = () => store.set('faa.solo', JSON.stringify(solo));
-$('modebtns').addEventListener('click', (e) => {
-  const m = (e.target as HTMLElement).dataset.mode as Mode | undefined;
-  if (!m) return;
-  solo.mode = m;
-  Object.assign(solo, MODE_DEFAULTS[m]);
-  saveSolo(); refreshMenu();
+// ---------- match setup module (shared by the solo screen and the online lobby) ----------
+const MODE_INFO: Record<string, { name: string; blurb: string }> = {
+  free: { name: 'FREE PLAY', blurb: 'No score, no clock, no pressure. Explore the arena, practice bunny hops and fart boosts, find the gaps in the fence. Bring bots if you want something to gas.' },
+  ffa: { name: 'FREE-FOR-ALL', blurb: 'Every sphere for itself. If it moves, gas it. First to the kill limit wins, or whoever has stunk up the most when the clock runs out.' },
+  tdm: { name: 'TEAMS', blurb: 'Red versus Blue. Your team\'s gas can\'t hurt you, so crop-dust in formation. First team to the kill limit takes it.' },
+  lss: { name: 'LAST SPHERE STANDING', blurb: 'One life per round, no respawns. A ring of stench closes in until a single sphere is left breathing. Win the most rounds.' },
+};
+function configHtml(cfg: MatchConfig, o: { modes: string[]; sel: string; editable: boolean; online: boolean }): string {
+  const dis = o.editable ? '' : ' disabled';
+  const btn = (act: string, label: string, on = false) => `<button class="small${on ? ' on' : ''}" data-act="${act}"${dis}>${label}</button>`;
+  const stepper = (k: string, label: string, value: string) =>
+    `<div class="line"><span>${label}</span><span>${btn(`${k}:-1`, '&minus;')} <span class="num">${value}</span> ${btn(`${k}:1`, '+')}</span></div>`;
+  const free = o.sel === 'free';
+  const info = MODE_INFO[o.sel];
+  const rules = free ? 'no limits' : cfg.mode === 'lss' ? `best of ${cfg.rounds} · ${fmtTime(cfg.timeLimit)} rounds`
+    : `${cfg.mode === 'tdm' ? 'team ' : ''}first to ${cfg.killLimit} · ${fmtTime(cfg.timeLimit)}`;
+  return `<div class="cfg">
+    <div class="modepick">
+      <div class="modes">${o.modes.map((m) => `<button class="${m === o.sel ? 'on' : ''}" data-act="mode:${m}"${dis}>${MODE_INFO[m].name}</button>`).join('')}</div>
+      <div class="modeinfo"><b>${info.name}</b><p>${info.blurb}</p><small>${rules}</small></div>
+    </div>
+    ${free ? '' : cfg.mode === 'lss' ? stepper('rounds', 'Best of', String(cfg.rounds)) : stepper('kills', cfg.mode === 'tdm' ? 'Team kill limit' : 'Kill limit', String(cfg.killLimit))}
+    ${free ? '' : stepper('time', cfg.mode === 'lss' ? 'Round time' : 'Time limit', fmtTime(cfg.timeLimit))}
+    ${o.online ? stepper('maxp', 'Max players', String(cfg.maxPlayers)) : ''}
+    ${stepper('bots', 'Bots', String(cfg.bots))}
+    <div class="line"><span>Bot skill</span><span>${['EASY', 'NORMAL', 'HARD'].map((n, i) => btn(`diff:${i}`, n, cfg.difficulty === i)).join(' ')}</span></div>
+    <div class="line"><span>Low gravity</span><span>${btn('lowgrav', cfg.lowGravity ? 'ON' : 'OFF', cfg.lowGravity)}</span></div>
+    ${o.online && o.editable ? '<div class="line"><span>Arena</span><span><button class="small" data-act="newmap">NEW ARENA</button></span></div>' : ''}
+  </div>`;
+}
+// a click in the module -> the config change it means (null: not a config button)
+function configPatch(cfg: MatchConfig, act: string, minBots: number): Partial<MatchConfig> | null {
+  const [k, v] = act.split(':');
+  const d = Number(v);
+  switch (k) {
+    case 'mode': return v === 'free' ? null : { mode: v as Mode, ...(v !== cfg.mode ? MODE_DEFAULTS[v as Mode] : {}) };
+    case 'kills': return { killLimit: step(KILL_STEPS[cfg.mode], cfg.killLimit, d) };
+    case 'time': return { timeLimit: step(TIME_STEPS, cfg.timeLimit, d) };
+    case 'rounds': return { rounds: step(ROUND_STEPS, cfg.rounds, d) };
+    case 'maxp': return { maxPlayers: Math.max(2, Math.min(10, cfg.maxPlayers + d)) };
+    case 'bots': return { bots: Math.max(minBots, Math.min(9, cfg.bots + d)) };
+    case 'diff': return { difficulty: d };
+    case 'lowgrav': return { lowGravity: !cfg.lowGravity };
+  }
+  return null;
+}
+
+// solo: free play keeps its own bot count (default 0)
+const freePlay = (() => {
+  try { return { on: false, bots: 0, ...JSON.parse(store.get('faa.free') ?? '{}') } as { on: boolean; bots: number }; } catch { return { on: false, bots: 0 }; }
+})();
+const soloCfg = (): MatchConfig => ({ ...solo, bots: freePlay.on ? freePlay.bots : Math.max(1, solo.bots) });
+function renderSolo(): void {
+  $('solocfg').innerHTML = configHtml(soloCfg(), { modes: ['free', 'ffa', 'tdm', 'lss'], sel: freePlay.on ? 'free' : solo.mode, editable: true, online: false });
+}
+$('solocfg').addEventListener('click', (e) => {
+  const act = (e.target as HTMLElement).closest<HTMLElement>('[data-act]')?.dataset.act;
+  if (!act) return;
+  if (act.startsWith('mode:')) freePlay.on = act === 'mode:free';
+  const p = configPatch(soloCfg(), act, freePlay.on ? 0 : 1);
+  if (p) {
+    if (freePlay.on && p.bots !== undefined) { freePlay.bots = p.bots; delete p.bots; }
+    Object.assign(solo, p);
+  }
+  saveSolo();
+  store.set('faa.free', JSON.stringify(freePlay));
+  renderSolo();
 });
-$('diffbtns').addEventListener('click', (e) => {
-  const d = (e.target as HTMLElement).dataset.diff;
-  if (d === undefined) return;
-  solo.difficulty = Number(d); saveSolo(); refreshMenu();
-});
-$('botminus').addEventListener('click', () => { solo.bots = Math.max(1, solo.bots - 1); saveSolo(); refreshMenu(); });
-$('botplus').addEventListener('click', () => { solo.bots = Math.min(9, solo.bots + 1); saveSolo(); refreshMenu(); });
-$('lowgrav').addEventListener('click', () => { solo.lowGravity = !solo.lowGravity; saveSolo(); refreshMenu(); });
 
 function startSolo(): void {
   seed = (Math.random() * 1e9) | 0;
-  setSource(new SoloGame(seed, { ...solo }, playerName(), creator.face));
+  setSource(new SoloGame(seed, soloCfg(), playerName(), creator.face, freePlay.on));
   input.start();
 }
 function toTitle(): void {
@@ -363,7 +409,7 @@ function goOnline(req: JoinMsg, play: boolean): void {
   else refreshMenu();
 }
 $('quick').addEventListener('click', () => goOnline({ t: 'quick', name: playerName(), face: creator.face }, true));
-$('create').addEventListener('click', () => goOnline({ t: 'create', name: playerName(), face: creator.face, bots: solo.bots }, false));
+$('create').addEventListener('click', () => goOnline({ t: 'create', name: playerName(), face: creator.face, bots: 0 }, false));
 $('join').addEventListener('click', () => {
   const code = codeEl.value.trim().toUpperCase();
   if (code.length !== 5) { menuStatus.textContent = 'room codes are 5 letters'; return; }
@@ -418,33 +464,20 @@ function renderLobby(net: NetGame, force = false): void {
     ].join(' ');
     return `<div class="prow"><i style="background:${hex(faceColor(net.faces[p.id]))}"></i>${esc(p.name)} ${tags}</div>`;
   }).join('');
-  const btn = (act: string, label: string, on = false) => `<button class="small${on ? ' on' : ''}" data-act="${act}"${host ? '' : ' disabled'}>${label}</button>`;
-  const stepper = (k: string, label: string, value: string) =>
-    `<div class="line"><span>${label}</span><span>${btn(`${k}:-1`, '&minus;')} <span class="num">${value}</span> ${btn(`${k}:1`, '+')}</span></div>`;
-  const cfgHtml = `
-    <div class="cfg">
-      <div class="line"><span>Mode</span><span>${(['ffa', 'tdm', 'lss'] as Mode[]).map((m) => btn(`mode:${m}`, m.toUpperCase(), cfg.mode === m)).join(' ')}</span></div>
-      <div style="opacity:.7;font-size:12px;text-align:right">${MODE_NAMES[cfg.mode]}</div>
-      ${cfg.mode === 'lss' ? stepper('rounds', 'Best of', String(cfg.rounds)) : stepper('kills', cfg.mode === 'tdm' ? 'Team kill limit' : 'Kill limit', String(cfg.killLimit))}
-      ${stepper('time', cfg.mode === 'lss' ? 'Round time' : 'Time limit', fmtTime(cfg.timeLimit))}
-      ${stepper('maxp', 'Max players', String(cfg.maxPlayers))}
-      ${stepper('bots', 'Bots', String(cfg.bots))}
-      <div class="line"><span>Bot skill</span><span>${['EASY', 'NORMAL', 'HARD'].map((n, i) => btn(`diff:${i}`, n, cfg.difficulty === i)).join(' ')}</span></div>
-      <div class="line"><span>Low gravity</span><span>${btn('lowgrav', cfg.lowGravity ? 'ON' : 'OFF', cfg.lowGravity)}</span></div>
-      ${host ? '<div class="line"><span></span><button class="small" data-act="newmap">NEW ARENA</button></div>' : ''}
-    </div>`;
+  const cfgHtml = configHtml(cfg, { modes: ['ffa', 'tdm', 'lss'], sel: cfg.mode, editable: host, online: true });
+  const waiting = humans.length - readyCount;
   const meReady = room.ready.includes(net.me);
   lobbyEl.innerHTML = `
     <div class="row">ROOM <span id="roomcode">${esc(net.code)}</span> <button class="small" data-act="copy">COPY INVITE LINK</button></div>
-    <div style="opacity:.7;font-size:12px">friends open the link or type the code &middot; warm up in the arena while you wait</div>
+    <div style="opacity:.7;font-size:12px">friends open the link or type the code &middot; free play in the arena while you wait</div>
     <div class="lobbycols">
       <div><div class="label">players (${live.length}/${cfg.maxPlayers})</div><div class="plist">${rows}</div></div>
       <div><div class="label">match${host ? '' : ' (host decides)'}</div>${cfgHtml}</div>
     </div>
     <div class="row">
-      ${host ? `<button class="primary" data-act="start">START MATCH (${readyCount}/${humans.length} ready)</button>`
+      ${host ? `<button class="primary" data-act="start"${waiting ? ' disabled' : ''}>${waiting ? `WAITING FOR PLAYERS (${readyCount}/${humans.length} ready)` : 'START MATCH'}</button>`
         : `<button class="${meReady ? 'on' : 'primary'}" data-act="ready">${meReady ? 'READY ✓' : 'READY UP'}</button>`}
-      <button data-act="warm">WARM UP</button><button data-act="settings">SETTINGS</button><button data-act="leave">LEAVE</button>
+      <button data-act="warm">FREE PLAY</button><button data-act="settings">OPTIONS</button><button data-act="leave">LEAVE</button>
     </div>
     <div style="opacity:.6;font-size:12px">press ENTER to chat</div>`;
 }
@@ -455,26 +488,22 @@ lobbyEl.addEventListener('click', (e) => {
   if (!b || !net || b.disabled) return;
   const act = b.dataset.act ?? '';
   const cfg = net.room.config;
-  const [k, v] = act.split(':');
-  const d = Number(v);
+  const [k] = act.split(':');
   const patch = (p: Partial<MatchConfig>) => net.send({ t: 'config', config: p });
   switch (k) {
     case 'copy': navigator.clipboard?.writeText(`${location.origin}${location.pathname}?room=${net.code}`).catch(() => { /* blocked */ }); b.textContent = 'LINK COPIED'; return;
     case 'ready': net.send({ t: 'ready', v: !net.room.ready.includes(net.me) }); return;
     case 'start': net.send({ t: 'start' }); input.start(); return;
-    case 'warm': input.start(); return;
+    case 'warm': // roam the arena while waiting: counts as ready
+      if (net.room.host !== net.me && !net.room.ready.includes(net.me)) net.send({ t: 'ready', v: true });
+      input.start();
+      return;
     case 'settings': sub = 'settingspanel'; refreshMenu(); return;
     case 'leave': leaveOnline(); return;
     case 'newmap': net.send({ t: 'newmap' }); return;
-    case 'mode': patch({ mode: v as Mode }); return;
-    case 'kills': patch({ killLimit: step(KILL_STEPS[cfg.mode], cfg.killLimit, d) }); return;
-    case 'time': patch({ timeLimit: step(TIME_STEPS, cfg.timeLimit, d) }); return;
-    case 'rounds': patch({ rounds: step(ROUND_STEPS, cfg.rounds, d) }); return;
-    case 'maxp': patch({ maxPlayers: Math.max(2, Math.min(10, cfg.maxPlayers + d)) }); return;
-    case 'bots': patch({ bots: Math.max(0, Math.min(9, cfg.bots + d)) }); return;
-    case 'diff': patch({ difficulty: d }); return;
-    case 'lowgrav': patch({ lowGravity: !cfg.lowGravity }); return;
   }
+  const p = configPatch(cfg, act, 0);
+  if (p) patch(p);
 });
 
 // ---------- results ----------
@@ -555,7 +584,8 @@ chatInput.addEventListener('keydown', (e) => {
 const hpFill = $('hpfill'), fartFill = $('fartfill'), fartBar = $('fartbar');
 const feedEl = $('feed'), scoreEl = $('score'), deathEl = $('death'), buffsEl = $('buffs');
 const boardEl = $('board'), matchBar = $('matchbar'), bannerEl = $('banner'), spectateEl = $('spectate');
-const ringWarn = $('ringwarn'), dmgDir = $('dmgdir');
+const ringWarn = $('ringwarn'), dmgDir = $('dmgdir'), lobbyBtn = $('lobbybtn');
+lobbyBtn.addEventListener('click', () => input.pause());
 const turdSlot = $('turdslot'), turdCd = $('turdcd'), specSlot = $('specslot'), specIcon = $('specicon') as HTMLImageElement;
 ($('turdicon') as HTMLImageElement).src = iconUrl('turd');
 let shownSpecial = 0;
@@ -830,7 +860,7 @@ function updateHud(s: GameSource, dt: number): void {
   width(hpFill, me.hp);
   width(fartFill, me.bar);
   fartBar.classList.toggle('ready', me.bar >= 100);
-  put(scoreEl, cfg.mode === 'lss' ? `ROUNDS ${m.roundWins[s.me] ?? 0}  K ${me.kills}` : `K ${me.kills}   D ${me.deaths}`);
+  put(scoreEl, m.phase === 'warmup' ? '' : cfg.mode === 'lss' ? `ROUNDS ${m.roundWins[s.me] ?? 0}  K ${me.kills}` : `K ${me.kills}   D ${me.deaths}`);
   const net = netOf(s);
   if (net) {
     let humans = 0;
@@ -841,7 +871,8 @@ function updateHud(s: GameSource, dt: number): void {
   // match bar
   const live = s.players.filter((p) => !p.gone);
   let bar = '';
-  if (m.phase === 'warmup') bar = net && !net.room.isPublic ? 'WARMUP · ESC for lobby' : '';
+  lobbyBtn.classList.toggle('hidden', !(net && !net.room.isPublic && m.phase === 'warmup' && input.active));
+  if (m.phase === 'warmup') bar = net ? (net.room.isPublic ? '' : 'FREE PLAY · waiting for the host to start') : 'FREE PLAY';
   else if (m.phase === 'sudden') bar = `SUDDEN DEATH · ${fmtTime(m.t)}`;
   else if (m.phase === 'playing' || m.phase === 'countdown' || m.phase === 'roundEnd') {
     if (cfg.mode === 'tdm') {
@@ -924,6 +955,11 @@ function drainChat(net: NetGame): void {
     }
   }
 }
+
+// Browsers keep audio locked until the first click or key press anywhere on the page.
+// Unlock on that very first gesture (not only on menu buttons), so the title line-up is heard at once.
+audio.ensure();
+for (const ev of ['pointerdown', 'keydown', 'touchstart'] as const) window.addEventListener(ev, () => audio.ensure(), { capture: true });
 
 // tab hidden: the frame loop stops, so silence every looping voice (otherwise farts drone on)
 document.addEventListener('visibilitychange', () => { if (document.hidden) audio.stopAll(); });

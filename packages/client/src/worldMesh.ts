@@ -2,7 +2,7 @@
 // material) with world-space floor UVs. Hazards get their own small animated meshes.
 import * as THREE from 'three';
 import { toon } from './toon';
-import { CELL, H, FENCE_H, cellCenter, cellSurface, type World, type Box, type Ramp, type BoxKind } from '../../shared/src/world';
+import { CELL, C, H, FLOOR, FENCE_H, cellCenter, cellSurface, sandHeight, type World, type Box, type Ramp, type BoxKind } from '../../shared/src/world';
 import { rampHeightAt } from '../../shared/src/physics';
 import { TUNING } from '../../shared/src/tuning';
 
@@ -20,6 +20,12 @@ export const THEMES: Theme[] = [
   { floor: ['#cfdce6', '#c1cfda'], wall: 0x5c7590, crate: 0xc9764a, chunk: 0x8aa2b8, platform: 0x7b6bd0, ramp: 0xd06a6a, sky: 0xbcd8ec },
 ];
 const FAN_COLOR = 0x3b3f47;
+// [light, dark] checker per floor material. Grass is a deep blue-green: nothing like the gas.
+const FLOOR_COLORS: Record<number, [number, number]> = {
+  [FLOOR.Concrete]: [0x9a9da3, 0x7c7f86],
+  [FLOOR.Grass]: [0x3f9a5a, 0x35894e],
+  [FLOOR.Sand]: [0xe6cf94, 0xd9c083],
+};
 const IRON = 0x2b2f38;
 const SKY_TOP = 0x2f7fe0;
 const BAR_STEP = 0.3; // m between fence bars
@@ -98,19 +104,6 @@ function fence(boxes: Box[], soup: Soup): THREE.Group {
   return g;
 }
 
-function checker(a: string, b: string): THREE.CanvasTexture {
-  const c = document.createElement('canvas');
-  c.width = c.height = 64;
-  const ctx = c.getContext('2d')!;
-  ctx.fillStyle = a; ctx.fillRect(0, 0, 64, 64);
-  ctx.fillStyle = b; ctx.fillRect(0, 0, 32, 32); ctx.fillRect(32, 32, 32, 32);
-  const tex = new THREE.CanvasTexture(c);
-  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
-  tex.magFilter = THREE.NearestFilter;
-  tex.colorSpace = THREE.SRGBColorSpace;
-  return tex;
-}
-
 // growable triangle soup: position, normal, color, uv
 class Soup {
   p: number[] = []; n: number[] = []; c: number[] = []; uv: number[] = [];
@@ -175,12 +168,37 @@ export function buildWorldMeshes(world: World): WorldView {
   // ---- static level: 2 draw calls (checker floor, everything else) ----
   const floor = new Soup(), solid = new Soup();
   for (const b of world.boxes) {
-    if (b.kind === 'floor') floor.box(b, 0xffffff);
+    if (b.kind === 'floor') floor.box(b, 0x6f7278, false); // sides only (pit walls, arena edge); tops are per cell below
     else if (b.kind !== 'fence') solid.box(b, color[b.kind]);
   }
   for (const r of world.ramps) solid.ramp(r, theme.ramp);
   g.add(fence(world.boxes, solid), sky(theme.sky));
-  if (floor.p.length) g.add(floor.mesh(toon({ map: checker(theme.floor[0], theme.floor[1]) })));
+  // floor tops: concrete / grass / sand per cell, two-tone checker; sand is a lumpy little height field
+  const grid0 = world.grid;
+  if (grid0) {
+    const n = grid0.n, SUB = 5;
+    for (let z = 0; z < n; z++) for (let x = 0; x < n; x++) {
+      const i = z * n + x;
+      if (grid0.type[i] === C.Pit) continue;
+      const x0 = grid0.origin + x * CELL, z0 = grid0.origin + z * CELL;
+      const col = FLOOR_COLORS[grid0.floor[i]][(x + z) & 1];
+      const m = n + 1, c = z * m + x;
+      const lumpy = grid0.sandW[c] | grid0.sandW[c + 1] | grid0.sandW[c + m] | grid0.sandW[c + m + 1];
+      if (!lumpy) {
+        floor.quad([x0, 0, z0 + CELL], [x0 + CELL, 0, z0 + CELL], [x0 + CELL, 0, z0], [x0, 0, z0], col);
+        continue;
+      }
+      const d = CELL / SUB;
+      const h = (px: number, pz: number) => sandHeight(world, px, pz);
+      for (let a = 0; a < SUB; a++) for (let b2 = 0; b2 < SUB; b2++) {
+        const xa = x0 + a * d, xb = xa + d, za = z0 + b2 * d, zb = za + d;
+        floor.quad([xa, h(xa, zb), zb], [xb, h(xb, zb), zb], [xb, h(xb, za), za], [xa, h(xa, za), za], col);
+      }
+    }
+  } else {
+    for (const b of world.boxes) if (b.kind === 'floor') floor.quad([b.min.x, 0, b.max.z], [b.max.x, 0, b.max.z], [b.max.x, 0, b.min.z], [b.min.x, 0, b.min.z], 0x8f9298);
+  }
+  if (floor.p.length) g.add(floor.mesh(toon({ vertexColors: true })));
   if (solid.p.length) g.add(solid.mesh(toon({ vertexColors: true })));
 
   // pits: the void below the floor reads as a dark shaft

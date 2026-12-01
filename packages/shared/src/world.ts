@@ -31,6 +31,8 @@ export const FENCE_T = 0.3;    // m collision thickness (bars drawn inside it; f
 
 // cell types (what the cell IS)
 export const C = { Floor: 0, Pit: 1, Crate: 2, Chunk: 3, Platform: 4, Ramp: 5, Fan: 6 } as const;
+// floor material per cell (what the floor is MADE OF). Sand is lumpy.
+export const FLOOR = { Concrete: 0, Grass: 1, Sand: 2 } as const;
 // hazards layered on walkable cells (what the cell DOES)
 export const H = { None: 0, Pad: 1, Slick: 2, Wind: 3 } as const;
 
@@ -46,6 +48,9 @@ export interface Grid {
   haz: Uint8Array;     // H.*
   hdx: Int8Array;      // wind direction
   hdz: Int8Array;
+  floor: Uint8Array;   // FLOOR.* per cell
+  sandW: Uint8Array;   // (n+1)^2 grid corners: 1 where all four cells around are open sand (lumps fade to flat elsewhere)
+  sandPhase: number;   // per-arena offset of the lump pattern
 }
 
 export interface World {
@@ -152,6 +157,26 @@ export function fenceBoxes(S: number, n: number, gaps: boolean[]): Box[] {
     }
   }
   return out;
+}
+
+// Sand lumps: gentle sphere-sized rises, 0..SAND_H above the flat floor, fading to flat at the
+// edge of every sand patch (so ramps, crates, pads and other floors meet it cleanly).
+export const SAND_H = 0.22;
+const SAND_K = 2.2; // rad/m: one lump is ~1.4 m across
+export function sandHeight(world: World, x: number, z: number): number {
+  const g = world.grid;
+  if (!g) return 0;
+  const fx = (x - g.origin) / CELL, fz = (z - g.origin) / CELL;
+  const cx = Math.floor(fx), cz = Math.floor(fz);
+  if (cx < 0 || cz < 0 || cx >= g.n || cz >= g.n) return 0;
+  const m = g.n + 1, i = cz * m + cx;
+  const w00 = g.sandW[i], w10 = g.sandW[i + 1], w01 = g.sandW[i + m], w11 = g.sandW[i + m + 1];
+  if (!(w00 | w10 | w01 | w11)) return 0;
+  const tx = fx - cx, tz = fz - cz;
+  const w = (w00 * (1 - tx) + w10 * tx) * (1 - tz) + (w01 * (1 - tx) + w11 * tx) * tz;
+  const p = g.sandPhase;
+  const nse = Math.sin(x * SAND_K + p) * Math.sin(z * SAND_K * 0.93 + p * 1.7) * 0.7 + Math.sin((x + z) * SAND_K * 0.47 + p * 0.6) * 0.3;
+  return w * SAND_H * (0.5 + 0.5 * nse);
 }
 
 export { box as makeBox };

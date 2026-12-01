@@ -45,7 +45,7 @@ export class Input {
     el.addEventListener('contextmenu', (e) => e.preventDefault());
     window.addEventListener('mousedown', (e) => {
       // anything but menus / chat counts (cursor-steer mode can click over HUD elements)
-      if (!this.active || (e.target as Element | null)?.closest?.('#overlay, #chat')) return;
+      if (!this.active || (e.target as Element | null)?.closest?.('#overlay, #chat, #lobbybtn')) return;
       if (e.button === 0) this.fartHeld = true;
       if (e.button === 2) this.megaLatch = true;
     });
