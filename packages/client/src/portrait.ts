@@ -22,8 +22,8 @@ function setup(): void {
   sun.position.set(2, 4, 3);
   scene.add(sun);
   cam = new THREE.PerspectiveCamera(30, 1, 0.1, 20);
-  cam.position.set(0, 0.2, 2.75);
-  cam.lookAt(0, 0.02, 0);
+  cam.position.set(0, 0.18, 2.2); // close: the sphere fills the picture
+  cam.lookAt(0, 0.03, 0);
 }
 
 // a data URL of the character, facing the viewer ('' if it can't be drawn: show a colour dot instead)

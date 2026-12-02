@@ -25,6 +25,7 @@ export const step = (list: number[], v: number, d: number) => {
   return list[Math.max(0, Math.min(list.length - 1, i + d))];
 };
 
+const CROWN = '<svg class="crown" viewBox="0 0 64 48" aria-label="host"><path d="M6 42 2 12l16 12L32 4l14 20 16-12-4 30z" fill="#ffd23a" stroke="#1a1026" stroke-width="5" stroke-linejoin="round"/></svg>';
 let lobbyKey = '';
 
 export function renderLobby(net: NetGame, force = false): void {
@@ -38,18 +39,17 @@ export function renderLobby(net: NetGame, force = false): void {
   const readyCount = humans.filter((p) => room.ready.includes(p.id) || p.id === room.host).length;
   // the line-up: every human as their character. One row up to 5, two rows beyond that; cards shrink to fit.
   const cols = humans.length <= 5 ? humans.length : Math.ceil(humans.length / 2);
-  const size = humans.length <= 5 ? 140 : 84;
+  const size = humans.length <= 5 ? 150 : 96;
   const cards = humans.map((p) => {
     const face = net.faces[p.id];
     const url = portraitUrl(face);
-    const tags = [
-      p.id === room.host ? '<span class="tag host">HOST</span>' : room.ready.includes(p.id) ? '<span class="tag ready">READY</span>' : '<span class="tag wait">NOT READY</span>',
-      net.dc[p.id] ? '<span class="tag dc">RECONNECTING</span>' : '',
-    ].join('');
+    const host = p.id === room.host;
+    const ready = host || room.ready.includes(p.id);
     const pic = url ? `<img src="${url}" alt="">` : `<i style="background:${hex(faceColor(face))}"></i>`;
-    return `<div class="pcard${p.id === net.me ? ' me' : ''}${net.dc[p.id] ? ' dc' : ''}">${pic}<b>${esc(p.name)}</b><span class="tags">${tags}</span></div>`;
+    const mark = host ? CROWN : ready ? '<span class="chk" title="ready">&#10003;</span>' : '';
+    return `<div class="pcard${p.id === net.me ? ' me' : ''}${ready ? ' rdy' : ''}${net.dc[p.id] ? ' dc' : ''}" title="${host ? 'host' : ready ? 'ready' : 'not ready'}">${pic}${mark}<b>${esc(p.name)}</b></div>`;
   }).join('');
-  const bots = live.length - humans.length;
+  const bots = Math.max(0, Math.min(cfg.bots, cfg.maxPlayers - humans.length)); // they join when the match starts
   const cfgHtml = configHtml(cfg, { modes: ['ffa', 'tdm', 'lss'], sel: cfg.mode, editable: host, online: true });
   const waiting = humans.length - readyCount;
   const meReady = room.ready.includes(net.me);
@@ -57,7 +57,7 @@ export function renderLobby(net: NetGame, force = false): void {
     <div class="row">ROOM <span id="roomcode">${esc(net.code)}</span> <button class="small" data-act="copy">COPY INVITE LINK</button></div>
     <div class="note">friends open the link or type the code &middot; ENTER to chat</div>
     <div class="pstage" style="--cols:${cols};--ps:${size}px">${cards}</div>
-    <div class="label">${humans.length} player${humans.length === 1 ? '' : 's'}${bots ? ` + ${bots} bot${bots === 1 ? '' : 's'}` : ''} &middot; room for ${cfg.maxPlayers}${host ? '' : ' &middot; the host decides the rules'}</div>
+    <div class="label">${humans.length} player${humans.length === 1 ? '' : 's'}${bots ? ` + ${bots} bot${bots === 1 ? '' : 's'} at the start` : ''} &middot; room for ${cfg.maxPlayers}${host ? '' : ' &middot; the host decides the rules'}</div>
     ${cfgHtml}
     <div class="row actions">
       ${host ? `<button class="primary" data-act="start"${waiting ? ' disabled' : ''}>${waiting ? `WAITING FOR PLAYERS (${readyCount}/${humans.length} ready)` : 'START MATCH'}</button>`

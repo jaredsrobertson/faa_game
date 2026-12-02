@@ -346,14 +346,16 @@
   .v2 .spin { font: 400 13px var(--display); gap: 8px; }
   /* lobby / multiplayer */
   .v2 #roomcode { font: 400 40px var(--display); color: var(--orange); letter-spacing: 8px; -webkit-text-stroke: 2px var(--ink); paint-order: stroke fill; text-shadow: 3px 4px 0 var(--ink); }
-  .pstage { display: grid; grid-template-columns: repeat(var(--cols), minmax(0, calc(var(--ps) + 34px))); justify-content: center; gap: 10px 14px; width: 100%; }
-  .pcard { display: flex; flex-direction: column; align-items: center; gap: 2px; min-width: 0; padding: 4px 6px 7px; background: var(--purple); border: 4px solid var(--ink); border-radius: 16px; box-shadow: 0 5px 0 var(--ink); }
-  .pcard.me { background: #5d3a86; border-color: var(--orange); }
-  .pcard.dc { opacity: .55; }
-  .pcard img, .pcard > i { width: calc(var(--ps) * var(--shrink, 1)); height: calc(var(--ps) * var(--shrink, 1)); max-width: 100%; object-fit: contain; display: block; }
-  .pcard > i { border-radius: 50%; border: 4px solid var(--ink); transform: scale(.7); }
-  .pcard b { font: 400 calc(11px + var(--ps) * .04) var(--display); color: var(--cream); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .pcard .tags { display: flex; gap: 4px; flex-wrap: wrap; justify-content: center; min-height: 20px; }
+  .pstage { display: grid; grid-template-columns: repeat(var(--cols), calc(var(--ps) * var(--shrink, 1))); justify-content: center; gap: 8px 10px; width: 100%; }
+  .pcard { position: relative; aspect-ratio: 1; min-width: 0; background: var(--purple); border: 4px solid var(--ink); border-radius: 16px; box-shadow: 0 5px 0 var(--ink); overflow: hidden; }
+  .pcard.rdy { background: #3d6b1c; border-color: var(--green); }
+  .pcard.dc { opacity: .5; }
+  .pcard img, .pcard > i { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; display: block; }
+  .pcard > i { border-radius: 50%; transform: scale(.6); }
+  .pcard b { position: absolute; left: 2px; right: 2px; bottom: 2px; text-align: center; font: 400 clamp(10px, calc(var(--ps) * .095), 15px) var(--display); color: var(--cream); -webkit-text-stroke: 4px var(--ink); paint-order: stroke fill; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .pcard.me b { color: var(--orange); }
+  .pcard .crown { position: absolute; top: 3px; left: 4px; width: 26%; transform: rotate(-12deg); }
+  .pcard .chk { position: absolute; top: 3px; right: 4px; width: 22%; aspect-ratio: 1; display: grid; place-items: center; background: var(--green); color: var(--ink); border: 3px solid var(--ink); border-radius: 50%; font: 900 calc(var(--ps) * .11) system-ui, sans-serif; line-height: 1; }
   .v2 .tag.wait { background: var(--purple-dk); opacity: .8; }
   /* the lobby shows the line-up AND every setting on one screen: the shared setup module, packed tighter */
   #overlay #lobby.v2 { padding: 12px 22px 14px; gap: 6px; }

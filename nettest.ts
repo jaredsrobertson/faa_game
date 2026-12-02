@@ -203,6 +203,10 @@ async function main(): Promise<void> {
   // ---------- bots yield in a full room ----------
   const H = await connect(url, { t: 'create', name: 'Host', bots: 9 });
   const full = server.rooms.get(H.g.code)!;
+  const lobbySeats = full.sim.players.filter((p) => !p.gone).length;
+  H.g.send({ t: 'start' });
+  await until([H], () => H.g.match.phase === 'countdown', 2);
+  expect('bots-wait-for-start', lobbySeats === 1 && full.sim.players.filter((p) => !p.gone).length === 10, `${lobbySeats} seated in the lobby, ${full.sim.players.filter((p) => !p.gone).length} once started`);
   const J = await connect(url, { t: 'join', name: 'Late', code: H.g.code });
   const live = full.sim.players.filter((p) => !p.gone);
   expect('bots-yield', J.g.status === 'live' && live.length === 10 && full.humans() === 2, `10 seats, 2 humans, ${live.filter((p) => p.isBot).length} bots`);
@@ -227,7 +231,7 @@ async function main(): Promise<void> {
   L2.g.send({ t: 'ready', v: true }); // after the host's change (config changes clear ready)
   await until(LS, () => L2.g.room.ready.includes(L2.g.me), 2);
   const liveL = lroom.sim.players.filter((p) => !p.gone);
-  expect('lobby-config', L2.g.room.config.mode === 'tdm' && L2.g.room.config.killLimit === 3 && L2.g.room.ready.includes(L2.g.me) && liveL.length === 6,
+  expect('lobby-config', L2.g.room.config.mode === 'tdm' && L2.g.room.config.killLimit === 3 && L2.g.room.ready.includes(L2.g.me) && liveL.length === 2,
     `guest sees ${L2.g.room.config.mode}/${L2.g.room.config.killLimit}, guest ready=${L2.g.room.ready.includes(L2.g.me)}, ${liveL.length} seated (non-host config ignored)`);
 
   L1.g.send({ t: 'start' });

@@ -124,9 +124,11 @@ export class Room {
     this.slots[id].face = face;
   }
 
-  // keep bot count at min(config.bots, room for them)
-  syncBots(): void {
-    const target = Math.max(0, Math.min(this.config.bots, this.config.maxPlayers - this.humans()));
+  // keep bot count at min(config.bots, room for them). A private room's lobby (free play before the match)
+  // has none: the bots walk in when the match starts and leave when it's back to the lobby.
+  syncBots(starting = false): void {
+    const lobby = !this.isPublic && this.match.phase === 'warmup' && !starting;
+    const target = lobby ? 0 : Math.max(0, Math.min(this.config.bots, this.config.maxPlayers - this.humans()));
     let bots = this.slots.filter((s) => s.brain).length;
     while (bots < target) {
       const id = this.freeSlot();
@@ -270,6 +272,8 @@ export class Room {
     const ev: SimEvent[] = [];
     for (const s of this.slots) s.ready = false;
     this.sentResults = false;
+    this.syncBots(true); // the bots take their seats now, in time for teams and spawns
+    this.sendRoster();
     this.match.start(ev);
     this.pendingEvents.push(...ev);
     this.sendInfo();
@@ -279,6 +283,8 @@ export class Room {
     for (const s of this.slots) s.ready = false;
     this.sentResults = false;
     this.match.warmup();
+    this.syncBots();
+    this.sendRoster();
     this.sendInfo();
   }
 
