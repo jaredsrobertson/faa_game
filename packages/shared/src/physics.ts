@@ -16,7 +16,6 @@ export interface PlayerInput {
   turd?: boolean;       // drop a turd this tick (edge)
   special?: boolean;    // throw the held special this tick (edge)
   pitch?: number;       // look pitch (radians), for aiming specials
-  airMul?: number;   // air control multiplier (knocked out of the arena: almost none)
 }
 
 export interface PlayerState {
@@ -178,7 +177,7 @@ export function stepPlayer(s: PlayerState, inp: PlayerInput, world: World, dt: n
       }
     }
   } else {
-    let accel = (P.runSpeed / P.accelTime) * (s.grounded ? 1 : P.airControl * (inp.airMul ?? 1));
+    let accel = (P.runSpeed / P.accelTime) * (s.grounded ? 1 : P.airControl);
     if (s.grounded && haz === H.Slick) accel *= HZ.slickAccel; // ice: barely any grip either way
     const maxD = accel * dt;
     const dx = tx - s.vx, dz = tz - s.vz;

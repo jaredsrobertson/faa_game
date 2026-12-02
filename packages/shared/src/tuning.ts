@@ -82,7 +82,6 @@ export const TUNING = {
     inputBuffer: 0.3,     // s early right-click still fires at 100%
   },
   launch: {               // the more hurt you are, the farther megas and body-checks send you
-    outsideAir: 0.15,     // air control left once you're past the fence line (and farts push nothing there): off the map is off the map
     perMissing: 1.0,      // extra launch at 0 HP: 1 + this (so x2). Soften them with gas, then send them over the fence.
   },
   pickups: {
