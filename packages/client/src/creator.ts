@@ -83,7 +83,7 @@ export class Creator {
       <label class="srow"><span>Name</span><input type="text" id="name" maxlength="16" placeholder="your name" autocomplete="off" spellcheck="false"></label>
       <div class="srow"><span>Color</span><div class="swatches">${swatches}</div></div>
       ${slider('butt', 'Butt size', BUTT_MIN, BUTT_MAX)}
-      <div class="row" style="justify-content:space-between"><button id="randomface">RANDOMIZE</button>
+      <div class="row spread"><button id="randomface" class="choice">RANDOMIZE</button>
         <label class="spin"><input type="checkbox" id="spintoggle"> spin</label></div>
       <div class="note">drag the preview to turn it</div>`);
     // beside it: the face, one tab per feature

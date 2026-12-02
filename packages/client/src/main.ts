@@ -280,6 +280,12 @@ function frame(now: number): void {
 // first screen: the title menu over the title scene
 refreshMenu();
 requestAnimationFrame(frame);
+// lift the boot cover once the display font is in and the scene has drawn with it (never wait longer than 3 s)
+{
+  const reveal = () => requestAnimationFrame(() => requestAnimationFrame(() => document.body.classList.remove('boot')));
+  const fonts = document.fonts ? document.fonts.load('400 40px Bungee') : Promise.resolve([]);
+  Promise.race([fonts, new Promise((r) => setTimeout(r, 3000))]).then(reveal, reveal);
+}
 
 // debug hook for automated browser tests
 (window as unknown as Record<string, unknown>).__faa = { get src() { return src; }, input, cam, creator, killcam };

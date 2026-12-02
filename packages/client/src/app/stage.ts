@@ -34,7 +34,7 @@ const sun = new THREE.DirectionalLight(0xffffff, 2.2);
 sun.position.set(30, 60, 15);
 // one shadow map over the whole arena (70 m across)
 renderer.shadowMap.enabled = true;
-renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.shadowMap.type = THREE.PCFShadowMap;
 sun.shadow.mapSize.set(2048, 2048);
 Object.assign(sun.shadow.camera, { left: -52, right: 52, top: 52, bottom: -52, near: 5, far: 150 });
 sun.shadow.bias = -0.0002;
@@ -48,6 +48,8 @@ function resize(): void {
   renderer.setSize(w, h, false);
   cam.aspect = w / h;
   cam.updateProjectionMatrix();
+  // menus are laid out for 1280x720; a smaller window gets the same menu, scaled down
+  document.documentElement.style.setProperty('--mz', Math.min(1, w / 1280, h / 720).toFixed(3));
 }
 window.addEventListener('resize', resize);
 // GPU reset / laptop sleep: let three.js rebuild its state instead of leaving a dead canvas

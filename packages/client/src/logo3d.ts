@@ -12,9 +12,9 @@ function draw(c: HTMLCanvasElement): void {
   ctx.textBaseline = 'middle';
   ctx.lineJoin = 'round';
   let size = 260;
-  ctx.font = `400 ${size}px Gassy, Impact, sans-serif`;
+  ctx.font = `400 ${size}px Bungee, Impact, sans-serif`;
   size = Math.floor(size * Math.min(1, (W - 150) / ctx.measureText(TEXT).width));
-  ctx.font = `400 ${size}px Gassy, Impact, sans-serif`;
+  ctx.font = `400 ${size}px Bungee, Impact, sans-serif`;
   const x = W / 2 - DEPTH / 2, y = H / 2 - DEPTH / 2;
   // extrusion: the letters' side, going down-right, wrapped in ink
   ctx.lineWidth = 30; ctx.strokeStyle = '#1a1026';
@@ -61,7 +61,7 @@ export class Logo3D {
     this.mesh.frustumCulled = false;
     const paint = () => { draw(c); this.tex.needsUpdate = true; };
     paint(); // fallback font now, the real one as soon as it's ready
-    document.fonts?.load('400 100px Gassy').then(paint).catch(() => { /* keeps the fallback */ });
+    document.fonts?.load('400 100px Bungee').then(paint).catch(() => { /* keeps the fallback */ });
   }
 
   // centre it between the top of the screen and `headY` (world height of the line-up's heads at `at`)

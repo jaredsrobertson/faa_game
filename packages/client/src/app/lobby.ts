@@ -7,7 +7,7 @@ import { st } from './state';
 import { esc, hex, lobbyEl, resultsEl } from './dom';
 import { netOf, refreshMenu } from './menus';
 import { src } from './session';
-import { configHtml, configPatch, leaveOnline, startSolo, toTitle } from './setup';
+import { configHtml, configPatch, leaveOnline, rulesText, startSolo, toTitle } from './setup';
 import { input } from './stage';
 import { portraitUrl } from '../portrait';
 
@@ -39,7 +39,7 @@ export function renderLobby(net: NetGame, force = false): void {
   const readyCount = humans.filter((p) => room.ready.includes(p.id) || p.id === room.host).length;
   // the line-up: every human as their character. One row up to 5, two rows beyond that; cards shrink to fit.
   const cols = humans.length <= 5 ? humans.length : Math.ceil(humans.length / 2);
-  const size = humans.length <= 5 ? 150 : 96;
+  const size = humans.length <= 5 ? 150 : 76; // the line-up's area is a fixed height: one big row or two small ones
   const cards = humans.map((p) => {
     const face = net.faces[p.id];
     const url = portraitUrl(face);
@@ -50,15 +50,16 @@ export function renderLobby(net: NetGame, force = false): void {
     return `<div class="pcard${p.id === net.me ? ' me' : ''}${ready ? ' rdy' : ''}${net.dc[p.id] ? ' dc' : ''}" title="${host ? 'host' : ready ? 'ready' : 'not ready'}">${pic}${mark}<b>${esc(p.name)}</b></div>`;
   }).join('');
   const bots = Math.max(0, Math.min(cfg.bots, cfg.maxPlayers - humans.length)); // they join when the match starts
-  const cfgHtml = configHtml(cfg, { modes: ['ffa', 'tdm', 'lss'], sel: cfg.mode, editable: host, online: true });
+  const cfgHtml = configHtml(cfg, { modes: ['ffa', 'tdm', 'lss'], sel: cfg.mode, editable: host, online: true, compact: true });
   const waiting = humans.length - readyCount;
   const meReady = room.ready.includes(net.me);
   lobbyEl.innerHTML = `
-    <div class="row">ROOM <span id="roomcode">${esc(net.code)}</span> <button class="small" data-act="copy">COPY INVITE LINK</button></div>
-    <div class="note">friends open the link or type the code &middot; ENTER to chat</div>
-    <div class="pstage" style="--cols:${cols};--ps:${size}px">${cards}</div>
-    <div class="label">${humans.length} player${humans.length === 1 ? '' : 's'}${bots ? ` + ${bots} bot${bots === 1 ? '' : 's'} at the start` : ''} &middot; room for ${cfg.maxPlayers}${host ? '' : ' &middot; the host decides the rules'}</div>
-    ${cfgHtml}
+    <div class="row roomrow">ROOM <span id="roomcode">${esc(net.code)}</span> <button data-act="copy">COPY INVITE LINK</button></div>
+    <div class="panel wide">
+      <div class="pstage" style="--cols:${cols};--ps:${size}px">${cards}</div>
+      <div class="label">${humans.length} player${humans.length === 1 ? '' : 's'}${bots ? ` + ${bots} bot${bots === 1 ? '' : 's'} at the start` : ''} &middot; ${rulesText(cfg)}${host ? '' : ' &middot; the host decides'}</div>
+      ${cfgHtml}
+    </div>
     <div class="row actions">
       ${host ? `<button class="primary" data-act="start"${waiting ? ' disabled' : ''}>${waiting ? `WAITING FOR PLAYERS (${readyCount}/${humans.length} ready)` : 'START MATCH'}</button>`
         : `<button class="${meReady ? 'on' : 'primary'}" data-act="ready">${meReady ? 'READY ✓' : 'READY UP'}</button>`}
@@ -107,11 +108,11 @@ export function renderResults(r: Results): void {
   const rows = r.rows.map((x) => `<div class="row${x.id === s.me ? ' mine' : ''}${x.team >= 0 ? ` t${x.team}` : ''}">
       <span><i style="background:${hex(x.team >= 0 ? TEAM_COLORS[x.team] : faceColor(s.faces[x.id]))}"></i>${esc(x.name)}${x.isBot ? ' <em>bot</em>' : ''}${x.id === r.mvp ? ' <b class="mvp">MVP</b>' : ''}</span>
       <span>${lss ? x.roundWins : x.kills}</span><span>${lss ? x.kills : x.deaths}</span><span>${x.dmg}</span><span>${x.bestStreak}</span></div>`).join('');
-  const teamLine = r.mode === 'tdm' ? `<div style="font-size:18px"><span style="color:#ff8070">RED ${r.teamScore[0]}</span> &mdash; <span style="color:#7fb0ff">${r.teamScore[1]} BLUE</span></div>` : '';
+  const teamLine = r.mode === 'tdm' ? `<div class="teams"><span class="red">RED ${r.teamScore[0]}</span> &mdash; <span class="blue">${r.teamScore[1]} BLUE</span></div>` : '';
   const fun = r.fun.map((f) => `<div>${esc(f.label)}: <b>${name(f.id)}</b> (${esc(f.value)})</div>`).join('');
   let buttons: string;
   if (!net) buttons = '<button class="primary" data-res="again">PLAY AGAIN</button><button data-res="menu">QUIT TO TITLE</button>';
-  else if (net.room.isPublic) buttons = '<span style="opacity:.8">next arena in <b id="nextin"></b></span><button data-res="leave">LEAVE</button>';
+  else if (net.room.isPublic) buttons = '<span class="dimtext">next arena in <b id="nextin"></b></span><button data-res="leave">LEAVE</button>';
   else {
     const tally = votes > 0 ? ` <small>${votes}/${humans}</small>` : '';
     const voted = net.room.ready.includes(net.me);
@@ -124,8 +125,7 @@ export function renderResults(r: Results): void {
     ${teamLine}
     <div class="board"><div class="row head"><span>${MODE_NAMES[r.mode]}</span><span>${lss ? 'RNDS' : 'K'}</span><span>${lss ? 'K' : 'D'}</span><span>DMG</span><span>STRK</span></div>${rows}</div>
     <div class="fun">${fun}</div>
-    <div class="row actions">${buttons}</div>
-    <div style="opacity:.5;font-size:11px">arena #${s.seed}</div>`;
+    <div class="row actions">${buttons}</div>`;
 }
 resultsEl.addEventListener('click', (e) => {
   const b = (e.target as HTMLElement).closest('button');

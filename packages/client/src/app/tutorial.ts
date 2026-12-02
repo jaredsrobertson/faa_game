@@ -22,6 +22,7 @@ interface Step {
   text: string | ((c: Ctx) => string);
   sub?: string;
   enter?: (c: Ctx) => void;
+  linger?: number;   // s the finished step stays up before the next one (default: a beat)
   done: (c: Ctx) => boolean;
 }
 
@@ -81,14 +82,16 @@ const GOODS: [PickupKind, string, string][] = [
   ['egg', 'EGG', 'your gas hurts more'], ['chili', 'CHILI', 'your farts push harder'],
 ];
 const got = new Set<PickupKind>();
-// one special per step: thrown at the dummy so you see what it does
+// one special per step, thrown at the dummy. The step is done when it lands (so you see what it does), then lingers
 const special = (kind: number, icon: IconName, name: string, what: string, sub: string): Step => ({
-  text: () => `<kbd>E</kbd> throw it at the dummy${cards(card(icon, name, what))}`, sub,
+  text: () => `<kbd>E</kbd> throw it at the dummy${cards(card(icon, name, what))}`, sub, linger: 2.6,
   enter: (c) => { c.me.special = kind; placeDummy(c); },
   done: (c) => {
-    if (lostDummy(c)) placeDummy(c);
-    if (c.ev.some((e) => e.type === 'special' && e.id === c.g.me)) return true;
-    if (c.me.alive && c.me.special !== kind) c.me.special = kind; // lost it by dying
+    const mine = c.g.me;
+    if (c.ev.some((e) => (e.type === 'ignite' && e.id === mine) || (e.type === 'curse' && e.by === mine))) return true;
+    if (c.ev.some((e) => e.type === 'respawn' && (e.id === mine || e.id === DUMMY))) placeDummy(c);
+    // thrown and missed, or lost by dying: here's another
+    if (c.me.alive && c.me.special !== kind && !c.g.sim.shots.some((sh) => sh.owner === mine)) c.me.special = kind;
     return false;
   },
 });
@@ -157,7 +160,7 @@ const STEPS: Step[] = [
       return c.ev.some((e) => e.type === 'pickup' && e.id === c.g.me && e.kind === 'box');
     },
   },
-  special(SPECIAL_MATCH, 'match', 'MATCH', 'sets gas on fire', 'burning gas hurts everyone in it, and fire spreads through the cloud'),
+  special(SPECIAL_MATCH, 'match', 'MATCH', 'sets gas on fire', 'gas the dummy first: the fire spreads through the whole cloud'),
   special(SPECIAL_POOP, 'poop', 'POOP STORM', 'they poop everywhere', 'out of control, and their turds are yours'),
   special(SPECIAL_ROCKET, 'rocket', 'ROCKET BUTT', 'they blast off', 'full thrust, no brakes: usually over the fence'),
   {
@@ -207,8 +210,8 @@ export function updateTutorial(s: GameSource | null, events: SimEvent[], dt: num
   if (!st.done(c)) return;
   audio.beep(true);
   el.classList.add('ok');
+  tick = st.linger ?? 0.9;
   step++;
-  tick = 0.9;
   if (step >= STEPS.length) {
     store.set(DONE_KEY, '1');
     hide();

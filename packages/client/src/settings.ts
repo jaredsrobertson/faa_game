@@ -73,7 +73,7 @@ export function buildSettingsPanel(el: HTMLElement, s: Settings, onChange: (s: S
       row('Speed effects', check('speedFx')),
       row('Retro filter', `<select data-k="retro">${RETROS.map((q) => `<option value="${q}"${q === s.retro ? ' selected' : ''}>${q}</option>`).join('')}</select>`),
       row('Graphics', `<select data-k="quality">${QUALITIES.map((q) => `<option value="${q}"${q === s.quality ? ' selected' : ''}>${q}</option>`).join('')}</select>`),
-      '<div class="srow"><span></span><button type="button" class="small" data-reset>DEFAULT</button></div>',
+      '<div class="srow"><span></span><button type="button" data-reset>DEFAULT</button></div>',
     ].join('');
     show();
   };

@@ -16,7 +16,7 @@ const STREAK: [number, string, string][] = [
 // every recorded line (file names in vo/)
 export const VO_CLIPS = [
   'fart', 'three', 'two', 'one', 'round1', 'round2', 'round3', 'round4', 'round5', 'roundwinner',
-  'suddendeath', 'stenchring', 'draw', 'redwin', 'bluewin', 'winner', 'victory', 'defeat',
+  'suddendeath', 'stenchring', 'draw', 'redwin', 'bluewin', 'victory', 'defeat',
   'firstwhiff', 'doubledutch', 'tripletoot', 'quadsqueaker', 'naturaldigaster', 'gassingspree', 'unstoppablestench',
   'walkingbiohazard', 'weaponofgasdestruction', 'gassedout', 'payback',
   'firstplace', 'secondplace', 'thirdplace', // "you finished first / second / third!"
@@ -58,9 +58,11 @@ export class Announcer {
     this.time += dt;
     const out: (Callout & { clip: string })[] = [];
     const counting = phase === 'playing' || phase === 'sudden';
+    let over = false; // the match ended on these events: the result is the only thing worth saying
     for (const e of events) {
       if (e.type === 'announce') { // match calls: the banner is shown elsewhere
-        this.matchCall(e.key, e.n ?? -1, players, me, e.order);
+        this.matchCall(e.key, e.n ?? -1, me, e.order);
+        if (e.key === 'win' || e.key === 'teamwin' || e.key === 'draw') over = true;
         continue;
       }
       if (e.type !== 'death') continue;
@@ -94,13 +96,13 @@ export class Announcer {
       this.streak[k] = s;
       for (const [n, name, clip] of STREAK) if (s === n) out.push({ text: name, sub: mine ? `${s} in a row` : `${kName} · ${s} in a row`, big: true, clip });
     }
+    if (over) return [];
     for (const c of out) if (c.big) this.say(c.clip);
     return out;
   }
 
   // the match's own announcements -> lines. One rule: the voice talks to YOU, so a line never contradicts the next.
-  private matchCall(key: string | undefined, n: number, players: SimPlayer[], me: number, order?: number[]): void {
-    const my = players[me];
+  private matchCall(key: string | undefined, n: number, me: number, order?: number[]): void {
     switch (key) {
       case 'start': this.say('fart', 0.3); break;
       case 'round': if (n <= 5) this.say(`round${n}`); break;
@@ -108,10 +110,7 @@ export class Announcer {
       case 'sudden': this.say('suddendeath'); break;
       case 'ring': this.say('stenchring'); break;
       case 'draw': this.say('draw'); break;
-      case 'teamwin': // your team's result if you're on one, else which team took it
-        if (my && my.team >= 0) this.say(my.team === n ? 'victory' : 'defeat');
-        else this.say(n ? 'bluewin' : 'redwin');
-        break;
+      case 'teamwin': this.say(n ? 'bluewin' : 'redwin'); break; // teams: which side took it, nothing more
       case 'win': { // free-for-all / last sphere standing: your place on the podium, or defeat
         const place = order ? order.indexOf(me) : n === me ? 0 : -1;
         const fallback = place === 0 ? 'victory' : 'defeat';

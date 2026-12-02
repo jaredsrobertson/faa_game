@@ -129,7 +129,7 @@ export function handleEvents(s: GameSource, events: SimEvent[]): void {
         break;
       case 'pickup': {
         const sp = e.kind === 'box' ? e.special ?? 0 : 0;
-        if (sp) popups.pop(e.id, SPECIAL_ICON[sp], SPECIAL_NAMES[sp], '#ffd27a');
+        if (sp) popups.pop(e.id, SPECIAL_ICON[sp], SPECIAL_NAMES[sp], '#fff1c4');
         else { const [ic, text, color] = PICKUP_POP[e.kind]; popups.pop(e.id, ic, text, color); }
         if (e.id === s.me) { audio.pickup(); if (sp) feed(SPECIAL_HELP[sp], true); }
         break;
@@ -146,7 +146,7 @@ export function handleEvents(s: GameSource, events: SimEvent[]): void {
       case 'curse': {
         audio.curse(atPlayer(s, e.id));
         if (e.kind === SPECIAL_ROCKET) voice(s, e.id, 'aaa', true);
-        popups.pop(e.id, SPECIAL_ICON[e.kind], SPECIAL_NAMES[e.kind] + '!', '#ff5a4a');
+        popups.pop(e.id, SPECIAL_ICON[e.kind], SPECIAL_NAMES[e.kind] + '!', '#ff7a2e');
         const by = s.players[e.by]?.name ?? 'someone';
         if (e.id === s.me) { feed(`${by} hit you with ${SPECIAL_NAMES[e.kind]}`, true); st.shakeT = Math.max(st.shakeT, 0.2); }
         else if (e.by === s.me) { feed(`${SPECIAL_NAMES[e.kind]} landed on ${s.players[e.id].name}`, true); hitMarker(false); }

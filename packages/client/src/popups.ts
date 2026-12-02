@@ -38,7 +38,7 @@ function iconTexture(name: IconName): THREE.CanvasTexture {
   return t;
 }
 
-const FONT = '400 62px Gassy, "Arial Rounded MT Bold", Arial, sans-serif';
+const FONT = '400 62px Bungee, "Arial Rounded MT Bold", Arial, sans-serif';
 
 function numTexture(text: string, color: string): THREE.CanvasTexture {
   const key = `num|${text}|${color}`;

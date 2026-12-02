@@ -36,8 +36,8 @@ const SOLO: Record<DeathCause, string[]> = {
 };
 
 export const PICKUP_POP: Record<PickupKind, [IconName, string, string]> = {
-  pill: ['pill', '+HP', '#6dff6a'], bean: ['bean', '+GAS', '#ff5a4a'], egg: ['egg', '+DMG', '#ff5a4a'],
-  chili: ['chili', '+PWR', '#ff5a4a'], box: ['box', '?', '#ffd27a'],
+  pill: ['pill', '+HP', '#c6f25a'], bean: ['bean', '+GAS', '#ff7a2e'], egg: ['egg', '+DMG', '#ff7a2e'],
+  chili: ['chili', '+PWR', '#ff7a2e'], box: ['box', '?', '#fff1c4'],
 };
 
 export const SPECIAL_HELP = ['', 'MATCH — E to throw: ignites gas', 'POOP STORM — E to throw: they poop everywhere', 'ROCKET BUTT — E to throw: they fart out of control'];
@@ -144,7 +144,8 @@ export function updateHud(s: GameSource, dt: number): void {
   // countdown beeps
   if (m.phase === 'countdown') {
     const n = Math.ceil(m.t);
-    if (n !== lastCount && n > 0) { banner(String(n), 1); audio.beep(false); lastCount = n; announcer.reset(); announcer.count(n); }
+    // (last sphere standing opens each round with ROUND N: the digits wait for the last three seconds)
+    if (n !== lastCount && n > 0 && n <= 3) { banner(String(n), 1); audio.beep(false); lastCount = n; announcer.reset(); announcer.count(n); }
   } else if (lastCount > 0) { audio.beep(true); lastCount = -1; }
 
   bannerT -= dt;
@@ -168,7 +169,7 @@ export function updateHud(s: GameSource, dt: number): void {
   }
 
   put(buffsEl, (me.rocketT > 0 ? `<span class="buff chili">ROCKET BUTT ${me.rocketT.toFixed(0)}s</span>` : '')
-    + (me.poopT > 0 ? `<span class="buff egg" style="background:#6b3f1d">POOP STORM ${me.poopT.toFixed(0)}s</span>` : '')
+    + (me.poopT > 0 ? `<span class="buff poop">POOP STORM ${me.poopT.toFixed(0)}s</span>` : '')
     + (me.eggT > 0 ? `<span class="buff egg">+DMG ${me.eggT.toFixed(0)}s</span>` : '')
     + (me.chiliT > 0 ? `<span class="buff chili">+PWR ${me.chiliT.toFixed(0)}s</span>` : ''), true);
 

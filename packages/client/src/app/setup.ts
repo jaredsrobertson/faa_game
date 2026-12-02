@@ -21,23 +21,24 @@ const MODE_INFO: Record<string, { name: string; blurb: string }> = {
   lss: { name: 'LAST SPHERE STANDING', blurb: 'One life per round, no respawns. A ring of stench closes in until a single sphere is left breathing. Win the most rounds.' },
 };
 
-export function configHtml(cfg: MatchConfig, o: { modes: string[]; sel: string; editable: boolean; online: boolean }): string {
+export const rulesText = (cfg: MatchConfig): string => (cfg.mode === 'lss' ? `best of ${cfg.rounds} · ${fmtTime(cfg.timeLimit)} rounds`
+  : `${cfg.mode === 'tdm' ? 'team ' : ''}first to ${cfg.killLimit} · ${fmtTime(cfg.timeLimit)}`);
+
+// compact (the lobby): the modes in one row, no description box
+export function configHtml(cfg: MatchConfig, o: { modes: string[]; sel: string; editable: boolean; online: boolean; compact?: boolean }): string {
   const dis = o.editable ? '' : ' disabled';
-  const btn = (act: string, label: string, on = false) => `<button class="small${on ? ' on' : ''}" data-act="${act}"${dis}>${label}</button>`;
+  const btn = (act: string, label: string, on = false) => `<button class="${on ? 'on' : ''}" data-act="${act}"${dis}>${label}</button>`;
   const stepper = (k: string, label: string, value: string) =>
     `<div class="line"><span>${label}</span><span>${btn(`${k}:-1`, '&minus;')} <span class="num">${value}</span> ${btn(`${k}:1`, '+')}</span></div>`;
   const free = o.sel === 'free';
   const info = MODE_INFO[o.sel];
-  const rules = free ? 'no limits' : cfg.mode === 'lss' ? `best of ${cfg.rounds} · ${fmtTime(cfg.timeLimit)} rounds`
-    : `${cfg.mode === 'tdm' ? 'team ' : ''}first to ${cfg.killLimit} · ${fmtTime(cfg.timeLimit)}`;
+  const rules = free ? 'no limits' : rulesText(cfg);
   const line = (label: string, control: string) => `<div class="line"><span>${label}</span><span>${control}</span></div>`;
   const toggle = (k: string, label: string, on: boolean) => line(label, btn(k, on ? 'ON' : 'OFF', on));
   const blank = '<div class="line"></div>'; // free play has no limits: keep the rows' space so the panel never changes size
+  const modes = `<div class="modes${o.compact ? ' inline' : ''}">${o.modes.map((m) => `<button class="${m === o.sel ? 'on' : ''}" data-act="mode:${m}"${dis}>${MODE_INFO[m].name}</button>`).join('')}</div>`;
   return `<div class="cfg">
-    <div class="modepick">
-      <div class="modes">${o.modes.map((m) => `<button class="${m === o.sel ? 'on' : ''}" data-act="mode:${m}"${dis}>${MODE_INFO[m].name}</button>`).join('')}</div>
-      <div class="modeinfo"><b>${info.name}</b><p>${info.blurb}</p><small>${rules}</small></div>
-    </div>
+    ${o.compact ? modes : `<div class="modepick">${modes}<div class="modeinfo"><b>${info.name}</b><p>${info.blurb}</p><small>${rules}</small></div></div>`}
     <div class="opts">
       <div>
         <div class="label">match</div>
@@ -52,7 +53,7 @@ export function configHtml(cfg: MatchConfig, o: { modes: string[]; sel: string; 
         ${toggle('specials', 'Special attacks', cfg.specials !== false)}
         ${toggle('hazards', 'Hazards <small>fans, pads, slick</small>', cfg.hazards !== false)}
         ${toggle('lowgrav', 'Low gravity', cfg.lowGravity)}
-        ${o.online && o.editable ? line('Layout', '<button class="small" data-act="newmap">NEW ARENA</button>') : ''}
+        ${o.online && o.editable ? line('Layout', '<button data-act="newmap">NEW ARENA</button>') : ''}
       </div>
     </div>
   </div>`;

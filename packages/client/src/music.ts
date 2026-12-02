@@ -6,6 +6,10 @@ export class Music {
   private timer = 0;
 
   constructor() {
+    // a play() from before the first click is refused by the browser (an invite link skips the PLAY gate): try again on one
+    window.addEventListener('pointerdown', () => {
+      if (this.el && this.want && this.el.paused && this.vol > 0 && !document.hidden) this.el.play().catch(() => {});
+    });
     // don't keep playing in a background tab
     document.addEventListener('visibilitychange', () => {
       if (!this.el || !this.want) return;

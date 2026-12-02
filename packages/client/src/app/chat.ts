@@ -58,7 +58,7 @@ export function drainChat(net: NetGame): void {
 // Unlock on that very first gesture (not only on menu buttons), so the title line-up is heard at once.
 audio.ensure();
 // browsers only start audio on a real user gesture, and they disagree on which events count: listen to all of them
-for (const ev of ['pointerdown', 'pointerup', 'mousedown', 'click', 'keydown', 'touchend'] as const) window.addEventListener(ev, () => audio.ensure(), { capture: true });
+for (const ev of ['pointerdown', 'pointerup', 'mousedown', 'click', 'keydown'] as const) window.addEventListener(ev, () => audio.ensure(), { capture: true });
 
 // tab hidden: the frame loop stops, so silence every looping voice (otherwise farts drone on)
 document.addEventListener('visibilitychange', () => { if (document.hidden) audio.stopAll(); });

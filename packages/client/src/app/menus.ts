@@ -79,7 +79,7 @@ let hintsLeft = Math.max(0, 2 - Number(store.get('faa.hints') ?? 0));
 let hintTimer = 0;
 
 function maybeHint(): void {
-  if (hintsLeft <= 0 || !input.active || !src || hintTimer) return;
+  if (hintsLeft <= 0 || !input.active || !src || hintTimer || (src instanceof SoloGame && src.tutorial)) return; // (the tutorial does its own teaching)
   hintsLeft--;
   store.set('faa.hints', String(2 - hintsLeft));
   hintEl.classList.remove('hidden');

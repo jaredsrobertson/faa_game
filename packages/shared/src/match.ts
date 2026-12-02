@@ -188,7 +188,7 @@ export class MatchController implements MatchView {
     this.participants = new Set(this.active().map((p) => p.id));
     this.phase = 'countdown';
     this.t = MT.countdown;
-    if (this.config.mode === 'lss') this.say(events, `ROUND ${this.round}`, 'round', this.round);
+    if (this.config.mode === 'lss') { this.t += MT.roundIntro; this.say(events, `ROUND ${this.round}`, 'round', this.round); }
   }
 
   private roundsToWin(): number { return Math.ceil(this.config.rounds / 2); }
@@ -329,7 +329,7 @@ export class MatchController implements MatchView {
     let headline: string;
     if (winner.kind === 'draw') headline = 'DRAW';
     else if (winner.kind === 'team') headline = `${TEAM_NAMES[winner.id] ?? '?'} TEAM WINS`;
-    else headline = `${sim.players[winner.id]?.name ?? '?'} WINS`;
+    else { const n = sim.players[winner.id]?.name ?? '?'; headline = n === 'You' ? 'YOU WIN' : `${n} WINS`; } // ('You' = the solo player who never set a name)
 
     const fun: Results['fun'] = [];
     const best = (f: (r: ResultsRow) => number) => [...rows].sort((a, b) => f(b) - f(a))[0];

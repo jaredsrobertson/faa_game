@@ -155,6 +155,7 @@ export const TUNING = {
   },
   match: {
     countdown: 3,         // s frozen before play / each round
+    roundIntro: 2,        // s more before each last-sphere-standing round, for its ROUND N call
     roundEnd: 4,          // s between LSS rounds
     results: 12,          // s results shown (public rooms then auto-continue)
     sudden: 60,           // s sudden death after a tied timer

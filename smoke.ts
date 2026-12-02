@@ -486,7 +486,7 @@ expect('tdm-team-limit', mx.m.phase === 'results' && mx.m.results?.winner.kind =
 mx = matchWith(3, { mode: 'lss' });
 mx.m.start(mev);
 for (let round = 1; round <= 3; round++) {
-  tickMatch(mx, TUNING.match.countdown + 0.1);
+  tickMatch(mx, TUNING.match.countdown + TUNING.match.roundIntro + 0.1);
   if (round === 1) {
     mx.s.players[1].hp = 0.01;
     mx.s.players[1].phys.y = -10; // into the void
