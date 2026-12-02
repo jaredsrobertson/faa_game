@@ -19,7 +19,7 @@ export const VO_CLIPS = [
   'suddendeath', 'stenchring', 'draw', 'redwin', 'bluewin', 'winner', 'victory', 'defeat',
   'firstwhiff', 'doubledutch', 'tripletoot', 'quadsqueaker', 'naturaldigaster', 'gassingspree', 'unstoppablestench',
   'walkingbiohazard', 'weaponofgasdestruction', 'gassedout', 'payback',
-  'firstplace', 'secondplace', 'thirdplace', // (used once they're recorded; until then victory / defeat stand in)
+  'firstplace', 'secondplace', 'thirdplace', // "you finished first / second / third!"
 ];
 const PLACE = ['firstplace', 'secondplace', 'thirdplace'];
 const COUNT = ['', 'one', 'two', 'three'];

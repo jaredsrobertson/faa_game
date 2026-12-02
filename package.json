@@ -1,6 +1,6 @@
 {
   "name": "fart-attack",
-  "version": "0.22.1",
+  "version": "0.22.2",
   "private": true,
   "description": "3D online arena brawler: spheres crop-dust each other.",
   "scripts": {
