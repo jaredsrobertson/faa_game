@@ -10,7 +10,6 @@ import { resetCamera } from '../camera';
 import type { GameSource } from '../game';
 import { TEAM_COLORS, faceColor } from '../../../shared/src/face';
 import { st } from './state';
-import { resetCoach } from './coach';
 import { chatLog, feedEl, seedEl, store } from './dom';
 import { bannerQueue, showReel } from './hud';
 import { refreshMenu } from './menus';
@@ -41,7 +40,6 @@ function clearScene(): void {
   showReel(false);
   announcer.reset();
   bannerQueue.length = 0;
-  resetCoach();
 }
 
 export function setSource(s: GameSource | null): void {

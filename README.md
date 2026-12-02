@@ -66,7 +66,7 @@ packages/shared/src   game rules, runs on client AND server
 packages/server/src   authoritative server: rooms, lobby, snapshots, static files
 packages/client/src   rendering, input, audio, menus
   main.ts             frame loop
-  app/                HUD, menus, lobby, events, coach, shared state
+  app/                HUD, menus, lobby, events, tutorial, shared state
   gasFog.ts           gas rendering + the CRT filter
   assets/             music, voice lines
 smoke.ts, nettest.ts  tests

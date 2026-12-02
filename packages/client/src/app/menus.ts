@@ -10,7 +10,7 @@ import { st, type Screen, type SubPanel } from './state';
 import { $, chatInput, hintEl, lookBadge, menuStatus, overlay, seedEl, session, store } from './dom';
 import { renderLobby, renderResults } from './lobby';
 import { src } from './session';
-import { renderSolo } from './setup';
+import { renderSolo, startTutorial } from './setup';
 import { audio, creator, input, music, nameEl, title } from './stage';
 
 nameEl.value = store.get('faa.name') ?? '';
@@ -52,6 +52,7 @@ export function refreshMenu(): void {
   $('playgate').classList.toggle('hidden', panel !== 'titlemenu' || !st.gated);
   $('title').classList.toggle('hidden', panel !== 'pausemenu' && panel !== 'netmenu');
   $('asname').textContent = playerName();
+  $('tutbtn').classList.toggle('fresh', store.get('faa.tutorial') !== '1'); // never played it: the tile wiggles
   if (!src) title.show(); else title.hide();
   music.play(!src && !st.gated); // title screens only, once PLAY has been pressed
   document.body.classList.toggle('title', !src);
@@ -100,7 +101,8 @@ function go(where: string): void {
   } else if (SUB[where]) {
     if ((src && netAlive(netOf(src))) || src instanceof SoloGame) st.sub = SUB[where];
     else { if (!SUB_SCREENS.has(st.screen)) cameFrom = st.screen; st.screen = SUB[where]; }
-  } else if (where === 'solo') st.screen = 'solosetup';
+  } else if (where === 'tutorial') { startTutorial(); return; }
+  else if (where === 'solo') st.screen = 'solosetup';
   else if (where === 'multi') { st.screen = 'multiplayer'; menuStatus.textContent = ''; }
   refreshMenu();
 }

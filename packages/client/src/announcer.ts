@@ -25,7 +25,6 @@ const COUNT = ['', 'one', 'two', 'three'];
 export interface Callout { text: string; sub: string; big: boolean; }
 
 export class Announcer {
-  enabled = true;
   private firstBlood = false;
   private streak: number[] = [];
   private multi: { n: number; t: number }[] = [];
@@ -41,10 +40,10 @@ export class Announcer {
     this.nemesis = [];
   }
 
-  // a recorded line (says nothing if the announcer is switched off).
+  // a recorded line (its volume is the announcer slider).
   // maxLate: how long it may wait for the line before it; timed lines (the countdown) are dropped instead of drifting
   say(clip: string, maxLate?: number): void {
-    if (this.enabled) this.audio.clip(clip, maxLate);
+    this.audio.clip(clip, maxLate);
   }
 
   // countdown before a match / round
@@ -93,7 +92,6 @@ export class Announcer {
       this.streak[k] = s;
       for (const [n, name, clip] of STREAK) if (s === n) out.push({ text: name, sub: mine ? `${s} in a row` : `${kName} · ${s} in a row`, big: true, clip });
     }
-    if (!this.enabled) return [];
     for (const c of out) if (c.big) this.say(c.clip);
     return out;
   }

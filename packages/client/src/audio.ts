@@ -10,7 +10,8 @@ export class GameAudio {
   private voices = new Map<number, { gain: GainNode; pan: StereoPannerNode; vol: number; p: number; stop: () => void }>();
   private lastHit = 0;
   private lastTick = 0;
-  private masterVol = 0.8;
+  private masterVol = 1;
+  private voVol = 0.75;
   fartVol = 1;
   // recorded clips: fetched as bytes early, decoded once the audio context exists
   private clipNames: string[] = [];
@@ -19,10 +20,11 @@ export class GameAudio {
   private clipQueue: { name: string; at: number; late: number }[] = [];
   private clipBusy = false;
 
-  setVolumes(master: number, farts: number): void {
+  setVolumes(master: number, farts: number, announcer: number): void {
     this.masterVol = master;
     this.fartVol = farts;
-    if (this.master) this.master.gain.value = 0.7 * master;
+    this.voVol = announcer;
+    if (this.master) this.master.gain.value = 0.6 * master;
   }
 
   // call from a user gesture (click)
@@ -36,10 +38,14 @@ export class GameAudio {
       // created outside what the browser counts as a gesture: it starts suspended; the next gesture resumes it
       if (this.ctx.state === 'suspended') this.ctx.resume().catch(() => {});
       this.master = this.ctx.createGain();
-      this.master.gain.value = 0.7 * this.masterVol;
-      const comp = this.ctx.createDynamicsCompressor(); // keeps 10 farters + a mega from clipping
-      comp.threshold.value = -14;
-      comp.ratio.value = 4;
+      this.master.gain.value = 0.6 * this.masterVol;
+      // levels everything out: loud moments (10 farters + a mega) are held down to where the voice lines sit
+      const comp = this.ctx.createDynamicsCompressor();
+      comp.threshold.value = -20;
+      comp.knee.value = 10;
+      comp.ratio.value = 8;
+      comp.attack.value = 0.003;
+      comp.release.value = 0.2;
       this.master.connect(comp).connect(this.ctx.destination);
       const buf = this.ctx.createBuffer(1, this.ctx.sampleRate, this.ctx.sampleRate);
       const d = buf.getChannelData(0);
@@ -100,7 +106,8 @@ export class GameAudio {
       this.clipQueue.shift();
       const s = ctx.createBufferSource(), g = ctx.createGain();
       s.buffer = buf;
-      g.gain.value = 1.15;
+      if (this.voVol <= 0) continue; // announcer muted
+      g.gain.value = 2 * this.voVol; // the files are all levelled to -16 LUFS
       s.connect(g).connect(master);
       this.clipBusy = true;
       s.onended = () => { this.clipBusy = false; this.nextClip(); };

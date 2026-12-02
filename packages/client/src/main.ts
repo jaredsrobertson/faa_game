@@ -13,7 +13,7 @@ import { st } from './app/state';
 import { drainChat } from './app/chat';
 import { centerEl, chatBox, chatInput, killcamEl, matchBar, menuStatus, overlay, put, reelFade, session, spectateEl, speedEl, vignetteEl } from './app/dom';
 import { HERE, at, handleEvents, igniteFx, rp, rp2 } from './app/events';
-import { updateCoach } from './app/coach';
+import { updateTutorial } from './app/tutorial';
 import { showReel, updateHud } from './app/hud';
 import { renderLobby, renderResults } from './app/lobby';
 import { currentPanel, netAlive, netOf, refreshMenu, shownPanel } from './app/menus';
@@ -91,6 +91,7 @@ function frame(now: number): void {
   if (s) s.update(simDt, input.active, sample, frameEvents);
 
   if (!s || !ensureBuilt(s)) {
+    updateTutorial(null, frameEvents, dt, false);
     centerEl.textContent = net?.status === 'connecting' ? 'connecting…' : '';
     if (title.active) {
       // title screen: the line-up idles, farts, spins and jumps
@@ -130,7 +131,7 @@ function frame(now: number): void {
   }
 
   handleEvents(s, frameEvents);
-  updateCoach(s, frameEvents, dt, s.match.phase === 'warmup' && input.active);
+  updateTutorial(s, frameEvents, dt, input.active);
   const me = s.players[s.me];
   const live = phase === 'playing' || phase === 'sudden';
 

@@ -20,7 +20,8 @@ export class SoloGame implements GameSource {
   readonly rosterVersion = 0;
   readonly world: World;
   readonly faces: Face[];
-  private sim: Sim;
+  readonly sim: Sim;
+  frozenBots = false; // tutorial: the bot stands still as a practice dummy
   private ctl: MatchController;
   private brains: (Brain | null)[];
   private prev: { x: number; y: number; z: number }[];
@@ -28,8 +29,9 @@ export class SoloGame implements GameSource {
   private alpha = 1;
   private startEvents: SimEvent[] = [];
 
-  // free: no match — just the arena (and any bots), forever
-  constructor(readonly seed: number, readonly config: MatchConfig, name: string, face: Face, readonly free = false) {
+  // free: no match — just the arena (and any bots), forever. tutorial: free play driven by app/tutorial.ts
+  constructor(readonly seed: number, readonly config: MatchConfig, name: string, face: Face, readonly free = false, readonly tutorial = false) {
+    this.frozenBots = tutorial;
     const n = config.bots + 1;
     this.world = generateWorld(seed, n, config.hazards !== false);
     this.sim = createSim(this.world, seed);
@@ -70,7 +72,7 @@ export class SoloGame implements GameSource {
         const p = this.sim.players[i];
         this.prev[i].x = p.phys.x; this.prev[i].y = p.phys.y; this.prev[i].z = p.phys.z;
         const b = this.brains[i];
-        inputs[i] = !live ? null : b ? botInput(this.sim, this.world, p, b, DT) : sample();
+        inputs[i] = !live ? null : b ? (this.frozenBots ? null : botInput(this.sim, this.world, p, b, DT)) : sample();
       }
       const ev: SimEvent[] = [];
       if (live) simStep(this.sim, inputs, this.world, DT, ev);

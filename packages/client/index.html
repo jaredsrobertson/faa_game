@@ -408,6 +408,10 @@
   #coach b { font: 400 16px var(--display); color: var(--orange); }
   #coach kbd { font: 400 12px var(--display); background: var(--cream); color: var(--ink); border: 3px solid var(--ink); border-radius: 8px; box-shadow: 0 3px 0 var(--ink); padding: 3px 8px; }
   #coach.ok { background: var(--green); color: var(--ink); border-color: var(--ink); }
+  #coach.ok b { color: var(--ink); }
+  #coach small { display: block; font: 600 13px var(--mono); opacity: .75; margin-top: 4px; }
+  #overlay #titlemenu #tutbtn.fresh { animation: gatepulse 1.1s ease-in-out infinite; }
+  .v2 .srow button.small { justify-self: start; grid-column: 2; }
   #lobbybtn { font: 400 13px var(--display); color: var(--cream); background: var(--purple); border: 3px solid var(--ink); border-radius: 10px; box-shadow: 0 4px 0 var(--ink); }
   #room, #seed, #lookmode { font-weight: 600; }
 </style>
@@ -460,7 +464,7 @@
     <button class="primary" data-go="solo"><svg viewBox="0 0 64 64" aria-hidden="true"><g fill="#c6f25a" stroke="#1a1026" stroke-width="3" stroke-linejoin="round"><path d="M6 44a7 7 0 0 1 2-13 8 8 0 0 1 14-3 7 7 0 0 1 4 12 6 6 0 0 1-4 5z"/></g><circle cx="40" cy="34" r="19" fill="#ff7a2e" stroke="#1a1026" stroke-width="3.5"/><circle cx="33.73" cy="31.15" r="2.5" fill="#1a1026"/><circle cx="46.27" cy="31.15" r="2.5" fill="#1a1026"/><path d="M33.73 39.7q6.2700000000000005 7.6 12.540000000000001 0" fill="none" stroke="#1a1026" stroke-width="3.2" stroke-linecap="round"/></svg>SOLO</button>
     <button class="primary" data-go="multi"><svg viewBox="0 0 64 64" aria-hidden="true"><circle cx="22" cy="38" r="15" fill="#ff5fa8" stroke="#1a1026" stroke-width="3.5"/><circle cx="17.05" cy="35.75" r="2.0" fill="#1a1026"/><circle cx="26.95" cy="35.75" r="2.0" fill="#1a1026"/><path d="M17.05 42.5q4.95 6.0 9.9 0" fill="none" stroke="#1a1026" stroke-width="3.2" stroke-linecap="round"/><circle cx="44" cy="38" r="15" fill="#4a9bff" stroke="#1a1026" stroke-width="3.5"/><circle cx="39.05" cy="35.75" r="2.0" fill="#1a1026"/><circle cx="48.95" cy="35.75" r="2.0" fill="#1a1026"/><path d="M39.05 42.5q4.95 6.0 9.9 0" fill="none" stroke="#1a1026" stroke-width="3.2" stroke-linecap="round"/><circle cx="33" cy="24" r="15" fill="#ffd23a" stroke="#1a1026" stroke-width="3.5"/><circle cx="28.05" cy="21.75" r="2.0" fill="#1a1026"/><circle cx="37.95" cy="21.75" r="2.0" fill="#1a1026"/><path d="M28.05 28.5q4.95 6.0 9.9 0" fill="none" stroke="#1a1026" stroke-width="3.2" stroke-linecap="round"/></svg>ONLINE</button>
     <button data-go="creator"><svg viewBox="0 0 64 64" aria-hidden="true"><circle cx="30" cy="34" r="20" fill="#8fd628" stroke="#1a1026" stroke-width="3.5"/><circle cx="23.4" cy="31.0" r="2.6" fill="#1a1026"/><circle cx="36.6" cy="31.0" r="2.6" fill="#1a1026"/><path d="M23.4 40.0q6.6000000000000005 8.0 13.200000000000001 0" fill="none" stroke="#1a1026" stroke-width="3.2" stroke-linecap="round"/><path d="M44 8l3.200 6.500 7 1-5 5 1.200 7-6.400-3.400-6.400 3.400 1.200-7-5-5 7-1z" fill="#fff1c4" stroke="#1a1026" stroke-width="3" stroke-linejoin="round"/></svg>CHARACTER</button>
-    <button data-go="howto"><svg viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="32" r="25" fill="#ff7a2e" stroke="#1a1026" stroke-width="3.500"/><path d="M24 26a8.500 8.500 0 1 1 12 8c-3 2-4 3-4 7" fill="none" stroke="#1a1026" stroke-width="6" stroke-linecap="round"/><circle cx="32" cy="48" r="3.600" fill="#1a1026"/></svg>HOW TO</button>
+    <button data-go="tutorial" id="tutbtn"><svg viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="32" r="25" fill="#ff7a2e" stroke="#1a1026" stroke-width="3.500"/><path d="M24 26a8.500 8.500 0 1 1 12 8c-3 2-4 3-4 7" fill="none" stroke="#1a1026" stroke-width="6" stroke-linecap="round"/><circle cx="32" cy="48" r="3.600" fill="#1a1026"/></svg>TUTORIAL</button>
     <button data-go="options"><svg viewBox="0 0 64 64" aria-hidden="true"><g stroke="#1a1026" stroke-width="3.500" stroke-linecap="round"><path d="M10 18h44M10 32h44M10 46h44" stroke-width="7"/><path d="M10 18h44M10 32h44M10 46h44" stroke="#fff1c4" stroke-width="2"/></g><g fill="#8fd628" stroke="#1a1026" stroke-width="3.500"><circle cx="22" cy="18" r="6.500"/><circle cx="42" cy="32" r="6.500" fill="#ff7a2e"/><circle cx="28" cy="46" r="6.500"/></g></svg>OPTIONS</button>
   </div>
 
@@ -497,7 +501,7 @@
   </div>
 
   <div id="howtopanel" class="section v2">
-    <h2>HOW TO PLAY</h2>
+    <h2>CONTROLS</h2>
     <div class="panel howto">
       <div class="keys">
         <kbd>W A S D</kbd><span>move</span>
@@ -512,14 +516,6 @@
         <kbd>ENTER</kbd><span>chat (online)</span>
         <kbd>ESC</kbd><span>menu</span>
       </div>
-      <ul>
-        <li>Turn your back on enemies: farts fly out of your butt, not your face.</li>
-        <li>Gas is heavy. It settles on the floor, pours into pits and lingers &mdash; jump or climb to get above it.</li>
-        <li>Your own gas never hurts you. Fart in the air to glide.</li>
-        <li>Pickups: first-aid kit heals, bean refills gas, egg boosts damage, chili boosts fart power.</li>
-        <li>Red ? box gives a special: MATCH ignites gas (chain reactions!), POOP STORM makes them poop everywhere, ROCKET BUTT makes them fart out of control.</li>
-        <li>Jump pads launch you, slick floor has no grip, fans blow you (and gas) around. Pits are instant death.</li>
-      </ul>
     </div>
     <div class="row actions"><button class="primary" data-go="back">BACK</button></div>
   </div>
@@ -528,7 +524,7 @@
     <h2>PAUSED</h2>
     <button class="primary" id="resume">RESUME</button>
     <button id="restart">RESTART (NEW ARENA)</button>
-    <button data-go="howto">HOW TO PLAY</button>
+    <button data-go="howto">CONTROLS</button>
     <button data-go="options">OPTIONS</button>
     <button id="quittitle">QUIT TO TITLE</button>
   </div>
@@ -538,7 +534,7 @@
   <div id="netmenu" class="section menu v2">
     <div id="netroom" style="font-size:18px;font-weight:bold;color:var(--gold)"></div>
     <button class="primary" id="netresume">RESUME</button>
-    <button data-go="howto">HOW TO PLAY</button>
+    <button data-go="howto">CONTROLS</button>
     <button data-go="options">OPTIONS</button>
     <button id="leave">LEAVE MATCH</button>
   </div>

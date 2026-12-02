@@ -125,7 +125,7 @@ export function updateHud(s: GameSource, dt: number): void {
   const live = s.players.filter((p) => !p.gone);
   let bar = '';
   lobbyBtn.classList.toggle('hidden', !(net && !net.room.isPublic && m.phase === 'warmup' && input.active));
-  if (m.phase === 'warmup') bar = net ? (net.room.isPublic ? '' : 'FREE PLAY · waiting for the host to start') : 'FREE PLAY';
+  if (m.phase === 'warmup') bar = net ? (net.room.isPublic ? '' : 'FREE PLAY · waiting for the host to start') : (s as { tutorial?: boolean }).tutorial ? 'TUTORIAL' : 'FREE PLAY';
   else if (m.phase === 'sudden') bar = `SUDDEN DEATH · ${fmtTime(m.t)}`;
   else if (m.phase === 'playing' || m.phase === 'countdown' || m.phase === 'roundEnd') {
     if (cfg.mode === 'tdm') {

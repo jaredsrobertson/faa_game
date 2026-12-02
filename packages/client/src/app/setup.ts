@@ -107,6 +107,14 @@ export function startSolo(): void {
   input.start();
 }
 
+// the tutorial: a small quiet arena, one easy bot that starts out as a practice dummy
+export function startTutorial(): void {
+  st.seed = (Math.random() * 1e9) | 0;
+  const cfg: MatchConfig = { ...solo, mode: 'ffa', bots: 1, difficulty: 0, hazards: false, specials: true, lowGravity: false };
+  setSource(new SoloGame(st.seed, cfg, playerName(), creator.face, true, true));
+  input.start();
+}
+
 export function toTitle(): void {
   st.sub = null;
   st.screen = 'titlemenu';
@@ -115,7 +123,7 @@ export function toTitle(): void {
   refreshMenu();
 }
 $('startsolo').addEventListener('click', startSolo);
-$('restart').addEventListener('click', startSolo);
+$('restart').addEventListener('click', () => (src instanceof SoloGame && src.tutorial ? startTutorial() : startSolo()));
 $('resume').addEventListener('click', () => input.start());
 $('quittitle').addEventListener('click', toTitle);
 
