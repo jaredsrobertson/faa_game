@@ -1,5 +1,7 @@
 // Player settings, kept in this browser.
 export type Quality = 'low' | 'medium' | 'high';
+export type Retro = 'off' | 'light' | 'full';
+export const RETROS: Retro[] = ['off', 'light', 'full'];
 
 export interface Settings {
   sens: number;       // mouse sensitivity multiplier
@@ -12,11 +14,12 @@ export interface Settings {
   quality: Quality;   // render resolution + effects
   speedFx: boolean;   // FOV kick + speed lines
   ink: boolean;       // cel-shading outlines (medium/high graphics)
+  retro: Retro;       // late-90s console look: low resolution, limited colours, CRT
 }
 
 export const DEFAULT_SETTINGS: Settings = {
   sens: 1, invertY: false, fov: 85, master: 0.8, farts: 1, music: 0.5,
-  announcer: true, quality: 'high', speedFx: true, ink: true,
+  announcer: true, quality: 'high', speedFx: true, ink: true, retro: 'full',
 };
 
 const KEY = 'faa.settings';
@@ -36,6 +39,7 @@ export function loadSettings(): Settings {
     s.speedFx = s.speedFx !== false;
     s.ink = s.ink !== false;
     if (!QUALITIES.includes(s.quality)) s.quality = 'high';
+    if (!RETROS.includes(s.retro)) s.retro = 'full';
     return s;
   } catch {
     return { ...DEFAULT_SETTINGS };
@@ -60,6 +64,7 @@ export function buildSettingsPanel(el: HTMLElement, s: Settings, onChange: (s: S
     row('Announcer', check('announcer')),
     row('Speed effects', check('speedFx')),
     row('Cartoon outlines', check('ink')),
+    row('Retro filter', `<select data-k="retro">${RETROS.map((q) => `<option value="${q}"${q === s.retro ? ' selected' : ''}>${q}</option>`).join('')}</select>`),
     row('Graphics', `<select data-k="quality">${QUALITIES.map((q) => `<option value="${q}"${q === s.quality ? ' selected' : ''}>${q}</option>`).join('')}</select>`),
   ].join('');
   const show = () => {
@@ -76,6 +81,7 @@ export function buildSettingsPanel(el: HTMLElement, s: Settings, onChange: (s: S
     const rec = s as unknown as Record<string, unknown>;
     if (t instanceof HTMLInputElement && t.type === 'checkbox') rec[k] = t.checked;
     else if (k === 'quality') s.quality = t.value as Quality;
+    else if (k === 'retro') s.retro = t.value as Retro;
     else rec[k] = Number(t.value);
     show();
     saveSettings(s);

@@ -13,7 +13,7 @@ import { GasFog } from '../gasFog';
 import { GameAudio } from '../audio';
 import { TurdMeshes } from '../turdMesh';
 import { Creator } from '../creator';
-import { loadSettings, buildSettingsPanel, type Settings } from '../settings';
+import { RETROS, loadSettings, buildSettingsPanel, type Settings } from '../settings';
 import { Music } from '../music';
 import { st } from './state';
 import { $ } from './dom';
@@ -91,6 +91,7 @@ function applySettings(s: Settings): void {
   music.setVolume(0.5 * s.music * s.master); // the track is loud: full slider = half its level
   gasFog.setQuality(s.quality);
   gasFog.ink = s.ink;
+  gasFog.retro = RETROS.indexOf(s.retro);
   announcer.enabled = s.announcer;
   resScale = 1;
   applyPixelRatio();

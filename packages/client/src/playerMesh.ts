@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { toon } from './toon';
+import { toon, halftonePatch } from './toon';
 import { TUNING } from '../../shared/src/tuning';
 import type { World } from '../../shared/src/world';
 import { groundHeightAt } from '../../shared/src/physics';
@@ -27,6 +27,7 @@ const BAR_RIM = new THREE.MeshBasicMaterial({ color: 0x05070a, fog: false });
 function rimMaterial(rim: { value: THREE.Color }): THREE.MeshToonMaterial {
   const m = toon({}, true);
   m.onBeforeCompile = (sh) => {
+    halftonePatch(sh);
     sh.uniforms.uRim = rim;
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', '#include <common>\nuniform vec3 uRim;')

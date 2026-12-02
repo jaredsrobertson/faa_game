@@ -13,24 +13,25 @@ function rampTexture(): THREE.DataTexture {
   return ramp;
 }
 
-// Characters: same light levels, but a smooth ramp (no bands) so the spheres read as soft squishy toys.
-// The ink outline keeps them in the cartoon style of the hard-stepped world.
-let softRamp: THREE.DataTexture | null = null;
-function softRampTexture(): THREE.DataTexture {
-  if (softRamp) return softRamp;
-  const N = 64, data = new Uint8Array(N * 4);
-  for (let i = 0; i < N; i++) {
-    const t = i / (N - 1); // 0.5 = the terminator (three samples the ramp at dot(N, L) * 0.5 + 0.5)
-    const k = Math.min(1, Math.max(0, (t - 0.3) / 0.65)), s = k * k * (3 - 2 * k);
-    const v = Math.round(125 + 130 * s);
-    data.set([v, v, v, 255], i * 4);
-  }
-  softRamp = new THREE.DataTexture(data, N, 1, THREE.RGBAFormat);
-  softRamp.minFilter = softRamp.magFilter = THREE.LinearFilter;
-  softRamp.needsUpdate = true;
-  return softRamp;
+// Characters: halftone shading, like a printed comic. Two flat tones; across the edge of the shadow the dark
+// one arrives as screen-space dots that grow until they merge. (The world keeps its hard bands.)
+export const HALFTONE = { value: 6 }; // dot spacing in pixels (set from the render height)
+export function halftonePatch(sh: { uniforms: Record<string, { value: unknown }>; fragmentShader: string }): void {
+  sh.uniforms.uHalftone = HALFTONE;
+  sh.fragmentShader = sh.fragmentShader.replace('#include <gradientmap_pars_fragment>', /* glsl */ `
+    uniform float uHalftone;
+    vec3 getGradientIrradiance( vec3 normal, vec3 lightDirection ) {
+      float shadow = 1.0 - smoothstep(0.24, 0.66, dot(normal, lightDirection) * 0.5 + 0.5);
+      vec2 q = mat2(0.7071, -0.7071, 0.7071, 0.7071) * gl_FragCoord.xy / uHalftone;
+      float r = length(fract(q) - 0.5);                 // 0 at a dot's centre, 0.707 at the cell corner
+      float dark = 1.0 - smoothstep(-0.04, 0.04, r - shadow * 0.74);
+      return vec3(mix(1.0, 0.52, dark));
+    }`);
 }
 
+// soft = a character (halftone); otherwise the world's stepped ramp
 export function toon(params: THREE.MeshToonMaterialParameters = {}, soft = false): THREE.MeshToonMaterial {
-  return new THREE.MeshToonMaterial({ gradientMap: soft ? softRampTexture() : rampTexture(), ...params });
+  const m = new THREE.MeshToonMaterial({ gradientMap: rampTexture(), ...params });
+  if (soft) m.onBeforeCompile = halftonePatch;
+  return m;
 }
