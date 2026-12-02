@@ -443,7 +443,7 @@ export function startServer(opts: ServerOptions): Promise<GameServer> {
   };
 
   // the page: read once, compressed once (re-read only if the file changes)
-  let musicCache: Buffer | undefined;
+  const audioCache = new Map<string, Buffer>();
   let pageCache: { mtime: number; raw: Buffer; gz: Buffer; br: Buffer; etag: string } | null = null;
   const page = () => {
     try {
@@ -467,10 +467,14 @@ export function startServer(opts: ServerOptions): Promise<GameServer> {
       res.end(JSON.stringify({ ok: true, rooms: rooms.size, players: [...rooms.values()].reduce((a, r) => a + r.connected(), 0) }));
       return;
     }
-    if (url === '/music.mp3' && opts.htmlPath) { // sits next to the page; Range support because Safari insists on it for media
-      let buf: Buffer;
-      try { buf = musicCache ??= fs.readFileSync(path.join(path.dirname(opts.htmlPath), 'music.mp3')); } catch { res.writeHead(404); res.end(); return; }
-      const head = { 'content-type': 'audio/mpeg', 'accept-ranges': 'bytes', 'cache-control': 'public, max-age=86400' };
+    // audio next to the page (title music, announcer lines); Range support because Safari insists on it for media
+    if ((url === '/music.mp3' || /^\/vo\/[a-z0-9]+\.mp3$/.test(url)) && opts.htmlPath) {
+      let buf = audioCache.get(url);
+      if (!buf) {
+        try { buf = fs.readFileSync(path.join(path.dirname(opts.htmlPath), url)); } catch { res.writeHead(404); res.end(); return; }
+        audioCache.set(url, buf);
+      }
+      const head = { 'content-type': 'audio/mpeg', 'accept-ranges': 'bytes', 'cache-control': 'public, max-age=3600' };
       const m = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range ?? '');
       if (m && (m[1] || m[2])) {
         const start = m[1] ? Number(m[1]) : Math.max(0, buf.length - Number(m[2]));

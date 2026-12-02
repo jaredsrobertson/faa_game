@@ -8,8 +8,7 @@ export interface Settings {
   master: number;     // 0..1
   farts: number;      // 0..1 fart voice volume
   music: number;      // 0..1 title music volume
-  announcer: boolean; // big callouts (FIRST WHIFF, DOUBLE DUTCH…)
-  voice: boolean;     // speak them (browser text-to-speech)
+  announcer: boolean; // big callouts (FIRST WHIFF, DOUBLE DUTCH…) and their voice lines
   quality: Quality;   // render resolution + effects
   speedFx: boolean;   // FOV kick + speed lines
   ink: boolean;       // cel-shading outlines (medium/high graphics)
@@ -17,7 +16,7 @@ export interface Settings {
 
 export const DEFAULT_SETTINGS: Settings = {
   sens: 1, invertY: false, fov: 85, master: 0.8, farts: 1, music: 0.5,
-  announcer: true, voice: true, quality: 'high', speedFx: true, ink: true,
+  announcer: true, quality: 'high', speedFx: true, ink: true,
 };
 
 const KEY = 'faa.settings';
@@ -34,7 +33,6 @@ export function loadSettings(): Settings {
     s.music = Math.min(1, Math.max(0, Number(s.music)));
     s.invertY = !!s.invertY;
     s.announcer = s.announcer !== false;
-    s.voice = s.voice !== false;
     s.speedFx = s.speedFx !== false;
     s.ink = s.ink !== false;
     if (!QUALITIES.includes(s.quality)) s.quality = 'high';
@@ -60,7 +58,6 @@ export function buildSettingsPanel(el: HTMLElement, s: Settings, onChange: (s: S
     row('Fart volume', `<input type="range" data-k="farts" min="0" max="1" step="0.05" value="${s.farts}"><b data-v="farts"></b>`),
     row('Music volume', `<input type="range" data-k="music" min="0" max="1" step="0.05" value="${s.music}"><b data-v="music"></b>`),
     row('Announcer', check('announcer')),
-    row('Announcer voice', check('voice')),
     row('Speed effects', check('speedFx')),
     row('Cartoon outlines', check('ink')),
     row('Graphics', `<select data-k="quality">${QUALITIES.map((q) => `<option value="${q}"${q === s.quality ? ' selected' : ''}>${q}</option>`).join('')}</select>`),

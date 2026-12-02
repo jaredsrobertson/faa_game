@@ -1,4 +1,4 @@
-// All sound synthesized with Web Audio. No files.
+// Sound effects are synthesized with Web Audio; the announcer's lines are recorded clips (vo/*.mp3).
 // Positional sounds take a Pos {vol, pan}: distance attenuation + stereo side, computed by the caller.
 export interface Pos { vol: number; pan: number; }
 const CENTER: Pos = { vol: 1, pan: 0 };
@@ -12,6 +12,12 @@ export class GameAudio {
   private lastTick = 0;
   private masterVol = 0.8;
   fartVol = 1;
+  // recorded clips: fetched as bytes early, decoded once the audio context exists
+  private clipNames: string[] = [];
+  private raw = new Map<string, Promise<ArrayBuffer | null>>();
+  private clips = new Map<string, AudioBuffer>();
+  private clipQueue: { name: string; at: number }[] = [];
+  private clipBusy = false;
 
   setVolumes(master: number, farts: number): void {
     this.masterVol = master;
@@ -39,8 +45,64 @@ export class GameAudio {
       const d = buf.getChannelData(0);
       for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
       this.noiseBuf = buf;
+      this.decodeClips();
     } catch {
       this.ctx = null;
+    }
+  }
+
+  // the clips there will be; `now` ones are fetched right away (needed on the very first click)
+  preload(names: string[], now: string[] = []): void {
+    this.clipNames = names;
+    for (const n of now) this.fetchClip(n);
+    if (this.ctx) this.decodeClips();
+  }
+  private fetchClip(name: string): Promise<ArrayBuffer | null> {
+    let p = this.raw.get(name);
+    if (!p) {
+      p = fetch(`vo/${name}.mp3`).then((r) => (r.ok ? r.arrayBuffer() : null)).catch(() => null);
+      this.raw.set(name, p);
+    }
+    return p;
+  }
+  private decodeClips(): void {
+    const ctx = this.ctx;
+    if (!ctx) return;
+    for (const name of this.clipNames) {
+      if (this.clips.has(name)) continue;
+      this.fetchClip(name).then((ab) => (ab ? ctx.decodeAudioData(ab.slice(0)) : null)).then((b) => {
+        if (!b || this.clips.has(name)) return;
+        this.clips.set(name, b);
+        if (!this.clipBusy) this.nextClip(); // it may have been asked for while still loading
+      }).catch(() => { /* missing or undecodable: that line stays silent */ });
+    }
+  }
+
+  // play a recorded line; lines never talk over each other: they queue, and stale ones are dropped
+  clip(name: string): void {
+    if (!this.ctx) return;
+    this.clipQueue.push({ name, at: performance.now() });
+    if (this.clipQueue.length > 4) this.clipQueue.shift();
+    if (!this.clipBusy) this.nextClip();
+  }
+  private nextClip(): void {
+    const ctx = this.ctx, master = this.master;
+    if (!ctx || !master) return;
+    const now = performance.now();
+    while (this.clipQueue.length) {
+      const q = this.clipQueue[0];
+      if (now - q.at > 2500) { this.clipQueue.shift(); continue; } // too late to matter
+      const buf = this.clips.get(q.name);
+      if (!buf) return; // still loading: comes back here when it's decoded
+      this.clipQueue.shift();
+      const s = ctx.createBufferSource(), g = ctx.createGain();
+      s.buffer = buf;
+      g.gain.value = 1.15;
+      s.connect(g).connect(master);
+      this.clipBusy = true;
+      s.onended = () => { this.clipBusy = false; this.nextClip(); };
+      s.start();
+      return;
     }
   }
 

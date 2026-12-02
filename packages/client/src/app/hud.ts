@@ -144,7 +144,7 @@ export function updateHud(s: GameSource, dt: number): void {
   // countdown beeps
   if (m.phase === 'countdown') {
     const n = Math.ceil(m.t);
-    if (n !== lastCount && n > 0) { banner(String(n), 1); audio.beep(false); lastCount = n; announcer.reset(); }
+    if (n !== lastCount && n > 0) { banner(String(n), 1); audio.beep(false); lastCount = n; announcer.reset(); announcer.count(n); }
   } else if (lastCount > 0) { audio.beep(true); lastCount = -1; }
 
   bannerT -= dt;

@@ -11,7 +11,7 @@ import { $, chatInput, hintEl, lookBadge, menuStatus, overlay, seedEl, session, 
 import { renderLobby, renderResults } from './lobby';
 import { src } from './session';
 import { renderSolo } from './setup';
-import { audio, creator, input, music, nameEl, title } from './stage';
+import { announcer, audio, creator, input, music, nameEl, title } from './stage';
 
 nameEl.value = store.get('faa.name') ?? '';
 nameEl.addEventListener('change', () => store.set('faa.name', nameEl.value));
@@ -109,6 +109,7 @@ function ungate(): void {
   if (!st.gated) return;
   st.gated = false;
   audio.ensure();
+  announcer.say('fartattack');
   title.restartFarts();
   refreshMenu();
 }

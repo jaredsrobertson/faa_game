@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import type { SimPlayer } from '../../../shared/src/sim';
 import { Input } from '../input';
 import { Effects } from '../fx';
-import { Announcer } from '../announcer';
+import { Announcer, VO_CLIPS } from '../announcer';
 import { KillCam } from '../killcam';
 import { TitleScene } from '../titleScene';
 import { Popups } from '../popups';
@@ -53,7 +53,8 @@ export const turdMeshes = new TurdMeshes(scene);
 export const fx = new Effects(scene);
 export const audio = new GameAudio();
 export const input = new Input(canvas);
-export const announcer = new Announcer();
+export const announcer = new Announcer(audio);
+audio.preload(VO_CLIPS, ['fartattack']);
 export const killcam = new KillCam();
 export const title = new TitleScene(scene);
 export const popups = new Popups(scene);
@@ -87,11 +88,10 @@ function applySettings(s: Settings): void {
   st.fovNow = s.fov;
   cam.updateProjectionMatrix();
   audio.setVolumes(s.master, s.farts);
-  music.setVolume(s.music * s.master);
+  music.setVolume(0.5 * s.music * s.master); // the track is loud: full slider = half its level
   gasFog.setQuality(s.quality);
   gasFog.ink = s.ink;
   announcer.enabled = s.announcer;
-  announcer.voice = s.voice;
   resScale = 1;
   applyPixelRatio();
 }
