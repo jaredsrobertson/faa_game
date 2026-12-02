@@ -2,12 +2,12 @@
 // which stands still as a practice dummy until the last step, then fights back.
 import { TUNING } from '../../../shared/src/tuning';
 import { C, H, cellAt } from '../../../shared/src/world';
-import { SPECIAL_MATCH, SPECIAL_NONE, type SimEvent, type SimPlayer } from '../../../shared/src/sim';
+import { SPECIAL_MATCH, SPECIAL_NONE, SPECIAL_POOP, SPECIAL_ROCKET, type PickupKind, type SimEvent, type SimPlayer } from '../../../shared/src/sim';
+import { iconUrl, type IconName } from '../icons';
 import type { GameSource } from '../game';
 import { SoloGame } from '../solo';
 import { $, store } from './dom';
 import { banner } from './hud';
-import { TUT_CLIPS } from '../announcer';
 import { toTitle } from './setup';
 import { announcer, audio } from './stage';
 
@@ -41,6 +41,58 @@ function placeDummy(c: Ctx): void {
   }
 }
 // someone respawned, or the player wandered off: the dummy comes to them
+const openFloor = (c: Ctx, x: number, z: number): boolean => {
+  const g = c.g.world.grid;
+  if (!g) return false;
+  const i = cellAt(g, x, z);
+  return i >= 0 && g.type[i] === C.Floor && g.haz[i] === H.None;
+};
+
+// lay one pickup of each wanted kind in a row across the player's path (the arena's own pickups, moved)
+function layPickups(c: Ctx, kinds: PickupKind[]): void {
+  const me = c.me.phys, pks = c.g.sim.pickups;
+  const floorY = Math.min(...pks.map((p) => p.y));
+  const fx = -Math.sin(me.yaw), fz = -Math.cos(me.yaw);
+  let slot = 0;
+  for (let k = 0; k < kinds.length; k++) {
+    const pk = pks.find((p) => p.kind === kinds[k]);
+    if (!pk) continue;
+    const side = (k - (kinds.length - 1) / 2) * 2.2;
+    for (; slot < 12; slot++) { // nearest row with room, then further out / closer in
+      const d = [5, 6.5, 3.5, 8][slot % 4], a = [0, 0.9, -0.9][(slot / 4) | 0];
+      const dx = -Math.sin(me.yaw + a), dz = -Math.cos(me.yaw + a);
+      const x = me.x + dx * d - dz * side, z = me.z + dz * d + dx * side;
+      if (!openFloor(c, x, z)) continue;
+      pk.x = x; pk.z = z; pk.y = floorY; pk.active = true; pk.t = 0;
+      break;
+    }
+    if (slot >= 12) { slot = 0; pk.x = me.x + fx * 4; pk.z = me.z + fz * 4; pk.y = floorY; pk.active = true; pk.t = 0; } // boxed in: right ahead
+  }
+}
+const respawned = (c: Ctx) => c.ev.some((e) => e.type === 'respawn' && e.id === c.g.me);
+
+// a row of icon cards: what each thing is, in three words
+const card = (icon: IconName, name: string, what: string, got = false) =>
+  `<span class="tcard${got ? ' got' : ''}"><img src="${iconUrl(icon)}" alt=""><b>${name}</b><i>${what}</i></span>`;
+const cards = (html: string) => `<span class="tcards">${html}</span>`;
+
+const GOODS: [PickupKind, string, string][] = [
+  ['pill', 'FIRST AID', 'heals you'], ['bean', 'BEAN', 'refills your fart bar'],
+  ['egg', 'EGG', 'your gas hurts more'], ['chili', 'CHILI', 'your farts push harder'],
+];
+const got = new Set<PickupKind>();
+// one special per step: thrown at the dummy so you see what it does
+const special = (kind: number, icon: IconName, name: string, what: string, sub: string): Step => ({
+  text: () => `<kbd>E</kbd> throw it at the dummy${cards(card(icon, name, what))}`, sub,
+  enter: (c) => { c.me.special = kind; placeDummy(c); },
+  done: (c) => {
+    if (lostDummy(c)) placeDummy(c);
+    if (c.ev.some((e) => e.type === 'special' && e.id === c.g.me)) return true;
+    if (c.me.alive && c.me.special !== kind) c.me.special = kind; // lost it by dying
+    return false;
+  },
+});
+
 const lostDummy = (c: Ctx) => c.ev.some((e) => e.type === 'respawn' && (e.id === c.g.me || e.id === DUMMY))
   || (c.me.alive && c.me.phys.grounded && Math.hypot(c.me.phys.x - c.bot.phys.x, c.me.phys.z - c.bot.phys.z) > 16);
 
@@ -82,18 +134,32 @@ const STEPS: Step[] = [
     },
   },
   {
+    text: () => `Roll over all four pickups${cards(GOODS.map(([k, n, w]) => card(k, n, w, got.has(k))).join(''))}`,
+    enter: (c) => { got.clear(); c.me.hp = 50; c.me.bar = 20; layPickups(c, GOODS.map((g) => g[0])); },
+    done: (c) => {
+      for (const e of c.ev) if (e.type === 'pickup' && e.id === c.g.me) got.add(e.kind);
+      // the kit and the bean only work on someone who needs them: stay hurt and empty until they're taken
+      if (!got.has('pill') && c.me.alive) c.me.hp = Math.min(c.me.hp, 50);
+      if (!got.has('bean')) c.me.bar = Math.min(c.me.bar, 20);
+      if (respawned(c)) { layPickups(c, GOODS.map((g) => g[0]).filter((k) => !got.has(k))); }
+      return GOODS.every(([k]) => got.has(k));
+    },
+  },
+  {
     text: '<kbd>Q</kbd> drop a turd', sub: 'whoever steps on it slips',
     done: (c) => c.ev.some((e) => e.type === 'turd' && e.id === c.g.me),
   },
   {
-    text: '<kbd>E</kbd> throw your special', sub: 'red ? boxes hand them out. this one sets gas on fire',
-    enter: (c) => { c.me.special = SPECIAL_MATCH; },
+    text: () => `Grab the box${cards(card('box', '? BOX', 'a random special attack'))}`, sub: 'you carry one at a time',
+    enter: (c) => { c.me.special = SPECIAL_NONE; layPickups(c, ['box']); },
     done: (c) => {
-      if (c.ev.some((e) => e.type === 'special' && e.id === c.g.me)) return true;
-      if (c.me.alive && c.me.special === SPECIAL_NONE) c.me.special = SPECIAL_MATCH; // lost it by dying
-      return false;
+      if (respawned(c)) { c.me.special = SPECIAL_NONE; layPickups(c, ['box']); }
+      return c.ev.some((e) => e.type === 'pickup' && e.id === c.g.me && e.kind === 'box');
     },
   },
+  special(SPECIAL_MATCH, 'match', 'MATCH', 'sets gas on fire', 'burning gas hurts everyone in it, and fire spreads through the cloud'),
+  special(SPECIAL_POOP, 'poop', 'POOP STORM', 'they poop everywhere', 'out of control, and their turds are yours'),
+  special(SPECIAL_ROCKET, 'rocket', 'ROCKET BUTT', 'they blast off', 'full thrust, no brakes: usually over the fence'),
   {
     text: () => `Now it fights back. Beat it: ${wins}/${WINS}`, sub: 'gas it, then MEGA it over the fence',
     enter: (c) => { wins = 0; c.g.frozenBots = false; c.bot.hp = TUNING.hp.max; },
@@ -106,13 +172,13 @@ const STEPS: Step[] = [
 
 const el = $('coach');
 let cur: GameSource | null = null;
-let step = 0, shown = '', tick = 0, bye = 0, spoke = -1;
+let step = 0, shown = '', tick = 0, bye = 0;
 
 function hide(): void { el.classList.add('hidden'); shown = ''; }
 
 // call every frame; s = the running game (or null), active = in control
 export function updateTutorial(s: GameSource | null, events: SimEvent[], dt: number, active: boolean): void {
-  if (s !== cur) { cur = s; step = 0; tick = 0.8; bye = 0; spoke = -1; hide(); }
+  if (s !== cur) { cur = s; step = 0; tick = 0.8; bye = 0; hide(); }
   if (!(s instanceof SoloGame) || !s.tutorial) return;
   const c: Ctx = { g: s, me: s.sim.players[s.me], bot: s.sim.players[DUMMY], ev: events, dt };
   if (bye > 0) { // finished: a moment to enjoy it, then back to the title
@@ -137,7 +203,6 @@ export function updateTutorial(s: GameSource | null, events: SimEvent[], dt: num
     shown = text;
     el.innerHTML = `<b>${step + 1}/${STEPS.length}</b> ${text}${st.sub ? `<small>${st.sub}</small>` : ''}`;
     el.classList.remove('hidden', 'ok');
-    if (spoke !== step) { spoke = step; if (announcer.has(TUT_CLIPS[step])) announcer.say(TUT_CLIPS[step], 1.5); } // narration, once per step
   }
   if (!st.done(c)) return;
   audio.beep(true);
@@ -148,7 +213,7 @@ export function updateTutorial(s: GameSource | null, events: SimEvent[], dt: num
     store.set(DONE_KEY, '1');
     hide();
     banner('TUTORIAL COMPLETE', 3.4, 'go stink up an arena');
-    announcer.say(announcer.has('tut_done') ? 'tut_done' : 'victory');
+    announcer.say('victory');
     step = STEPS.length - 1; tick = 0; bye = 3.6;
   }
 }
