@@ -3,6 +3,7 @@ import { sandboxWorld, C, H, CELL, SAND_H, sandHeight, cellCenter, isWalkable, t
 import { deposit, stepField, sampleField, clearField, fieldCenter, fieldIndex } from './packages/shared/src/gasfield';
 import { createPlayer, stepPlayer, type PlayerInput } from './packages/shared/src/physics';
 import { createSim, addPlayer, clearOwned, initPickups, simStep, type SimEvent, type SimPlayer, type Sim } from './packages/shared/src/sim';
+import { applyDamage } from './packages/shared/src/sim/combat';
 import { generateWorld, validateGrid } from './packages/shared/src/mapgen';
 import { createBrain, botInput, findPath } from './packages/shared/src/bots';
 import { MatchController, defaultConfig, type MatchConfig } from './packages/shared/src/match';
@@ -892,6 +893,49 @@ expect('bot-difficulty', hardK > easyK * 1.05, `hard killed easy ${hardK}x, easy
     slips += mev.filter((e) => e.type === 'slip').length;
   }
   expect('bots-turd', drops >= 6 && easyDrops >= 1, `${drops} turds dropped (${easyDrops} by easy bots), ${slips} slips in 2 min`);
+}
+
+// ---------- launches, pacing ----------
+{
+  const flight = (hp: number) => {
+    const sm = createSim(sandbox, 3);
+    const a = addPlayer(sm, sandbox, 'A', 0, false), b = addPlayer(sm, sandbox, 'B', 1, false);
+    place(a, 0, 0.5, 0); place(b, 0, 0.5, -2.5);
+    a.bar = 100; b.hp = hp; a.protT = b.protT = 0;
+    const ev: SimEvent[] = [];
+    simStep(sm, [{ ...still(), mega: true }, still()], sandbox, DT, ev);
+    return { speed: Math.hypot(b.phys.vx, b.phys.vz), vy: b.phys.vy, stun: b.stunT, launch: ev.some((e) => e.type === 'launch' && e.id === 1 && e.by === 0), alive: b.alive };
+  };
+  const full = flight(100), hurt = flight(60);
+  expect('launch-scales', full.launch && hurt.alive && hurt.speed > full.speed * 1.25 && hurt.stun > full.stun && full.speed > 14,
+    `mega at 2.5 m: full HP ${full.speed.toFixed(1)} m/s, 60 HP ${hurt.speed.toFixed(1)} m/s (stun ${full.stun.toFixed(2)} / ${hurt.stun.toFixed(2)} s)`);
+
+  // rocket butt: backing up does nothing
+  const sr = createSim(sandbox, 4);
+  const r = addPlayer(sr, sandbox, 'R', 0, false);
+  place(r, 0, 0.5, 10);
+  r.rocketT = 3;
+  for (let i = 0; i < 30; i++) simStep(sr, [{ ...still(), forward: -1 }], sandbox, DT, []);
+  expect('rocket-no-brakes', r.phys.z < 10 - 12, `holding S for 1 s of rocket butt: still went ${(10 - r.phys.z).toFixed(1)} m forward`);
+
+  // a kill gives bar back
+  const sk = createSim(sandbox, 5);
+  const k = addPlayer(sk, sandbox, 'K', 0, false), v = addPlayer(sk, sandbox, 'V', 1, false);
+  k.bar = 10; v.protT = 0;
+  applyDamage(sk, v, 0, 999, 'gas', []);
+  expect('kill-refund', k.bar === 10 + TUNING.fart.killRefund && !v.alive, `bar 10 -> ${k.bar}`);
+
+  // pickups spread over the arena's zones
+  let worst = 0, empty = 0;
+  for (let seed = 1; seed <= 10; seed++) {
+    const w = generateWorld(seed, 10), sp = createSim(w, seed);
+    for (let i = 0; i < 10; i++) addPlayer(sp, w, 'p' + i, 0, true);
+    initPickups(sp, w);
+    const Z = TUNING.pickups.zones, g = w.grid!, span = g.n * 2.5, load = new Array(Z * Z).fill(0);
+    for (const pk of sp.pickups) if (pk.active) load[Math.min(Z - 1, Math.floor(((pk.x - g.origin) / span) * Z)) + Z * Math.min(Z - 1, Math.floor(((pk.z - g.origin) / span) * Z))]++;
+    worst = Math.max(worst, Math.max(...load)); empty += load.filter((n) => n === 0).length;
+  }
+  expect('pickup-spread', worst <= 3 && empty <= 2, `10 maps: most in one zone ${worst}, empty zones in total ${empty}`);
 }
 
 // ---------- host toggles ----------

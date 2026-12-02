@@ -109,6 +109,28 @@ export class GameAudio {
     }
   }
 
+  // a player's launch voice ('wee' / 'aaa'): the one recording, pitched per player so you learn who's screaming
+  private screams = new Map<number, AudioBufferSourceNode>();
+  scream(kind: 'wee' | 'aaa', id: number, pos: Pos): void {
+    const ctx = this.ctx, buf = this.clips.get(kind);
+    if (!ctx || !buf) return;
+    this.hush(id);
+    const g = this.out(pos, 0.9);
+    if (!g) return;
+    const s = ctx.createBufferSource();
+    s.buffer = buf;
+    const h = Math.sin((id + 1) * 12.9898) * 43758.5453; // stable per player
+    s.playbackRate.value = (0.72 + (h - Math.floor(h)) * 0.62) * (0.97 + Math.random() * 0.06);
+    s.connect(g);
+    s.onended = () => { if (this.screams.get(id) === s) this.screams.delete(id); };
+    this.screams.set(id, s);
+    s.start();
+  }
+  hush(id: number): void {
+    const s = this.screams.get(id);
+    if (s) { try { s.stop(); } catch { /* already over */ } this.screams.delete(id); }
+  }
+
   // output chain for one positional sound: gain -> panner -> master
   private out(pos: Pos, gain: number): GainNode | null {
     const ctx = this.ctx, master = this.master;
@@ -181,6 +203,7 @@ export class GameAudio {
 
   stopAll(): void {
     for (const id of [...this.voices.keys()]) this.setFarting(id, false);
+    for (const id of [...this.screams.keys()]) this.hush(id);
   }
 
   pickup(): void { this.blip('triangle', 660, 1320, 0.12, 0.12); }

@@ -27,6 +27,7 @@ export function kill(sim: Sim, t: SimPlayer, cause: DeathCause, events: SimEvent
   if (k && !k.gone) {
     k.kills++;
     k.streak++;
+    if (k.alive) k.bar = Math.min(100, k.bar + F.killRefund);
     k.bestStreak = Math.max(k.bestStreak, k.streak);
     if (cause === 'pit' || cause === 'edge' || cause === 'turd') k.pitKills++;
   }
@@ -48,9 +49,11 @@ export function applyDamage(
   if (by !== target.id) { target.lastDamager = by; target.lastDamageT = sim.time; }
   target.lastCause = cause;
   // damage over time would fire this every tick: one event per hitEventEvery is plenty
+  target.hitAcc += dmg;
   if (!dot || sim.time - target.hitEvT >= TUNING.net.hitEventEvery) {
     if (dot) target.hitEvT = sim.time;
-    events.push({ type: 'hit', id: target.id, by, cause });
+    events.push({ type: 'hit', id: target.id, by, cause, dmg: Math.round(target.hitAcc) });
+    target.hitAcc = 0;
   }
   if (target.hp <= 0) kill(sim, target, cause, events);
 }

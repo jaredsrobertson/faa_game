@@ -270,6 +270,10 @@
   .howto .keys { display: grid; grid-template-columns: auto 1fr; gap: 6px 14px; align-items: center; }
   .howto kbd { font: bold 13px var(--mono); background: rgba(255,255,255,.14); border: 1px solid rgba(255,255,255,.4); border-bottom-width: 3px; border-radius: 6px; padding: 2px 9px; text-align: center; white-space: nowrap; }
   .howto ul { margin: 14px 0 0; padding-left: 18px; opacity: .85; }
+  #coach { position: fixed; left: 50%; top: 20%; transform: translateX(-50%); background: rgba(10,18,32,.8); border: 2px solid var(--gold); padding: 10px 20px; border-radius: 12px; width: max-content; max-width: 90vw; text-align: center; font-size: 18px; z-index: 6; transition: border-color .2s, background .2s; }
+  #coach b { color: var(--gold); margin-right: 8px; }
+  #coach kbd { font: bold 14px var(--mono); background: #f4ecd8; color: #1a1a1a; border-radius: 5px; padding: 2px 7px; }
+  #coach.ok { border-color: #6fdc5a; background: rgba(20,60,24,.85); }
   #hint { position: fixed; left: 50%; bottom: 158px; transform: translateX(-50%); background: rgba(10,18,32,.72); padding: 6px 16px; border-radius: 10px; width: max-content; max-width: 92vw; text-align: center; transition: opacity .6s; }
 </style>
 </head>
@@ -294,6 +298,7 @@
 <div id="reelfade"></div>
 <div id="killcam" class="hud-text hidden"></div>
 <button id="lobbybtn" class="hidden">&#9776; LOBBY <small>ESC</small></button>
+<div id="coach" class="hud-text hidden"></div>
 <div id="hint" class="hud-text hidden">WASD move &middot; hold LEFT CLICK to fart &middot; RIGHT CLICK mega (full bar) &middot; SPACE jump, hold to bunny hop &middot; Q turd &middot; E special</div>
 <div id="board" class="board hidden"></div>
 <div id="hud">
@@ -362,7 +367,7 @@
         <kbd>W A S D</kbd><span>move</span>
         <kbd>MOUSE</kbd><span>look</span>
         <kbd>LEFT CLICK</kbd><span>hold to fart &mdash; gas comes out behind you and pushes you forward</span>
-        <kbd>RIGHT CLICK</kbd><span>MEGA FART when the bar is full &mdash; blast everyone nearby, launch yourself</span>
+        <kbd>RIGHT CLICK</kbd><span>MEGA FART when the bar is full &mdash; launches everyone nearby (and you). The more hurt they are, the farther they fly: gas them first, then send them over the fence</span>
         <kbd>SPACE</kbd><span>jump &mdash; keep holding while running to bunny hop and build speed</span>
         <kbd>Q</kbd><span>drop a turd &mdash; enemies who step on it slip</span>
         <kbd>E</kbd><span>throw your special attack (from the red ? box) where you look &mdash; it homes in on the nearest enemy</span>

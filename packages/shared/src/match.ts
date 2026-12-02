@@ -31,9 +31,9 @@ export interface MatchConfig {
 }
 
 export const MODE_DEFAULTS: Record<Mode, Pick<MatchConfig, 'killLimit' | 'timeLimit' | 'rounds'>> = {
-  ffa: { killLimit: 15, timeLimit: 300, rounds: 1 },
-  tdm: { killLimit: 30, timeLimit: 360, rounds: 1 },
-  lss: { killLimit: 0, timeLimit: 120, rounds: 5 },
+  ffa: { killLimit: 15, timeLimit: 180, rounds: 1 },
+  tdm: { killLimit: 25, timeLimit: 180, rounds: 1 },
+  lss: { killLimit: 0, timeLimit: 90, rounds: 5 },
 };
 
 export function defaultConfig(mode: Mode = 'ffa', bots = 5): MatchConfig {

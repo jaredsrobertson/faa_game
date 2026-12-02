@@ -54,7 +54,7 @@ export const fx = new Effects(scene);
 export const audio = new GameAudio();
 export const input = new Input(canvas);
 export const announcer = new Announcer(audio);
-audio.preload(VO_CLIPS, ['fartattack']);
+audio.preload([...VO_CLIPS, 'wee', 'aaa'], ['fartattack']);
 export const killcam = new KillCam();
 export const title = new TitleScene(scene);
 export const popups = new Popups(scene);

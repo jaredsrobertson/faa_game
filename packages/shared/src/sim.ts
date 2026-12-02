@@ -12,7 +12,7 @@ import { fireMega, stepShots } from './sim/attacks';
 import { applyDamage, kill, pickSpawn, placeAt, scratchSample } from './sim/combat';
 import { dropTurd, insideSolid, spawnPuff, stepPuffs, stepTurds, turdStep } from './sim/gas';
 import { applyPickup, placePickup } from './sim/setup';
-import { SLIP_FALL, SLIP_NONE, SLIP_SLIDE, SPECIAL_NONE, puffRadius, sameTeam, type Sim, type SimEvent, type SimPlayer } from './sim/types';
+import { SLIP_FALL, SLIP_NONE, SLIP_SLIDE, SPECIAL_NONE, launchMul, puffRadius, sameTeam, type Sim, type SimEvent, type SimPlayer } from './sim/types';
 
 const F = TUNING.fart;
 const M = TUNING.mega;
@@ -80,6 +80,10 @@ export function stepOnePlayer(
     p.phys.vx = 0; p.phys.vz = 0;
   } else if (p.stunT > 0) {
     inp = { forward: 0, strafe: 0, yaw: raw.yaw, jump: false, stunned: true };
+  } else if (rocket) {
+    // rocket butt: no brakes, no backing up; you can only steer
+    inp = { ...raw, forward: 1, jump: false };
+    if (p.phys.grounded) { p.phys.vy = SP.rocketHop * Math.sqrt(sim.gscale); p.phys.grounded = false; }
   } else {
     inp = raw;
   }
@@ -197,13 +201,14 @@ function playerCollisions(sim: Sim, world: World, events: SimEvent[]): void {
           const atk = va >= vb ? A : B, vic = atk === A ? B : A;
           const sx = atk === A ? ux : -ux, sz = atk === A ? uz : -uz;
           if (vic.protT <= 0) {
-            const imp = PL.bodyCheckImpulse * (closing / PL.bodyCheckSpeed);
+            const imp = PL.bodyCheckImpulse * (closing / PL.bodyCheckSpeed) * launchMul(vic);
             vic.phys.vx += sx * imp; vic.phys.vz += sz * imp;
             vic.phys.vy = Math.max(vic.phys.vy, 3);
             vic.phys.grounded = false;
             vic.stunT = Math.max(vic.stunT, PL.bodyCheckStun);
             if (!sameTeam(atk, vic)) { vic.lastDamager = atk.id; vic.lastDamageT = sim.time; }
             events.push({ type: 'check', id: vic.id, by: atk.id, strength: closing });
+            if (imp > 14) events.push({ type: 'launch', id: vic.id, by: atk.id });
           }
           atk.phys.vx -= sx * closing * 0.3; atk.phys.vz -= sz * closing * 0.3;
         } else if (closing > 0) {

@@ -22,7 +22,7 @@ export const TUNING = {
   },
   hp: {
     max: 100,
-    respawnTime: 2,       // s
+    respawnTime: 1,       // s
     respawnBar: 50,       // Fart Bar after respawn
     spawnProtect: 1.5,    // s invulnerable after spawning (attacking ends it early)
     pitDeathY: -3,        // below this = fell in a pit
@@ -30,7 +30,8 @@ export const TUNING = {
     spawnGasClear: 0.3,   // gas density at a spawn point that counts as "gassed"
   },
   fart: {
-    chargeTime: 6,        // s empty -> full
+    chargeTime: 4,        // s empty -> full
+    killRefund: 50,       // Fart Bar a kill gives back (kills chain)
     drainTime: 3,         // s full -> empty while farting
     puffInterval: 0.1,    // s between puffs
     puffSpeed: 6,         // m/s backward launch
@@ -69,13 +70,18 @@ export const TUNING = {
     radius: 5,
     dmgCenter: 50,
     dmgEdge: 15,
-    knockback: 14,        // m/s outward at center
-    stunTime: 0.3,        // s no move control after being knocked
+    knockback: 22,        // m/s outward at center on a full-health victim (see launch below)
+    knockUp: 0.6,         // how much of the launch goes upward
+    stunTime: 0.3,        // s no move control after being knocked...
+    stunPerSpeed: 0.02,   // ...plus this per m/s of launch (a real launch is a ballistic flight, not a shove)
     stunFriction: 8,      // m/s^2 slide decel while stunned (knockback carries)
     launchFwd: 12,        // m/s self-launch forward
     launchUp: 8,          // m/s self-launch up
     cloudPuffs: 18,
     inputBuffer: 0.3,     // s early right-click still fires at 100%
+  },
+  launch: {               // the more hurt you are, the farther megas and body-checks send you
+    perMissing: 1.0,      // extra launch at 0 HP: 1 + this (so x2). Soften them with gas, then send them over the fence.
   },
   pickups: {
     radius: 0.6,          // collect distance beyond player radius
@@ -83,7 +89,8 @@ export const TUNING = {
     minPlayerDist: 3,     // m: new spot must be this far from players
     minApart: 10,         // m: pickups try to keep this far from each other
     // count on map at 10 players; scales down, min 1 each
-    counts: { pill: 2, egg: 1, chili: 1, bean: 4, box: 2 },
+    counts: { pill: 2, egg: 1, chili: 1, bean: 3, box: 4 },
+    zones: 3,             // the arena is cut into zones x zones areas; pickups fill the emptiest area first
     pillHeal: 40,
     beanBar: 50,
     eggMul: 1.75,         // gas damage multiplier
@@ -124,6 +131,7 @@ export const TUNING = {
     poopTurdLife: 45,     // s those turds last
     rocketTime: 5,        // s of uncontrollable farting
     rocketMul: 3,         // thrust multiplier
+    rocketHop: 5,         // m/s up whenever a rocket butt touches the ground (it skips along; backing up is ignored)
   },
   hazards: {
     padUp: 19,            // m/s launch up

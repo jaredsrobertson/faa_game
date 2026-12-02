@@ -641,9 +641,14 @@ export function startServer(opts: ServerOptions): Promise<GameServer> {
           return;
         }
         case 'ready': {
-          if (!mine || room!.match.phase !== 'warmup') return;
+          if (!mine || (room!.match.phase !== 'warmup' && room!.match.phase !== 'results')) return;
           slot!.ready = !!m.v;
           room!.sendInfo();
+          // on the results screen "ready" is a rematch vote: more than half of the humans there starts it
+          if (room!.match.phase === 'results' && !room!.isPublic) {
+            const humans = room!.slots.filter((sl) => sl.human && sl.client);
+            if (humans.filter((sl) => sl.ready).length * 2 > humans.length) { room!.newMap(); room!.startMatch(); }
+          }
           return;
         }
         case 'config': {

@@ -10,7 +10,6 @@ function popTexture(name: IconName, text: string, color: string): THREE.CanvasTe
   const key = `${name}|${text}|${color}`;
   let t = texCache.get(key);
   if (t) return t;
-  const FONT = '400 62px Gassy, "Arial Rounded MT Bold", Arial, sans-serif';
   const probe = document.createElement('canvas').getContext('2d')!;
   probe.font = FONT;
   const w = probe.measureText(text).width;
@@ -39,11 +38,36 @@ function iconTexture(name: IconName): THREE.CanvasTexture {
   return t;
 }
 
+const FONT = '400 62px Gassy, "Arial Rounded MT Bold", Arial, sans-serif';
+
+function numTexture(text: string, color: string): THREE.CanvasTexture {
+  const key = `num|${text}|${color}`;
+  let t = texCache.get(key);
+  if (t) return t;
+  const c = document.createElement('canvas');
+  c.height = 128; c.width = 64 + text.length * 62;
+  const ctx = c.getContext('2d')!;
+  ctx.font = FONT;
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.lineJoin = 'round';
+  ctx.lineWidth = 14; ctx.strokeStyle = '#14100c';
+  ctx.strokeText(text, c.width / 2, 68);
+  ctx.fillStyle = color;
+  ctx.fillText(text, c.width / 2, 68);
+  t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  texCache.set(key, t);
+  return t;
+}
+
 const LIFE = 1.0;
+const NUM_LIFE = 0.8;
+interface Num { sprite: THREE.Sprite; id: number; t: number; ox: number; size: number; }
 interface Pop { sprite: THREE.Sprite; id: number; t: number; }
 
 export class Popups {
   private pops: Pop[] = [];
+  private nums: Num[] = [];
   private pool: THREE.Sprite[] = [];
   private shots = new Map<number, { sprite: THREE.Sprite; seen: boolean }>();
   private group = new THREE.Group();
@@ -70,8 +94,25 @@ export class Popups {
     this.pops.push({ sprite: s, id, t: 0 });
   }
 
+  // damage number flying off player `id` (they stack, each drifting its own way)
+  num(id: number, dmg: number, color: string, size = 1): void {
+    if (this.nums.length > 40) return;
+    const s = this.sprite(numTexture(String(dmg), color));
+    s.visible = false;
+    this.nums.push({ sprite: s, id, t: 0, ox: (Math.random() - 0.5) * 1.1, size });
+  }
+
   // call for each rendered player
   follow(id: number, x: number, y: number, z: number): void {
+    for (const n of this.nums) {
+      if (n.id !== id) continue;
+      const k = n.t / NUM_LIFE, grow = Math.min(1, n.t / 0.08) * (1 + Math.max(0, 0.25 - n.t) * 2);
+      n.sprite.position.set(x + n.ox * k, y + 0.7 + k * 1.3, z);
+      const img = (n.sprite.material as THREE.SpriteMaterial).map!.image as HTMLCanvasElement;
+      n.sprite.scale.set(0.55 * n.size * (img.width / img.height) * grow, 0.55 * n.size * grow, 1);
+      (n.sprite.material as THREE.SpriteMaterial).opacity = k < 0.6 ? 1 : 1 - (k - 0.6) / 0.4;
+      n.sprite.visible = true;
+    }
     for (const p of this.pops) {
       if (p.id !== id) continue;
       const k = p.t / LIFE;
@@ -120,6 +161,11 @@ export class Popups {
   }
 
   update(dt: number): void {
+    for (let k = this.nums.length - 1; k >= 0; k--) {
+      const n = this.nums[k];
+      n.t += dt;
+      if (n.t >= NUM_LIFE) { this.release(n.sprite); this.nums.splice(k, 1); }
+    }
     for (let i = this.pops.length - 1; i >= 0; i--) {
       const p = this.pops[i];
       p.t += dt;
@@ -132,6 +178,8 @@ export class Popups {
     this.pops.length = 0;
     for (const e of this.shots.values()) this.release(e.sprite);
     this.shots.clear();
+    for (const n of this.nums) this.release(n.sprite);
+    this.nums.length = 0;
     for (const h of this.helds.values()) this.release(h.sprite);
     this.helds.clear();
   }

@@ -47,7 +47,7 @@ export function blankPlayer(id: number, name: string, color: number, isBot: bool
     eggT: 0, chiliT: 0,
     lastDamager: -1, lastDamageT: -1e9, lastCause: 'gas',
     kills: 0, deaths: 0, dmgDealt: 0, streak: 0, bestStreak: 0, pitKills: 0,
-    turdCd: 0, slipT: 0, slipKind: SLIP_NONE, lastSlipT: -1e9, hitEvT: -1e9,
+    turdCd: 0, slipT: 0, slipKind: SLIP_NONE, lastSlipT: -1e9, hitEvT: -1e9, hitAcc: 0,
     special: SPECIAL_NONE, rocketT: 0, poopT: 0, poopAcc: 0, curseBy: -1,
   };
 }
@@ -129,11 +129,17 @@ export function placePickup(sim: Sim, world: World, pk: Pickup): boolean {
   const g = world.grid;
   const cells = sim.pickupCells;
   if (!g || cells.length === 0) { pk.active = false; pk.t = 1; return false; }
-  const side = pk.id % 2 === 0 ? -1 : 1; // even ids left half, odd ids right half
+  // spread evenly: the arena is cut into zones, and a new pickup goes to (one of) the emptiest
+  const Z = PK.zones, span = g.n * CELL;
+  const zoneOf = (x: number, z: number) => Math.min(Z - 1, Math.max(0, Math.floor(((x - g.origin) / span) * Z)))
+    + Z * Math.min(Z - 1, Math.max(0, Math.floor(((z - g.origin) / span) * Z)));
+  const load = new Array<number>(Z * Z).fill(0);
+  for (const o of sim.pickups) if (o !== pk && o.active) load[zoneOf(o.x, o.z)] += o.kind === pk.kind ? 3 : 1; // and not two of a kind together
+  const least = Math.min(...load);
   for (let tries = 0; tries < 60; tries++) {
     const c = cells[Math.floor(sim.rng() * cells.length)];
     const p = cellCenter(g, c);
-    if (tries < 45 && Math.sign(p.x) !== side) continue;
+    if (tries < 45 && load[zoneOf(p.x, p.z)] > least + (tries < 25 ? 0 : 1)) continue;
     let ok = true;
     for (const pl of sim.players) {
       if (pl.alive && Math.hypot(pl.phys.x - p.x, pl.phys.z - p.z) < PK.minPlayerDist) { ok = false; break; }

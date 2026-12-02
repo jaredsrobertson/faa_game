@@ -87,11 +87,17 @@ lobbyEl.addEventListener('click', (e) => {
 });
 
 // ---------- results ----------
+let resultsKey = '';
 export function renderResults(r: Results): void {
-  if (r === st.lastResults && resultsEl.innerHTML) return;
-  st.lastResults = r;
   const s = src!;
   const net = netOf(s);
+  // (re)draw when the results or the rematch votes change
+  const humans = net ? s.players.filter((p) => !p.isBot && !p.gone).length : 0;
+  const votes = net ? net.room.ready.length : 0;
+  const key = `${votes}/${humans}/${net?.room.host ?? -1}`;
+  if (r === st.lastResults && key === resultsKey && resultsEl.innerHTML) return;
+  st.lastResults = r;
+  resultsKey = key;
   const name = (id: number) => esc(s.players[id]?.name ?? '?');
   const lss = r.mode === 'lss';
   const rows = r.rows.map((x) => `<div class="row${x.id === s.me ? ' mine' : ''}${x.team >= 0 ? ` t${x.team}` : ''}">
@@ -102,8 +108,13 @@ export function renderResults(r: Results): void {
   let buttons: string;
   if (!net) buttons = '<button class="primary" data-res="again">PLAY AGAIN</button><button data-res="menu">QUIT TO TITLE</button>';
   else if (net.room.isPublic) buttons = '<span style="opacity:.8">next arena in <b id="nextin"></b></span><button data-res="leave">LEAVE</button>';
-  else if (net.room.host === net.me) buttons = '<button class="primary" data-res="rematch">REMATCH (new arena)</button><button data-res="lobby">BACK TO LOBBY</button><button data-res="leave">LEAVE</button>';
-  else buttons = '<span style="opacity:.8">waiting for the host…</span><button data-res="leave">LEAVE</button>';
+  else {
+    const tally = votes > 0 ? ` <small>${votes}/${humans}</small>` : '';
+    const voted = net.room.ready.includes(net.me);
+    buttons = net.room.host === net.me
+      ? `<button class="primary" data-res="rematch">REMATCH${tally}</button><button data-res="lobby">BACK TO LOBBY</button><button data-res="leave">LEAVE</button>`
+      : `<button class="primary${voted ? ' on' : ''}" data-res="vote">${voted ? 'REMATCH ✓' : 'REMATCH'}${tally}</button><button data-res="leave">LEAVE</button>`;
+  }
   resultsEl.innerHTML = `
     <h1 style="color:var(--gold)">${esc(r.headline)}</h1>
     ${teamLine}
@@ -121,5 +132,6 @@ resultsEl.addEventListener('click', (e) => {
   else if (act === 'menu') toTitle();
   else if (act === 'leave') leaveOnline();
   else if (act === 'rematch' && net) { net.send({ t: 'rematch' }); input.start(); }
+  else if (act === 'vote' && net) net.send({ t: 'ready', v: !net.room.ready.includes(net.me) }); // host starts it, or more than half voting does
   else if (act === 'lobby' && net) net.send({ t: 'lobby' });
 });

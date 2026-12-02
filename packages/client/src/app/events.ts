@@ -4,7 +4,8 @@ import { TUNING } from '../../../shared/src/tuning';
 import type { SimEvent } from '../../../shared/src/sim';
 import type { Callout } from '../announcer';
 import { SPECIAL_ICON } from '../icons';
-import { SPECIAL_NAMES } from '../../../shared/src/sim';
+import { SPECIAL_NAMES, SPECIAL_ROCKET } from '../../../shared/src/sim';
+import { groundHeightAt } from '../../../shared/src/physics';
 import type { Pos } from '../audio';
 import type { GameSource, RenderPos } from '../game';
 import { st } from './state';
@@ -33,6 +34,21 @@ const atPlayer = (s: GameSource, id: number, range = 35): Pos => {
   return at(p.phys.x, p.phys.z, range);
 };
 
+// launch voices: "weee" when you send yourself flying, "AAAA" when someone else does
+const voiceT: number[] = [];
+function voice(s: GameSource, id: number, kind: 'wee' | 'aaa', force = false): void {
+  if (!force && st.clock - (voiceT[id] ?? -9) < 2.5) return;
+  voiceT[id] = st.clock;
+  audio.scream(kind, id, atPlayer(s, id, 55));
+}
+// no event, but really flying (stacked megas, fans, a big fall): still worth a "weee". Bunny hops never get here.
+export function launchWatch(s: GameSource, id: number): void {
+  const p = s.players[id], ph = p.phys;
+  if (!p.alive || ph.grounded || st.clock - (voiceT[id] ?? -9) < 2.5) return;
+  const fast = Math.hypot(ph.vx, ph.vz) > 21 || ph.vy > 13;
+  if (fast || ph.y - groundHeightAt(s.world, ph.x, ph.z, ph.y) > 4.5) voice(s, id, 'wee');
+}
+
 export let deathText = '';
 export const rp: RenderPos = { x: 0, y: 0, z: 0, yaw: 0 };
 export const rp2: RenderPos = { x: 0, y: 0, z: 0, yaw: 0 };
@@ -49,6 +65,7 @@ export function handleEvents(s: GameSource, events: SimEvent[]): void {
       case 'puff': mesh.kickButt(0.5); break;
       case 'mega': {
         audio.mega(atPlayer(s, e.id, 60));
+        voice(s, e.id, 'wee');
         mesh.kickButt(1.6);
         fx.mega(e.x, e.y, e.z);
         const d = Math.hypot(e.x - me.phys.x, e.y - me.phys.y, e.z - me.phys.z);
@@ -57,11 +74,13 @@ export function handleEvents(s: GameSource, events: SimEvent[]): void {
         break;
       }
       case 'hit':
-        mesh.flash();
+        mesh.flash(e.cause === 'gas');
         if (e.id === s.me) { audio.hit(); showDamageDir(s); }
         else if (e.by === s.me) {
           audio.tick(e.cause === 'mega' ? 1 : 0.4);
           hitMarker(false);
+          if (e.dmg > 0) popups.num(e.id, e.dmg, e.cause === 'mega' ? '#ff9a3a' : e.cause === 'fire' ? '#ff5a3a' : '#e4ff5c', e.cause === 'gas' ? 1 : 1.5);
+          if (e.cause === 'mega') st.shakeT = Math.max(st.shakeT, 0.14);
           if (e.cause === 'mega' && !s.online) st.hitstopT = Math.max(st.hitstopT, 0.05);
         }
         break;
@@ -114,6 +133,7 @@ export function handleEvents(s: GameSource, events: SimEvent[]): void {
       }
       case 'pad':
         audio.pad(atPlayer(s, e.id));
+        voice(s, e.id, 'wee');
         mesh.land(14);
         if (e.id === s.me) st.fovKick = Math.max(st.fovKick, 7);
         break;
@@ -128,8 +148,14 @@ export function handleEvents(s: GameSource, events: SimEvent[]): void {
         audio.toss(atPlayer(s, e.id));
         mesh.bump('z', 6);
         break;
+      case 'launch': // sent flying by someone
+        voice(s, e.id, 'aaa', true);
+        if (e.by === s.me) { st.shakeT = Math.max(st.shakeT, 0.2); st.fovKick = Math.max(st.fovKick, 6); pop('LAUNCHED!', true); }
+        if (e.id === s.me) st.shakeT = Math.max(st.shakeT, 0.4);
+        break;
       case 'curse': {
         audio.curse(atPlayer(s, e.id));
+        if (e.kind === SPECIAL_ROCKET) voice(s, e.id, 'aaa', true);
         popups.pop(e.id, SPECIAL_ICON[e.kind], SPECIAL_NAMES[e.kind] + '!', '#ff5a4a');
         const by = s.players[e.by]?.name ?? 'someone';
         if (e.id === s.me) { feed(`${by} hit you with ${SPECIAL_NAMES[e.kind]}`, true); st.shakeT = Math.max(st.shakeT, 0.2); }

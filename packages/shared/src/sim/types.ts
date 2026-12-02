@@ -1,5 +1,6 @@
 // Sim data: what a match is made of (players, puffs, turds, pickups, shots) and the events it emits.
 
+import { TUNING } from '../tuning';
 import type { PlayerState } from '../physics';
 import type { GasField } from '../gasfield';
 
@@ -99,6 +100,7 @@ export interface SimPlayer {
   slipKind: number;   // SLIP_NONE / SLIP_SLIDE / SLIP_FALL
   lastSlipT: number;  // sim time of the last slip (pit kill attribution)
   hitEvT: number;     // sim time of the last 'hit' event from standing in gas (throttle)
+  hitAcc: number;     // damage taken since that event (so events carry the whole amount)
   special: number;    // held special attack (SPECIAL_*)
   rocketT: number;    // s left of uncontrollable triple-thrust farting
   poopT: number;      // s left of uncontrollable pooping
@@ -109,7 +111,8 @@ export interface SimPlayer {
 export type SimEvent =
   | { type: 'puff'; id: number }
   | { type: 'mega'; id: number; x: number; y: number; z: number }
-  | { type: 'hit'; id: number; by: number; cause: DamageCause }
+  | { type: 'hit'; id: number; by: number; cause: DamageCause; dmg: number }
+  | { type: 'launch'; id: number; by: number } // sent flying by someone's mega / body-check
   | { type: 'death'; id: number; by: number; cause: DeathCause }
   | { type: 'respawn'; id: number }
   | { type: 'jump'; id: number }
@@ -147,5 +150,8 @@ export interface Sim {
   hazardTurds?: Turd[];
   consumedTurds?: Set<number>;
 }
+
+// how much farther a hurt player flies
+export const launchMul = (p: SimPlayer): number => 1 + TUNING.launch.perMissing * (1 - Math.max(0, p.hp) / TUNING.hp.max);
 
 export const sameTeam = (a: SimPlayer, b: SimPlayer): boolean => a.team >= 0 && a.team === b.team;

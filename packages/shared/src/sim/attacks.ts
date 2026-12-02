@@ -7,7 +7,7 @@ import { mulberry32 } from '../rng';
 import { depositDisc } from '../gasfield';
 import { applyDamage } from './combat';
 import { spawnPuff } from './gas';
-import { SPECIAL_MATCH, SPECIAL_POOP, sameTeam, type Sim, type SimEvent, type SimPlayer } from './types';
+import { SPECIAL_MATCH, SPECIAL_POOP, launchMul, sameTeam, type Sim, type SimEvent, type SimPlayer } from './types';
 
 const M = TUNING.mega;
 const PK = TUNING.pickups;
@@ -129,12 +129,13 @@ export function fireMega(sim: Sim, p: SimPlayer, world: World, events: SimEvent[
       const nx = far ? dx / d : 0;
       const ny = far ? dy / d + 0.5 : 1;
       const nz = far ? dz / d : 0;
-      const kb = M.knockback * (0.4 + 0.6 * k);
+      const kb = M.knockback * (0.4 + 0.6 * k) * launchMul(t); // hp is already down from this blast
       t.phys.vx += nx * kb;
-      t.phys.vy += ny * kb * 0.5 * Math.sqrt(sim.gscale);
+      t.phys.vy += ny * kb * M.knockUp * Math.sqrt(sim.gscale);
       t.phys.vz += nz * kb;
       t.phys.grounded = false;
-      t.stunT = M.stunTime;
+      t.stunT = Math.max(t.stunT, M.stunTime + M.stunPerSpeed * kb);
+      events.push({ type: 'launch', id: t.id, by: p.id });
     }
     if (sim.field) depositDisc(sim.field, px, pz, TUNING.gas.megaCloudR, TUNING.gas.megaAmount * mul, p.id);
   }

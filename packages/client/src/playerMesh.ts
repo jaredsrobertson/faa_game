@@ -65,6 +65,7 @@ function nameSprite(name: string): THREE.Sprite {
   return s;
 }
 
+const LOW_HP = 0.35; // at or under this the HP bar flashes
 const LIFT = 0.04; // drawn a hair above where physics has it, so the ink outline doesn't sink into the floor
 
 // Sphere + 2D face (front) + jiggly 3D butt (back), bounce, squash, blob shadow.
@@ -92,11 +93,13 @@ export class PlayerMesh {
   private sq = { x: spring(), y: spring(), z: spring() };
   private nextKick = 0;
   private shadow: THREE.Mesh;
-  private hpBar?: { holder: THREE.Group; fg: THREE.Mesh };
+  private hpBar?: { holder: THREE.Group; fg: THREE.Mesh; rim: THREE.Mesh };
   private label?: THREE.Sprite;
   private bobPhase = Math.random() * 6;
   private hopUp = false;
   private flashT = 0;
+  private flashColor = new THREE.Color();
+  private low = false; // HP bar alarm: nearly dead = one mega from flying off the map
   private hurtT = 0;
   private color = -1;
   private butt = 1;
@@ -130,13 +133,13 @@ export class PlayerMesh {
     if (name !== undefined) {
       const holder = new THREE.Group();
       holder.position.y = 1.0;
-      const rim = new THREE.Mesh(BAR_RIM_GEO, BAR_RIM);
+      const rim = new THREE.Mesh(BAR_RIM_GEO, BAR_RIM.clone());
       const bg = new THREE.Mesh(BAR_GEO, BAR_BG);
       bg.position.z = 0.004;
       const fg = new THREE.Mesh(BAR_GEO, new THREE.MeshBasicMaterial({ color: 0x6fdc5a, fog: false }));
       fg.position.z = 0.008;
       holder.add(rim, bg, fg);
-      this.hpBar = { holder, fg };
+      this.hpBar = { holder, fg, rim };
       this.label = nameSprite(name);
       this.label.position.y = 1.25;
       this.group.add(holder, this.label);
@@ -196,7 +199,8 @@ export class PlayerMesh {
     this.sq[axis].v += Math.max(0, strength - 3) * 0.45;
   }
 
-  flash(): void { this.flashT = 0.12; this.hurtT = HURT_TIME; }
+  // hit flash: fart green for gas, red for everything else
+  flash(gas = false): void { this.flashT = 0.14; this.flashColor.setHex(gas ? 0x7dff3a : 0xff4a3a); this.hurtT = HURT_TIME; }
 
   // spawn protection: flicker
   setStatus(protectedNow: boolean): void {
@@ -208,9 +212,12 @@ export class PlayerMesh {
     const w = Math.max(0.001, h01);
     this.hpBar.fg.scale.x = w;
     this.hpBar.fg.position.x = -0.45 * (1 - w);
+    this.low = h01 <= LOW_HP;
+    const blinkOn = this.low && Math.floor(this.time * 7) % 2 === 0;
     (this.hpBar.fg.material as THREE.MeshBasicMaterial).color.setHex(
-      h01 > 0.5 ? 0x6fdc5a : h01 > 0.25 ? 0xe8c547 : 0xe05a4e,
+      blinkOn ? 0xffffff : h01 > 0.5 ? 0x6fdc5a : h01 > LOW_HP ? 0xe8c547 : 0xff2a1a,
     );
+    (this.hpBar.rim.material as THREE.MeshBasicMaterial).color.setHex(this.low ? (blinkOn ? 0xff2a1a : 0x7a0c06) : 0x05070a);
   }
 
   update(
@@ -266,7 +273,7 @@ export class PlayerMesh {
 
     // hit: flash + X_X face
     this.flashT = Math.max(0, this.flashT - dt);
-    this.bodyMat.emissive.setScalar(this.flashT > 0 ? (this.flashT / 0.12) * 0.6 : 0);
+    this.bodyMat.emissive.copy(this.flashColor).multiplyScalar(this.flashT > 0 ? (this.flashT / 0.14) * 0.75 : 0);
     this.hurtT = Math.max(0, this.hurtT - dt);
     const hurt = this.hurtT > 0;
     if (hurt !== this.showingHurt && this.faceTex) {
@@ -280,7 +287,7 @@ export class PlayerMesh {
       // far away the bar (and a little, the name) grows so it keeps a readable size on screen
       const d = Math.hypot(camPos.x - x, camPos.y - y, camPos.z - z);
       const k = Math.min(4.5, Math.max(1, d / 9)), kn = Math.min(2.6, Math.max(1, d / 16));
-      this.hpBar.holder.scale.setScalar(k);
+      this.hpBar.holder.scale.setScalar(k * (this.low ? 1.25 : 1));
       this.hpBar.holder.position.y = 1.0 + (k - 1) * 0.14;
       this.hpBar.holder.lookAt(camPos);
       if (this.label) {
@@ -314,7 +321,7 @@ export class PlayerMesh {
     this.cheekMat.dispose();
     this.faceMat.dispose();
     (this.shadow.material as THREE.Material).dispose();
-    if (this.hpBar) (this.hpBar.fg.material as THREE.Material).dispose();
+    if (this.hpBar) { (this.hpBar.fg.material as THREE.Material).dispose(); (this.hpBar.rim.material as THREE.Material).dispose(); }
     if (this.label) {
       const lm = this.label.material as THREE.SpriteMaterial;
       lm.map?.dispose();
