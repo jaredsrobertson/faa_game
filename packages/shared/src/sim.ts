@@ -263,7 +263,7 @@ export function simStep(
     for (const p of sim.players) {
       if (!p.alive) continue;
       const dx = p.phys.x - pk.x, dy = p.phys.y - pk.y, dz = p.phys.z - pk.z;
-      if (dx * dx + dy * dy + dz * dz > (R + PK.radius) ** 2) continue;
+      if (dx * dx + dz * dz > (R + PK.radius) ** 2 || Math.abs(dy) > PK.reachY) continue;
       if (!applyPickup(sim, p, pk.kind)) continue;
       pk.active = false;
       pk.t = PK.respawnDelay;

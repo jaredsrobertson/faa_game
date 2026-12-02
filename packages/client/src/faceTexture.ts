@@ -1,7 +1,7 @@
 // 2D faces: drawn onto a canvas, shown on a spherical patch over the front of the body.
 // Canvas center = front center of the sphere; left of canvas = viewer's left.
 import * as THREE from 'three';
-import type { Face } from '../../shared/src/face';
+import { EYE_STYLES, MOUTH_STYLES, type Face } from '../../shared/src/face';
 
 const S = 512;
 const C = S / 2;
@@ -18,17 +18,45 @@ const inFace = (dx: number, dy: number) => Math.cos(dx * RAD) * Math.cos(dy * RA
 
 // Where the eyes and mouth go: slider values -> offsets from the face centre, pulled in until every part
 // of them (at their size) is inside the face area.
-const EYE_TOP = 125, MOUTH_LOW = 150; // furthest the eye / mouth centres go from the midline (well short of the face edge: no long faces)
+const EYE_TOP = 94, MOUTH_LOW = 112; // furthest the eye / mouth centres go from the midline (well short of the face edge: no long faces)
+const GAP = 3; // drawing units each keeps clear of the midline: they can get close, never touch
+
+// How far each eye style reaches below its centre, and each mouth style above its centre (drawing units at size 1).
+// Measured from the drawings themselves, once, so new styles need no table.
+let measured: { eye: number[]; mouth: number[] } | null = null;
+function extents(): { eye: number[]; mouth: number[] } {
+  if (measured) return measured;
+  const c = document.createElement('canvas');
+  c.width = c.height = 256;
+  const ctx = c.getContext('2d', { willReadFrequently: true })!;
+  const reach = (draw: () => void, down: boolean): number => {
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, 256, 256);
+    draw();
+    const px = ctx.getImageData(0, 0, 256, 256).data;
+    const rowInked = (y: number) => { for (let x = 0; x < 256; x++) if (px[(y * 256 + x) * 4 + 3] > 8) return true; return false; };
+    if (down) { for (let y = 255; y > 128; y--) if (rowInked(y)) return y - 128 + 1; }
+    else for (let y = 0; y < 128; y++) if (rowInked(y)) return 128 - y;
+    return 0;
+  };
+  measured = {
+    eye: EYE_STYLES.map((_, i) => reach(() => { ctx.translate(128, 128); eye(ctx, i, 0, 0, 1, '#888', false); }, true)),
+    mouth: MOUTH_STYLES.map((_, i) => reach(() => { ctx.translate(128 - C, 0); mouth(ctx, i, 128, false); }, false)),
+  };
+  return measured;
+}
+
 // The midline (face centre) keeps them apart: eyes stay above it, the mouth below.
 export function faceLayout(f: Face): { ex: number; ey: number; my: number } {
   const es = f.eyeSize, ms = f.mouthSize;
   const ew = 42 * es, eh = 40 * es, exMin = 36 * es + 3;       // eye half-extents; eyes may touch, not overlap
-  const eLow = -(54 * es + 4);                                  // lowest eye centre: lashes / bags / tears clear the midline
+  const ext = extents();
+  const eLow = -(ext.eye[f.eyes] * es + GAP);                   // lowest eye centre: this style's lashes / bags / tears just clear the midline
   let ex = Math.max(exMin, 36 + f.eyeSpacing * 124), ey = eLow - f.eyeHeight * Math.max(0, EYE_TOP + eLow);
   for (let i = 0; i < 80 && !(inFace(ex + ew, ey - eh) && inFace(ex + ew, ey + eh)); i++) {
     ex = Math.max(exMin, ex * 0.97); ey = Math.min(eLow, ey * 0.97);
   }
-  const mw = 98 * ms, mh = 46 * ms, mHigh = mh + 4;             // highest mouth centre
+  const mw = 98 * ms, mh = 46 * ms, mHigh = ext.mouth[f.mouth] * ms + GAP; // highest mouth centre: its top just clears the midline
   const mLow = Math.max(mHigh, MOUTH_LOW);
   let my = mLow - f.mouthHeight * (mLow - mHigh);
   for (let i = 0; i < 80 && my > mHigh && !(inFace(mw, my - mh) && inFace(mw, my + mh)); i++) my = Math.max(mHigh, my * 0.97);

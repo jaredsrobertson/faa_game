@@ -15,7 +15,7 @@ const STREAK: [number, string, string][] = [
 
 // every recorded line (file names in vo/)
 export const VO_CLIPS = [
-  'fartattack', 'fart', 'three', 'two', 'one', 'round1', 'round2', 'round3', 'round4', 'round5', 'roundwinner',
+  'fart', 'three', 'two', 'one', 'round1', 'round2', 'round3', 'round4', 'round5', 'roundwinner',
   'suddendeath', 'stenchring', 'draw', 'redwin', 'bluewin', 'winner', 'victory', 'defeat',
   'firstwhiff', 'doubledutch', 'tripletoot', 'quadsqueaker', 'naturaldigaster', 'gassingspree', 'unstoppablestench',
   'walkingbiohazard', 'weaponofgasdestruction', 'gassedout', 'payback',

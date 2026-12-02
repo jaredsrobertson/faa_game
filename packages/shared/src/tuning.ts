@@ -85,7 +85,8 @@ export const TUNING = {
     perMissing: 1.0,      // extra launch at 0 HP: 1 + this (so x2). Soften them with gas, then send them over the fence.
   },
   pickups: {
-    radius: 0.6,          // collect distance beyond player radius
+    radius: 1.2,          // collect distance beyond player radius, sideways (generous: brushing past one grabs it)
+    reachY: 2,            // ...and this far above / below (hopping over one still grabs it)
     respawnDelay: 2,      // s before a grabbed pickup reappears elsewhere
     minPlayerDist: 3,     // m: new spot must be this far from players
     minApart: 10,         // m: pickups try to keep this far from each other
