@@ -21,6 +21,8 @@ export const VO_CLIPS = [
   'walkingbiohazard', 'weaponofgasdestruction', 'gassedout', 'payback',
   'firstplace', 'secondplace', 'thirdplace', // "you finished first / second / third!"
 ];
+// tutorial narration, one per step and a closer (played when recorded; the text prompts stand alone until then)
+export const TUT_CLIPS = ['tut_move', 'tut_hop', 'tut_boost', 'tut_gas', 'tut_mega', 'tut_turd', 'tut_special', 'tut_fight', 'tut_done'];
 const PLACE = ['firstplace', 'secondplace', 'thirdplace'];
 const COUNT = ['', 'one', 'two', 'three'];
 
@@ -44,6 +46,7 @@ export class Announcer {
 
   // a recorded line (its volume is the announcer slider).
   // maxLate: how long it may wait for the line before it; timed lines (the countdown) are dropped instead of drifting
+  has(clip: string): boolean { return this.audio.hasClip(clip); }
   say(clip: string, maxLate?: number): void {
     this.audio.clip(clip, maxLate);
   }

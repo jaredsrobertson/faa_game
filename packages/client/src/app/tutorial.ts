@@ -7,6 +7,7 @@ import type { GameSource } from '../game';
 import { SoloGame } from '../solo';
 import { $, store } from './dom';
 import { banner } from './hud';
+import { TUT_CLIPS } from '../announcer';
 import { toTitle } from './setup';
 import { announcer, audio } from './stage';
 
@@ -105,13 +106,13 @@ const STEPS: Step[] = [
 
 const el = $('coach');
 let cur: GameSource | null = null;
-let step = 0, shown = '', tick = 0, bye = 0;
+let step = 0, shown = '', tick = 0, bye = 0, spoke = -1;
 
 function hide(): void { el.classList.add('hidden'); shown = ''; }
 
 // call every frame; s = the running game (or null), active = in control
 export function updateTutorial(s: GameSource | null, events: SimEvent[], dt: number, active: boolean): void {
-  if (s !== cur) { cur = s; step = 0; tick = 0.8; bye = 0; hide(); }
+  if (s !== cur) { cur = s; step = 0; tick = 0.8; bye = 0; spoke = -1; hide(); }
   if (!(s instanceof SoloGame) || !s.tutorial) return;
   const c: Ctx = { g: s, me: s.sim.players[s.me], bot: s.sim.players[DUMMY], ev: events, dt };
   if (bye > 0) { // finished: a moment to enjoy it, then back to the title
@@ -136,6 +137,7 @@ export function updateTutorial(s: GameSource | null, events: SimEvent[], dt: num
     shown = text;
     el.innerHTML = `<b>${step + 1}/${STEPS.length}</b> ${text}${st.sub ? `<small>${st.sub}</small>` : ''}`;
     el.classList.remove('hidden', 'ok');
+    if (spoke !== step) { spoke = step; if (announcer.has(TUT_CLIPS[step])) announcer.say(TUT_CLIPS[step], 1.5); } // narration, once per step
   }
   if (!st.done(c)) return;
   audio.beep(true);
@@ -146,7 +148,7 @@ export function updateTutorial(s: GameSource | null, events: SimEvent[], dt: num
     store.set(DONE_KEY, '1');
     hide();
     banner('TUTORIAL COMPLETE', 3.4, 'go stink up an arena');
-    announcer.say('victory');
+    announcer.say(announcer.has('tut_done') ? 'tut_done' : 'victory');
     step = STEPS.length - 1; tick = 0; bye = 3.6;
   }
 }
