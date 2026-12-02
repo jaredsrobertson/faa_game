@@ -21,7 +21,7 @@ function popTexture(name: IconName, text: string, color: string): THREE.CanvasTe
   ctx.drawImage(icon(name), x0, 14, 100, 100);
   ctx.textBaseline = 'middle';
   ctx.lineJoin = 'round';
-  ctx.lineWidth = 12; ctx.strokeStyle = '#14100c';
+  ctx.lineWidth = 14; ctx.strokeStyle = '#1a1026';
   ctx.strokeText(text, x0 + 110, 68);
   ctx.fillStyle = color;
   ctx.fillText(text, x0 + 110, 68);
@@ -50,7 +50,7 @@ function numTexture(text: string, color: string): THREE.CanvasTexture {
   ctx.font = FONT;
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
   ctx.lineJoin = 'round';
-  ctx.lineWidth = 14; ctx.strokeStyle = '#14100c';
+  ctx.lineWidth = 16; ctx.strokeStyle = '#1a1026';
   ctx.strokeText(text, c.width / 2, 68);
   ctx.fillStyle = color;
   ctx.fillText(text, c.width / 2, 68);
@@ -61,7 +61,7 @@ function numTexture(text: string, color: string): THREE.CanvasTexture {
 }
 
 const LIFE = 1.0;
-const NUM_LIFE = 1.5, NUM_COLOR = '#ff3b2e';
+const NUM_LIFE = 1.5, NUM_COLOR = '#ff7a2e';
 interface Num { sprite: THREE.Sprite; id: number; t: number; ox: number; size: number; }
 interface Pop { sprite: THREE.Sprite; id: number; t: number; }
 

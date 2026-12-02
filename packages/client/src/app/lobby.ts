@@ -116,7 +116,7 @@ export function renderResults(r: Results): void {
       : `<button class="primary${voted ? ' on' : ''}" data-res="vote">${voted ? 'REMATCH ✓' : 'REMATCH'}${tally}</button><button data-res="leave">LEAVE</button>`;
   }
   resultsEl.innerHTML = `
-    <h1 style="color:var(--gold)">${esc(r.headline)}</h1>
+    <h1>${esc(r.headline)}</h1>
     ${teamLine}
     <div class="board"><div class="row head"><span>${MODE_NAMES[r.mode]}</span><span>${lss ? 'RNDS' : 'K'}</span><span>${lss ? 'K' : 'D'}</span><span>DMG</span><span>STRK</span></div>${rows}</div>
     <div class="fun">${fun}</div>
