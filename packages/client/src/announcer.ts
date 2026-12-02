@@ -19,7 +19,9 @@ export const VO_CLIPS = [
   'suddendeath', 'stenchring', 'draw', 'redwin', 'bluewin', 'winner', 'victory', 'defeat',
   'firstwhiff', 'doubledutch', 'tripletoot', 'quadsqueaker', 'naturaldigaster', 'gassingspree', 'unstoppablestench',
   'walkingbiohazard', 'weaponofgasdestruction', 'gassedout', 'payback',
+  'firstplace', 'secondplace', 'thirdplace', // (used once they're recorded; until then victory / defeat stand in)
 ];
+const PLACE = ['firstplace', 'secondplace', 'thirdplace'];
 const COUNT = ['', 'one', 'two', 'three'];
 
 export interface Callout { text: string; sub: string; big: boolean; }
@@ -58,7 +60,7 @@ export class Announcer {
     const counting = phase === 'playing' || phase === 'sudden';
     for (const e of events) {
       if (e.type === 'announce') { // match calls: the banner is shown elsewhere
-        this.matchCall(e.key, e.n ?? -1, players, me);
+        this.matchCall(e.key, e.n ?? -1, players, me, e.order);
         continue;
       }
       if (e.type !== 'death') continue;
@@ -96,24 +98,28 @@ export class Announcer {
     return out;
   }
 
-  // the match's own announcements -> lines
-  private matchCall(key: string | undefined, n: number, players: SimPlayer[], me: number): void {
+  // the match's own announcements -> lines. One rule: the voice talks to YOU, so a line never contradicts the next.
+  private matchCall(key: string | undefined, n: number, players: SimPlayer[], me: number, order?: number[]): void {
     const my = players[me];
     switch (key) {
       case 'start': this.say('fart', 0.3); break;
       case 'round': if (n <= 5) this.say(`round${n}`); break;
-      case 'roundwin': this.say('roundwinner'); break;
+      case 'roundwin': if (n === me) this.say('roundwinner'); break; // only the round's winner hears it; the banner names them for everyone
       case 'sudden': this.say('suddendeath'); break;
       case 'ring': this.say('stenchring'); break;
       case 'draw': this.say('draw'); break;
-      case 'teamwin':
-        this.say(n ? 'bluewin' : 'redwin');
+      case 'teamwin': // your team's result if you're on one, else which team took it
         if (my && my.team >= 0) this.say(my.team === n ? 'victory' : 'defeat');
+        else this.say(n ? 'bluewin' : 'redwin');
         break;
-      case 'win':
-        this.say('winner');
-        this.say(n === me ? 'victory' : 'defeat');
+      case 'win': { // free-for-all / last sphere standing: your place on the podium, or defeat
+        const place = order ? order.indexOf(me) : n === me ? 0 : -1;
+        const fallback = place === 0 ? 'victory' : 'defeat';
+        const duel = (order?.length ?? 2) <= 2; // one-on-one: "second place" would be a joke
+        const line = !duel && place >= 0 && place < 3 && this.audio.hasClip(PLACE[place]) ? PLACE[place] : fallback;
+        this.say(line);
         break;
+      }
     }
   }
 }

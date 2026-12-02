@@ -132,8 +132,8 @@ export class MatchController implements MatchView {
   live(): boolean { return isLivePhase(this.phase); }
 
   private active(): SimPlayer[] { return this.sim.players.filter((p) => !p.gone); }
-  private say(events: SimEvent[], text: string, key: string, n?: number): void {
-    events.push({ type: 'announce', id: -1, text, big: true, key, n });
+  private say(events: SimEvent[], text: string, key: string, n?: number, order?: number[]): void {
+    events.push({ type: 'announce', id: -1, text, big: true, key, n, order });
   }
 
   // free play (lobby): respawns on, no scoring, no teams
@@ -343,6 +343,8 @@ export class MatchController implements MatchView {
     this.results = { mode: this.config.mode, winner, headline, mvp, rows, teamScore: [...this.teamScore], fun };
     this.phase = 'results';
     this.t = MT.results;
-    this.say(events, headline, winner.kind === 'draw' ? 'draw' : winner.kind === 'team' ? 'teamwin' : 'win', winner.id);
+    if (winner.kind === 'player') { // final standings, winner first, so each client can call its own place
+      this.say(events, headline, 'win', winner.id, [winner.id, ...rows.filter((r) => r.id !== winner.id).map((r) => r.id)]);
+    } else this.say(events, headline, winner.kind === 'draw' ? 'draw' : 'teamwin', winner.id);
   }
 }

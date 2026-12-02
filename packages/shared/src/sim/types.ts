@@ -126,8 +126,9 @@ export type SimEvent =
   | { type: 'ignite'; id: number; x: number; y: number; z: number; cells: number[] } // id = who lit it
   | { type: 'turd'; id: number }
   | { type: 'slip'; id: number; kind: number; by: number }
-  // key: which call it is (start, round, roundwin, roundnone, sudden, ring, draw, teamwin, win); n: round / team / winner id
-  | { type: 'announce'; id: -1; text: string; big: boolean; key?: string; n?: number };
+  // key: which call it is (start, round, roundwin, roundnone, sudden, ring, draw, teamwin, win); n: round / team / winner id;
+  // order: on 'win', everyone's id from first place to last
+  | { type: 'announce'; id: -1; text: string; big: boolean; key?: string; n?: number; order?: number[] };
 
 export interface Sim {
   players: SimPlayer[];

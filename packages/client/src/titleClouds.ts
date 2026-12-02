@@ -43,10 +43,15 @@ export class TitleClouds {
       const back = i % 3 === 0; // a few bigger, fainter ones further in give the bank some depth
       const mat = new THREE.SpriteMaterial({
         map: this.tex, color: TINTS[(i + (side > 0 ? 0 : 2)) % TINTS.length], transparent: true,
-        opacity: back ? 0.55 : 0.92, depthTest: false, depthWrite: false, fog: false, toneMapped: false,
+        opacity: back ? 0.55 : 0.92, fog: false, toneMapped: false,
+        // always drawn, and they write depth: the retro filter bands whatever has no depth as "sky", which made
+        // these shimmer as they drifted
+        depthTest: true, depthFunc: THREE.AlwaysDepth, depthWrite: true, alphaTest: 0.3,
       });
       const sprite = new THREE.Sprite(mat);
-      sprite.renderOrder = back ? 40 : 41;
+      // every puff gets its own place in the draw order: they all sit at the same depth, so leaving it to
+      // distance sorting makes them swap (and flicker) as the camera drifts
+      sprite.renderOrder = (back ? 30 : 40) + this.clouds.length * 0.1;
       sprite.frustumCulled = false;
       this.group.add(sprite);
       this.clouds.push({

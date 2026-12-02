@@ -63,6 +63,7 @@ export class GameAudio {
     for (const n of now) this.fetchClip(n);
     if (this.ctx) this.decodeClips();
   }
+  hasClip(name: string): boolean { return this.clips.has(name); }
   private fetchClip(name: string): Promise<ArrayBuffer | null> {
     let p = this.raw.get(name);
     if (!p) {
