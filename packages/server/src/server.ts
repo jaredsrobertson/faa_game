@@ -134,7 +134,8 @@ export class Room {
       const id = this.freeSlot();
       if (id < 0) break;
       const used = new Set(this.sim.players.filter((p) => !p.gone).map((p) => p.name));
-      const name = BOT_NAMES.find((n) => !used.has(n)) ?? `Bot${id}`;
+      const free = BOT_NAMES.filter((n) => !used.has(n));
+      const name = free[Math.floor(Math.random() * free.length)] ?? `Bot${id}`;
       this.occupy(id, name, true, randomFace(mulberry32(this.seed + id * 7919)));
       this.slots[id].brain = createBrain(this.sim.players[id].phys.yaw, this.config.difficulty);
       bots++;

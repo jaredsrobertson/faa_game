@@ -6,6 +6,7 @@ import { TUNING } from '../../../shared/src/tuning';
 import type { GameSource } from '../game';
 import { SoloGame } from '../solo';
 import { NetGame } from '../net';
+import { randomName } from '../names';
 import { st, type Screen, type SubPanel } from './state';
 import { $, chatInput, hintEl, lookBadge, menuStatus, overlay, seedEl, session, store } from './dom';
 import { renderLobby, renderResults } from './lobby';
@@ -13,10 +14,14 @@ import { src } from './session';
 import { renderSolo, startTutorial } from './setup';
 import { audio, creator, input, music, nameEl, title } from './stage';
 
+// everyone has a name: nameless players get a generated one (kept, and theirs to change)
+const setName = (n: string) => { nameEl.value = n; store.set('faa.name', n); };
 nameEl.value = store.get('faa.name') ?? '';
-nameEl.addEventListener('change', () => store.set('faa.name', nameEl.value));
+if (!nameEl.value.trim()) setName(randomName());
+nameEl.addEventListener('change', () => setName(nameEl.value.trim() || randomName()));
+$('rollname').addEventListener('click', () => setName(randomName()));
 
-export const playerName = () => nameEl.value.trim() || 'You';
+export const playerName = () => nameEl.value.trim() || randomName();
 
 type Panel = Screen | 'pausemenu' | 'lobby' | 'netmenu' | 'results';
 

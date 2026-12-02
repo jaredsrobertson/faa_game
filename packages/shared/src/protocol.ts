@@ -6,7 +6,8 @@ import type { MatchConfig } from './match';
 import { TUNING } from './tuning';
 
 export const MAX_PLAYERS = 10;
-export const BOT_NAMES = ['Dusty', 'Gusty', 'Musty', 'Tooty', 'Rusty', 'Fumes', 'Whiffy', 'Stinky', 'Breezy', 'Puffy'];
+export const BOT_NAMES = ['Dusty', 'Gusty', 'Musty', 'Tooty', 'Rusty', 'Crusty', 'Fruity', 'Rooty', 'Pooty', 'Fumes', 'Whiffy', 'Stinky', 'Breezy', 'Puffy'];
+export const NAME_MAX = 20;
 
 export interface RosterEntry {
   id: number; name: string; color: number; isBot: boolean; gone: boolean;
@@ -135,7 +136,7 @@ export function cleanName(raw: unknown): string {
     .replace(/[^\p{L}\p{N} _\-.!?']/gu, '')
     .replace(/\s+/g, ' ')
     .trim()
-    .slice(0, 16);
+    .slice(0, NAME_MAX);
   const flat = n.toLowerCase().replace(/[^a-z]/g, '').replace(/0/g, 'o');
   if (BLOCKED.some((w) => flat.includes(w))) return 'Player';
   return n || 'Player';

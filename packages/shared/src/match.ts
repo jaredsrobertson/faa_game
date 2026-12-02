@@ -329,7 +329,7 @@ export class MatchController implements MatchView {
     let headline: string;
     if (winner.kind === 'draw') headline = 'DRAW';
     else if (winner.kind === 'team') headline = `${TEAM_NAMES[winner.id] ?? '?'} TEAM WINS`;
-    else { const n = sim.players[winner.id]?.name ?? '?'; headline = n === 'You' ? 'YOU WIN' : `${n} WINS`; } // ('You' = the solo player who never set a name)
+    else headline = `${sim.players[winner.id]?.name ?? '?'} WINS`;
 
     const fun: Results['fun'] = [];
     const best = (f: (r: ResultsRow) => number) => [...rows].sort((a, b) => f(b) - f(a))[0];

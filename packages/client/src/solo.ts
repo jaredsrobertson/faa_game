@@ -37,10 +37,13 @@ export class SoloGame implements GameSource {
     this.sim = createSim(this.world, seed);
     this.faces = [face];
     addPlayer(this.sim, this.world, name, faceColor(face), false);
+    const botNames = [...BOT_NAMES];
+    const nameRng = mulberry32(seed ^ 0x51ab);
+    for (let i = botNames.length - 1; i > 0; i--) { const j = Math.floor(nameRng() * (i + 1)); [botNames[i], botNames[j]] = [botNames[j], botNames[i]]; }
     for (let i = 0; i < config.bots; i++) {
       const f = randomFace(mulberry32(seed + (i + 1) * 7919));
       this.faces.push(f);
-      addPlayer(this.sim, this.world, BOT_NAMES[i], faceColor(f), true);
+      addPlayer(this.sim, this.world, botNames[i], faceColor(f), true);
     }
     initPickups(this.sim, this.world);
     this.brains = this.sim.players.map((p) => (p.isBot ? createBrain(p.phys.yaw, config.difficulty) : null));

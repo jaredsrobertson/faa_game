@@ -8,6 +8,7 @@ import { generateWorld, validateGrid } from './packages/shared/src/mapgen';
 import { createBrain, botInput, findPath } from './packages/shared/src/bots';
 import { MatchController, defaultConfig, type MatchConfig } from './packages/shared/src/match';
 import { cleanName } from './packages/shared/src/protocol';
+import { allNames, randomName } from './packages/client/src/names';
 import { TUNING } from './packages/shared/src/tuning';
 import { encodeShared, encodeHead, decodeSnapshot } from './packages/shared/src/snapshot';
 
@@ -964,5 +965,11 @@ expect('bot-difficulty', hardK > easyK * 1.05, `hard killed easy ${hardK}x, easy
 }
 
 expect('name-filter', cleanName('xXfuckXx') === 'Player' && cleanName('Grapes') === 'Grapes' && cleanName('  Jared  ') === 'Jared', 'blocklist on, false positives off');
+{
+  const names = allNames();
+  const bad = names.filter((n) => cleanName(n) !== n);
+  const sample = Array.from({ length: 2000 }, () => randomName());
+  expect('generated-names', bad.length === 0 && sample.every((n) => n.length <= 20 && cleanName(n) === n), `${names.length} combinations, ${bad.length} rejected by the name filter (${bad.slice(0, 3).join(', ')}), e.g. ${sample.slice(0, 4).join(' / ')}`);
+}
 
 console.log('ALL PASS');

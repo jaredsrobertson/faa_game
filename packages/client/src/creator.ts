@@ -1,5 +1,6 @@
 // Character creator: live 3D preview + controls. Saves to this browser.
 import * as THREE from 'three';
+import { NAME_MAX } from '../../shared/src/protocol';
 import { PlayerMesh } from './playerMesh';
 import {
   BODY_COLORS, EYE_STYLES, MOUTH_STYLES, DEFAULT_FACE, BUTT_MIN, BUTT_MAX, SIZE_MIN, SIZE_MAX, sanitizeFace, randomFace, faceColor, type Face,
@@ -79,13 +80,12 @@ export class Creator {
     const options = (k: 'eyes' | 'mouth', names: string[]) =>
       `<div class="optgrid">${names.map((n, i) => (n ? `<button class="opt" data-opt="${k}" data-i="${i}" title="${n}" aria-label="${n}"></button>` : '')).join('')}</div>`; // (retired styles have no name)
     // under the preview: who you are
-    this.canvas.insertAdjacentHTML('afterend', `
-      <label class="srow"><span>Name</span><input type="text" id="name" maxlength="16" placeholder="your name" autocomplete="off" spellcheck="false"></label>
+    this.canvas.insertAdjacentHTML('afterend', '<label class="spin"><input type="checkbox" id="spintoggle"> spin</label>');
+    this.canvas.parentElement!.insertAdjacentHTML('afterend', `
+      <div class="namebox"><input type="text" id="name" maxlength="${NAME_MAX}" placeholder="your name" aria-label="name" autocomplete="off" spellcheck="false"><button id="rollname" title="random name" aria-label="random name">&#9861;</button></div>
       <div class="srow"><span>Color</span><div class="swatches">${swatches}</div></div>
       ${slider('butt', 'Butt size', BUTT_MIN, BUTT_MAX)}
-      <div class="row spread"><button id="randomface" class="choice">RANDOMIZE</button>
-        <label class="spin"><input type="checkbox" id="spintoggle"> spin</label></div>
-      <div class="note">drag the preview to turn it</div>`);
+      <button id="randomface" class="choice">RANDOMIZE</button>`);
     // beside it: the face, one tab per feature
     this.controls.innerHTML = `
       <div class="ctabs" role="tablist" aria-orientation="vertical">

@@ -219,7 +219,14 @@
   /* character creator: left = preview + basics (name, colour, butt), right = tabs (eyes / mouth) */
   #creator { flex-direction: row; justify-content: center; align-items: stretch; gap: 24px; }
   #creatorbasics { display: flex; flex-direction: column; justify-content: center; gap: 8px; flex: 0 0 290px; }
-  #preview { width: 250px; height: 250px; align-self: center; box-sizing: border-box; cursor: grab; background: radial-gradient(#5b3a85, var(--ink)); border: 4px solid var(--ink); border-radius: 16px; }
+  #previewbox { position: relative; align-self: center; line-height: 0; }
+  #previewbox .spin { position: absolute; left: 12px; bottom: 12px; line-height: 1; }
+  .namebox { display: flex; gap: 6px; min-width: 0; }
+  .namebox input { flex: 1; min-width: 0; }
+  #overlay #rollname { font: 22px/1 var(--body); padding: 4px 9px; }
+  #overlay #creator input[type=text] { font-size: 13px; padding: 9px 10px; text-align: center; }
+  #overlay #randomface { align-self: stretch; }
+  #preview { width: 250px; height: 250px; box-sizing: border-box; cursor: grab; background: radial-gradient(#5b3a85, var(--ink)); border: 4px solid var(--ink); border-radius: 16px; }
   #creator .srow { grid-template-columns: 90px 1fr; min-height: 34px; }
   #creator input[type=text] { width: 100%; box-sizing: border-box; }
   #creatorcontrols { display: flex; gap: 14px; flex: 1 1 0; min-width: 0; }
@@ -234,7 +241,7 @@
   #overlay .opt:hover { border-color: var(--cream); filter: none; transform: translateY(-1px); }
   #overlay .opt.on { border-color: var(--orange); box-shadow: 0 0 0 3px var(--orange), 0 4px 0 var(--ink); }
   .swatches { display: flex; justify-content: space-between; }
-  #overlay .swatch { width: 28px; height: 28px; padding: 0; border-radius: 50%; }
+  #overlay .swatch { width: 22px; height: 22px; padding: 0; border-radius: 50%; box-shadow: 0 3px 0 var(--ink); }
   #overlay .swatch.on { box-shadow: 0 0 0 3px var(--cream), 0 3px 0 var(--ink); }
   .spin { font: 400 13px var(--display); display: flex; align-items: center; gap: 8px; cursor: pointer; }
 
@@ -346,7 +353,7 @@
 
   <div id="creatorpanel" class="screen hidden">
     <h2>CHARACTER CREATOR</h2>
-    <div id="creator" class="panel wide"><div id="creatorbasics"><canvas id="preview"></canvas></div><div id="creatorcontrols"></div></div>
+    <div id="creator" class="panel wide"><div id="creatorbasics"><div id="previewbox"><canvas id="preview"></canvas></div></div><div id="creatorcontrols"></div></div>
     <div class="row actions"><button class="primary" data-go="back">DONE</button></div>
   </div>
 
