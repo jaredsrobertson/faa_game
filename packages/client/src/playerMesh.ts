@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { toon, celPatch } from './toon';
+import { SHADOWS, toon, celPatch } from './toon';
 import { TUNING } from '../../shared/src/tuning';
 import type { World } from '../../shared/src/world';
 import { groundHeightAt } from '../../shared/src/physics';
@@ -302,7 +302,7 @@ export class PlayerMesh {
     if (!world) return;
     const g = groundHeightAt(world, x, z, y);
     if (Number.isFinite(g) && this.group.visible) {
-      this.shadow.visible = true;
+      this.shadow.visible = !SHADOWS.on;
       this.shadow.position.set(x, g + 0.02, z);
       const h = Math.max(0, y - R - g);
       const k = Math.max(0.3, 1 - h / 6);

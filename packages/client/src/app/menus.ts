@@ -50,7 +50,7 @@ export function refreshMenu(): void {
   overlay.classList.toggle('dim', inTitle && panel !== 'titlemenu'); // sub-screens get a backdrop so text reads
   for (const id of PANELS) $(id).classList.toggle('hidden', id !== panel || (id === 'titlemenu' && st.gated));
   $('playgate').classList.toggle('hidden', panel !== 'titlemenu' || !st.gated);
-  $('title').classList.toggle('hidden', panel !== 'titlemenu' && panel !== 'pausemenu' && panel !== 'netmenu');
+  $('title').classList.toggle('hidden', panel !== 'pausemenu' && panel !== 'netmenu');
   $('asname').textContent = playerName();
   if (!src) title.show(); else title.hide();
   music.play(!src && !st.gated); // title screens only, once PLAY has been pressed

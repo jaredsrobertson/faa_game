@@ -18,7 +18,7 @@ export interface Settings {
 }
 
 export const DEFAULT_SETTINGS: Settings = {
-  sens: 1, invertY: false, fov: 85, master: 0.8, farts: 1, music: 0.5,
+  sens: 1, invertY: false, fov: 90, master: 0.8, farts: 1, music: 0.5,
   announcer: true, quality: 'high', speedFx: true, ink: true, retro: 'full',
 };
 
@@ -30,7 +30,7 @@ export function loadSettings(): Settings {
     const raw = JSON.parse(localStorage.getItem(KEY) ?? '{}') as Partial<Settings>;
     const s = { ...DEFAULT_SETTINGS, ...raw };
     s.sens = Math.min(3, Math.max(0.2, Number(s.sens) || 1));
-    s.fov = Math.min(110, Math.max(70, Number(s.fov) || 85));
+    s.fov = Math.min(110, Math.max(70, Number(s.fov) || 90));
     s.master = Math.min(1, Math.max(0, Number(s.master)));
     s.farts = Math.min(1, Math.max(0, Number(s.farts)));
     s.music = Math.min(1, Math.max(0, Number(s.music)));

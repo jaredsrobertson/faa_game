@@ -94,6 +94,7 @@ function frame(now: number): void {
     centerEl.textContent = net?.status === 'connecting' ? 'connecting…' : '';
     if (title.active) {
       // title screen: the line-up idles, farts, spins and jumps
+      title.showLogo = st.screen === 'titlemenu';
       title.placeCamera(cam, clock);
       layoutTitle();
       title.update(dt, clock, cam.position);

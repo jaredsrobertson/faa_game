@@ -258,7 +258,8 @@ export function buildWorldMeshes(world: World): WorldView {
   if (floor.p.length) { const m = floor.mesh(toon({ vertexColors: true })); m.receiveShadow = true; g.add(m); }
   const tufts = grassShells(world);
   if (tufts) g.add(tufts);
-  if (solid.p.length) { const m = solid.mesh(toon({ vertexColors: true })); m.castShadow = m.receiveShadow = true; g.add(m); }
+  // shadows are cast from back faces: lit faces can't shadow themselves, so no offset is needed and none leaks light where walls meet the floor
+  if (solid.p.length) { const m = solid.mesh(toon({ vertexColors: true, shadowSide: THREE.BackSide })); m.castShadow = m.receiveShadow = true; g.add(m); }
 
   // pits: the void below the floor reads as a dark shaft
   const pit = new Soup();

@@ -15,6 +15,7 @@ import { TurdMeshes } from '../turdMesh';
 import { Creator } from '../creator';
 import { RETROS, loadSettings, buildSettingsPanel, type Settings } from '../settings';
 import { Music } from '../music';
+import { SHADOWS } from '../toon';
 import { st } from './state';
 import { $ } from './dom';
 
@@ -36,8 +37,8 @@ renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 sun.shadow.mapSize.set(2048, 2048);
 Object.assign(sun.shadow.camera, { left: -52, right: 52, top: 52, bottom: -52, near: 5, far: 150 });
-sun.shadow.bias = -0.0012;
-sun.shadow.normalBias = 0.12;
+sun.shadow.bias = -0.0002;
+sun.shadow.normalBias = 0.015;
 scene.add(sun, new THREE.AmbientLight(0xcfd8e6, 1.1));
 
 export const cam = new THREE.PerspectiveCamera(85, 1, 0.1, 300);
@@ -99,7 +100,7 @@ function applySettings(s: Settings): void {
   gasFog.setQuality(s.quality);
   gasFog.ink = s.ink;
   gasFog.retro = RETROS.indexOf(s.retro);
-  sun.castShadow = s.quality !== 'low'; // real shadows (spheres keep their painted blob too: it shows on grass and from far away)
+  SHADOWS.on = sun.castShadow = s.quality !== 'low'; // real shadows; without them spheres get a painted blob
   announcer.enabled = s.announcer;
   resScale = 1;
   applyPixelRatio();

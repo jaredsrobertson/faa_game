@@ -22,6 +22,9 @@ export function celPatch(sh: { fragmentShader: string }): void {
     }`);
 }
 
+// real shadows on (medium / high graphics): spheres then skip their painted blob shadow
+export const SHADOWS = { on: true };
+
 // soft = a character (cel); otherwise the world's stepped ramp
 export function toon(params: THREE.MeshToonMaterialParameters = {}, soft = false): THREE.MeshToonMaterial {
   const m = new THREE.MeshToonMaterial({ gradientMap: rampTexture(), ...params });

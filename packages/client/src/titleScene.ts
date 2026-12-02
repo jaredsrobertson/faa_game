@@ -6,6 +6,7 @@ import { generateWorld } from '../../shared/src/mapgen';
 import { C, H, cellCenter, type World } from '../../shared/src/world';
 import { randomFace, BODY_COLORS, EYE_STYLES, MOUTH_STYLES, type Face } from '../../shared/src/face';
 import { stepPuffs, type Puff } from '../../shared/src/sim';
+import { Logo3D } from './logo3d';
 import { buildWorldMeshes, disposeGroup, type WorldView } from './worldMesh';
 import { PlayerMesh } from './playerMesh';
 
@@ -49,6 +50,8 @@ function findStage(world: World): { x: number; z: number } {
 }
 
 export class TitleScene {
+  private logo = new Logo3D();
+  private heads = new THREE.Vector3();
   active = false;
   readonly puffs: Puff[] = [];
   readonly farting: boolean[] = [false, false, false, false];
@@ -74,7 +77,7 @@ export class TitleScene {
       || b.max.x < s.x - VIEW_HALF || b.min.x > s.x + VIEW_HALF || b.max.z < s.z - 1.5 || b.min.z > s.z + CAM_BACK + 1.5);
     this.view = buildWorldMeshes(this.world);
     this.group.add(this.view.group);
-    this.scene.add(this.group);
+    this.scene.add(this.group, this.logo.mesh);
     (this.scene.background as THREE.Color).setHex(this.view.sky);
     (this.scene.fog as THREE.Fog).color.setHex(this.view.sky);
     this.shownT = 0;
@@ -102,6 +105,7 @@ export class TitleScene {
     this.farting.fill(false);
     this.scene.remove(this.group);
     disposeGroup(this.group);
+    this.scene.remove(this.logo.mesh);
     this.group.clear();
     this.view = null;
     this.world = null;
@@ -109,6 +113,9 @@ export class TitleScene {
 
   // the farts taper off after a while on the title screen: start that clock over (PLAY pressed)
   restartFarts(): void { this.shownT = 0; }
+
+  // the big logo belongs to the title menu; sub-screens have their own headings
+  set showLogo(v: boolean) { this.logo.mesh.visible = v; }
 
   // the line-up's centre at its feet (for laying out the logo and menu around it)
   get anchor(): { x: number; z: number } { return this.stage; }
@@ -118,6 +125,7 @@ export class TitleScene {
     const s = this.stage;
     cam.position.set(s.x + Math.sin(t * 0.21) * 1.1, 1.7 + Math.sin(t * 0.33) * 0.12, s.z + CAM_BACK);
     cam.lookAt(s.x, 0.75, s.z);
+    this.logo.place(cam, this.heads.set(s.x, 1.05, s.z), t);
   }
 
   // farts: ~30% as often as the original title screen, fading out after a while

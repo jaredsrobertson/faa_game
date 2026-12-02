@@ -17,7 +17,7 @@ export const st = {
   shakeT: 0,                           // camera shake left, s
   hitstopT: 0,                         // solo only: freeze the sim for a beat on big hits
   fovKick: 0,                          // degrees, decays
-  fovNow: 85,
+  fovNow: 90,
   clock: 0,                            // s since page load (render time)
   dt: 0,                               // this frame's length, s
 };
