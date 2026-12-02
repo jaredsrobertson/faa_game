@@ -118,7 +118,12 @@ export function stepOnePlayer(
   const wasGrounded = p.phys.grounded;
   const vyBefore = p.phys.vy, vxBefore = p.phys.vx, vzBefore = p.phys.vz;
   if (wasGrounded && inp.jump) events.push({ type: 'jump', id: p.id });
-  const flags = stepPlayer(p.phys, { ...inp, fartThrust: p.farting ? F.thrustBoost * chili * (rocket ? SP.rocketMul : 1) : 0 }, world, dt, sim.gscale);
+  // past the fence line there's no flying back: farts push nothing and you barely steer.
+  // (Knocked silly, a fart doesn't push either. A mega still launches you: the one way home.)
+  const edge = world.grid ? -world.grid.origin : Infinity;
+  const outside = !p.phys.grounded && (Math.abs(p.phys.x) > edge || Math.abs(p.phys.z) > edge);
+  const thrust = p.farting && !outside && (rocket || !inp.stunned) ? F.thrustBoost * chili * (rocket ? SP.rocketMul : 1) : 0;
+  const flags = stepPlayer(p.phys, { ...inp, fartThrust: thrust, airMul: outside ? TUNING.launch.outsideAir : 1 }, world, dt, sim.gscale);
   if (flags & STEP_PAD) events.push({ type: 'pad', id: p.id });
   if (!wasGrounded && p.phys.grounded) events.push({ type: 'land', id: p.id, impact: -vyBefore });
   const dvx = Math.abs(vxBefore) - Math.abs(p.phys.vx);

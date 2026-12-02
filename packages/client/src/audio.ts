@@ -115,7 +115,7 @@ export class GameAudio {
     const ctx = this.ctx, buf = this.clips.get(kind);
     if (!ctx || !buf) return;
     this.hush(id);
-    const g = this.out(pos, 0.9);
+    const g = this.out(pos, 1.5);
     if (!g) return;
     const s = ctx.createBufferSource();
     s.buffer = buf;

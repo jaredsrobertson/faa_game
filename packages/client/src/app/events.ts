@@ -5,7 +5,6 @@ import type { SimEvent } from '../../../shared/src/sim';
 import type { Callout } from '../announcer';
 import { SPECIAL_ICON } from '../icons';
 import { SPECIAL_NAMES, SPECIAL_ROCKET } from '../../../shared/src/sim';
-import { groundHeightAt } from '../../../shared/src/physics';
 import type { Pos } from '../audio';
 import type { GameSource, RenderPos } from '../game';
 import { st } from './state';
@@ -17,7 +16,7 @@ import { announcer, audio, cam, fx, input, killcam, popups } from './stage';
 // positional sound: distance falloff + stereo side relative to where the camera looks
 const scratchPos: Pos = { vol: 0, pan: 0 };
 
-export function at(x: number, z: number, range = 35): Pos {
+export function at(x: number, z: number, range = 75): Pos { // the arena is 70 m across: what you can see, you can hear
   const dx = x - cam.position.x, dz = z - cam.position.z;
   const d = Math.hypot(dx, dz);
   scratchPos.vol = Math.max(0, 1 - d / range);
@@ -27,28 +26,20 @@ export function at(x: number, z: number, range = 35): Pos {
 
 export const HERE: Pos = { vol: 1, pan: 0 };
 
-const atPlayer = (s: GameSource, id: number, range = 35): Pos => {
+const atPlayer = (s: GameSource, id: number, range = 75): Pos => {
   if (id === s.me) return HERE;
   const p = s.players[id];
   if (!p) { scratchPos.vol = 0; scratchPos.pan = 0; return scratchPos; }
   return at(p.phys.x, p.phys.z, range);
 };
 
-// launch voices: "weee" when you send yourself flying, "AAAA" when someone else does
+// launch voices: "weee" when a mega launches its own farter (nothing else), "AAAA" when someone else sends you flying
 const voiceT: number[] = [];
 function voice(s: GameSource, id: number, kind: 'wee' | 'aaa', force = false): void {
-  if (!force && st.clock - (voiceT[id] ?? -9) < 2.5) return;
+  if (!force && st.clock - (voiceT[id] ?? -9) < 4) return;
   voiceT[id] = st.clock;
-  audio.scream(kind, id, atPlayer(s, id, 55));
+  audio.scream(kind, id, atPlayer(s, id, 140));
 }
-// no event, but really flying (stacked megas, fans, a big fall): still worth a "weee". Bunny hops never get here.
-export function launchWatch(s: GameSource, id: number): void {
-  const p = s.players[id], ph = p.phys;
-  if (!p.alive || ph.grounded || st.clock - (voiceT[id] ?? -9) < 2.5) return;
-  const fast = Math.hypot(ph.vx, ph.vz) > 21 || ph.vy > 13;
-  if (fast || ph.y - groundHeightAt(s.world, ph.x, ph.z, ph.y) > 4.5) voice(s, id, 'wee');
-}
-
 export let deathText = '';
 export const rp: RenderPos = { x: 0, y: 0, z: 0, yaw: 0 };
 export const rp2: RenderPos = { x: 0, y: 0, z: 0, yaw: 0 };
@@ -64,7 +55,7 @@ export function handleEvents(s: GameSource, events: SimEvent[]): void {
     switch (e.type) {
       case 'puff': mesh.kickButt(0.5); break;
       case 'mega': {
-        audio.mega(atPlayer(s, e.id, 60));
+        audio.mega(atPlayer(s, e.id, 110));
         voice(s, e.id, 'wee');
         mesh.kickButt(1.6);
         fx.mega(e.x, e.y, e.z);
@@ -79,7 +70,7 @@ export function handleEvents(s: GameSource, events: SimEvent[]): void {
         else if (e.by === s.me) {
           audio.tick(e.cause === 'mega' ? 1 : 0.4);
           hitMarker(false);
-          if (e.dmg > 0) popups.num(e.id, e.dmg, e.cause === 'mega' ? '#ff9a3a' : e.cause === 'fire' ? '#ff5a3a' : '#e4ff5c', e.cause === 'gas' ? 1 : 1.5);
+          if (e.dmg > 0) popups.num(e.id, e.dmg, e.cause === 'gas' ? 1 : 1.6);
           if (e.cause === 'mega') st.shakeT = Math.max(st.shakeT, 0.14);
           if (e.cause === 'mega' && !s.online) st.hitstopT = Math.max(st.hitstopT, 0.05);
         }
@@ -133,7 +124,6 @@ export function handleEvents(s: GameSource, events: SimEvent[]): void {
       }
       case 'pad':
         audio.pad(atPlayer(s, e.id));
-        voice(s, e.id, 'wee');
         mesh.land(14);
         if (e.id === s.me) st.fovKick = Math.max(st.fovKick, 7);
         break;
@@ -194,7 +184,7 @@ export function igniteFx(s: GameSource, x: number, y: number, z: number, cells: 
     }
   }
   if (inReplay) return;
-  audio.boom(at(x, z, 70), cells.length);
+  audio.boom(at(x, z, 110), cells.length);
   const me = s.players[s.me];
   const d = Math.hypot(x - me.phys.x, z - me.phys.z);
   if (cells.length > 4 && d < 25) { st.shakeT = Math.max(st.shakeT, 0.4 * (1 - d / 25)); st.fovKick = Math.max(st.fovKick, 8 * (1 - d / 25)); }

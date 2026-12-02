@@ -8,10 +8,11 @@ import { C, canStep, cellAtClamped, cellAt, cellCenter, type Grid, type World } 
 
 // easy / normal / hard
 // turdMode: 0 random-ish, 1 enemy close behind, 2 tactical. avoid: chance to sidestep enemy turds.
+// megaRange: a mega launches hardest point-blank, so the better the bot, the closer it waits to fire
 const DIFF = [
-  { think: 0.7, turn: 4, fartRange: 3.5, megaRange: 2.6, hopGas: false, wantPickups: 0.5, hesitate: 0.42, turdMode: 0, avoid: 0, boost: false },
-  { think: 0.3, turn: 7, fartRange: 4.5, megaRange: 3.2, hopGas: true, wantPickups: 1, hesitate: 0, turdMode: 1, avoid: 0.5, boost: false },
-  { think: 0.12, turn: 11, fartRange: 5.2, megaRange: 3.8, hopGas: true, wantPickups: 1.3, hesitate: 0, turdMode: 2, avoid: 1, boost: true },
+  { think: 0.7, turn: 4, fartRange: 3.5, megaRange: 3.6, hopGas: false, wantPickups: 0.5, hesitate: 0.42, turdMode: 0, avoid: 0, boost: false },
+  { think: 0.3, turn: 7, fartRange: 4.5, megaRange: 2.8, hopGas: true, wantPickups: 1, hesitate: 0, turdMode: 1, avoid: 0.5, boost: false },
+  { think: 0.12, turn: 11, fartRange: 5.2, megaRange: 2.2, hopGas: true, wantPickups: 1.3, hesitate: 0, turdMode: 2, avoid: 1, boost: true },
 ] as const;
 
 const gs: GasSample = { d: 0, top: 0, surf: 0, owner: -1 };

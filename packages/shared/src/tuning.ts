@@ -22,7 +22,7 @@ export const TUNING = {
   },
   hp: {
     max: 100,
-    respawnTime: 1,       // s
+    respawnTime: 2,       // s
     respawnBar: 50,       // Fart Bar after respawn
     spawnProtect: 1.5,    // s invulnerable after spawning (attacking ends it early)
     pitDeathY: -3,        // below this = fell in a pit
@@ -70,8 +70,9 @@ export const TUNING = {
     radius: 5,
     dmgCenter: 50,
     dmgEdge: 15,
-    knockback: 22,        // m/s outward at center on a full-health victim (see launch below)
-    knockUp: 0.6,         // how much of the launch goes upward
+    knockback: 28,        // m/s outward at center on a full-health victim (see launch below)
+    knockUp: 0.5,         // how much of the launch goes upward...
+    knockLoft: 0.9,       // ...and how steeply: added to the upward direction, so a blast beside you on flat ground still pops you up
     stunTime: 0.3,        // s no move control after being knocked...
     stunPerSpeed: 0.02,   // ...plus this per m/s of launch (a real launch is a ballistic flight, not a shove)
     stunFriction: 8,      // m/s^2 slide decel while stunned (knockback carries)
@@ -81,6 +82,7 @@ export const TUNING = {
     inputBuffer: 0.3,     // s early right-click still fires at 100%
   },
   launch: {               // the more hurt you are, the farther megas and body-checks send you
+    outsideAir: 0.15,     // air control left once you're past the fence line (and farts push nothing there): off the map is off the map
     perMissing: 1.0,      // extra launch at 0 HP: 1 + this (so x2). Soften them with gas, then send them over the fence.
   },
   pickups: {

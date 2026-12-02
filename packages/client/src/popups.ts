@@ -61,7 +61,7 @@ function numTexture(text: string, color: string): THREE.CanvasTexture {
 }
 
 const LIFE = 1.0;
-const NUM_LIFE = 0.8;
+const NUM_LIFE = 1.5, NUM_COLOR = '#ff3b2e';
 interface Num { sprite: THREE.Sprite; id: number; t: number; ox: number; size: number; }
 interface Pop { sprite: THREE.Sprite; id: number; t: number; }
 
@@ -95,22 +95,24 @@ export class Popups {
   }
 
   // damage number flying off player `id` (they stack, each drifting its own way)
-  num(id: number, dmg: number, color: string, size = 1): void {
+  num(id: number, dmg: number, size = 1): void {
     if (this.nums.length > 40) return;
-    const s = this.sprite(numTexture(String(dmg), color));
+    const s = this.sprite(numTexture(String(dmg), NUM_COLOR));
     s.visible = false;
     this.nums.push({ sprite: s, id, t: 0, ox: (Math.random() - 0.5) * 1.1, size });
   }
 
   // call for each rendered player
-  follow(id: number, x: number, y: number, z: number): void {
+  follow(id: number, x: number, y: number, z: number, cam?: THREE.Vector3): void {
     for (const n of this.nums) {
       if (n.id !== id) continue;
       const k = n.t / NUM_LIFE, grow = Math.min(1, n.t / 0.08) * (1 + Math.max(0, 0.25 - n.t) * 2);
-      n.sprite.position.set(x + n.ox * k, y + 0.7 + k * 1.3, z);
+      n.sprite.position.set(x + n.ox * k, y + 0.9 + k * 1.6, z);
       const img = (n.sprite.material as THREE.SpriteMaterial).map!.image as HTMLCanvasElement;
-      n.sprite.scale.set(0.55 * n.size * (img.width / img.height) * grow, 0.55 * n.size * grow, 1);
-      (n.sprite.material as THREE.SpriteMaterial).opacity = k < 0.6 ? 1 : 1 - (k - 0.6) / 0.4;
+      // bigger the farther away, so they read across the arena
+      const far = Math.min(4, Math.max(1, cam ? Math.hypot(cam.x - x, cam.y - y, cam.z - z) / 8 : 1));
+      n.sprite.scale.set(1.0 * n.size * far * (img.width / img.height) * grow, 1.0 * n.size * far * grow, 1);
+      (n.sprite.material as THREE.SpriteMaterial).opacity = 0.85 * (k < 0.7 ? 1 : 1 - (k - 0.7) / 0.3);
       n.sprite.visible = true;
     }
     for (const p of this.pops) {

@@ -12,7 +12,7 @@ import { updateCamera } from './camera';
 import { st } from './app/state';
 import { drainChat } from './app/chat';
 import { centerEl, chatBox, chatInput, killcamEl, matchBar, menuStatus, overlay, put, reelFade, session, spectateEl, speedEl, vignetteEl } from './app/dom';
-import { HERE, at, handleEvents, igniteFx, launchWatch, rp, rp2 } from './app/events';
+import { HERE, at, handleEvents, igniteFx, rp, rp2 } from './app/events';
 import { updateCoach } from './app/coach';
 import { showReel, updateHud } from './app/hud';
 import { renderLobby, renderResults } from './app/lobby';
@@ -186,7 +186,7 @@ function frame(now: number): void {
     mesh.setColor(p.team >= 0 ? TEAM_COLORS[p.team] : faceColor(s.faces[i]));
     mesh.setVisible(visible);
     mesh.setStatus(!replay && p.alive && p.protT > 0);
-    if (!replay) { popups.follow(i, rp.x, rp.y, rp.z); launchWatch(s, i); }
+    if (!replay) popups.follow(i, rp.x, rp.y, rp.z, cam.position);
     popups.held(i, visible && !replay && i !== s.me ? p.special : 0, rp.x, rp.y, rp.z, clock);
     // sliding on a turd leaves a brown skid mark
     if (!replay && p.alive && p.slipKind === 1 && p.phys.grounded) fx.skid(i, rp.x, rp.y - TUNING.player.radius, rp.z);

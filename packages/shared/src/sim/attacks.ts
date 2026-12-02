@@ -127,7 +127,7 @@ export function fireMega(sim: Sim, p: SimPlayer, world: World, events: SimEvent[
       if (!t.alive) continue;
       const far = d > 0.01;
       const nx = far ? dx / d : 0;
-      const ny = far ? dy / d + 0.5 : 1;
+      const ny = (far ? Math.max(0, dy / d) : 1) + M.knockLoft;
       const nz = far ? dz / d : 0;
       const kb = M.knockback * (0.4 + 0.6 * k) * launchMul(t); // hp is already down from this blast
       t.phys.vx += nx * kb;
