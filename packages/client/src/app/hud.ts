@@ -196,3 +196,10 @@ export function updateHud(s: GameSource, dt: number): void {
   const next = document.getElementById('nextin');
   if (next) next.textContent = `${Math.ceil(m.t)}s`;
 }
+
+// highlight reel on / off (letterbox, scoreboard to the side)
+export function showReel(on: boolean): void {
+  document.body.classList.toggle('killcam', on);
+  $('overlay').classList.toggle('reel', on);
+  if (!on) { $('killcam').classList.add('hidden'); $('reelfade').style.opacity = '0'; }
+}

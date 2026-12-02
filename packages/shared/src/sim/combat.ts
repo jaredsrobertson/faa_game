@@ -44,8 +44,8 @@ export function applyDamage(
     src.dmgDealt += Math.min(dmg, target.hp);
   }
   target.hp -= dmg;
-  target.lastDamager = by;
-  target.lastDamageT = sim.time;
+  // hurting yourself (your own fire) doesn't erase whoever softened you up: they still get the kill
+  if (by !== target.id) { target.lastDamager = by; target.lastDamageT = sim.time; }
   target.lastCause = cause;
   // damage over time would fire this every tick: one event per hitEventEvery is plenty
   if (!dot || sim.time - target.hitEvT >= TUNING.net.hitEventEvery) {
@@ -91,7 +91,8 @@ export function placeAt(p: SimPlayer, sp: V3, events: SimEvent[]): void {
   p.farting = false;
   p.lastDamager = -1;
   p.slipT = 0; p.slipKind = SLIP_NONE;
-  p.rocketT = 0; p.poopT = 0;
+  p.rocketT = 0; p.poopT = 0; p.poopAcc = 0; p.curseBy = -1;
+  p.contactTokens = F.contactBurst;
   events.push({ type: 'respawn', id: p.id });
 }
 

@@ -13,7 +13,7 @@ import { st } from './app/state';
 import { drainChat } from './app/chat';
 import { centerEl, chatBox, chatInput, killcamEl, matchBar, menuStatus, overlay, put, reelFade, session, spectateEl, speedEl, vignetteEl } from './app/dom';
 import { HERE, at, handleEvents, igniteFx, rp, rp2 } from './app/events';
-import { updateHud } from './app/hud';
+import { showReel, updateHud } from './app/hud';
 import { renderLobby } from './app/lobby';
 import { currentPanel, netAlive, netOf, refreshMenu, shownPanel } from './app/menus';
 import { bodyColor, ensureBuilt, meshes, pickupMeshes, setSource, src, worldView } from './app/session';
@@ -23,16 +23,9 @@ let reelField: GasField | null = null; // settled gas as recorded, shown during 
 
 let reelCaption = '';
 
-export function showReel(on: boolean): void {
-  document.body.classList.toggle('killcam', on);
-  overlay.classList.toggle('reel', on);
-  if (!on) { killcamEl.classList.add('hidden'); reelCaption = ''; reelFade.style.opacity = '0'; }
-}
-
 // ---------- loop ----------
 let last = performance.now();
-export let clock = 0;
-export let dtFrame = 0;
+let clock = 0;
 let sessionT = 0;
 let menuT = 0;
 const frameEvents: SimEvent[] = [];
@@ -60,8 +53,9 @@ function frame(now: number): void {
   last = now;
   if (dt > 0.1) dt = 0.1;
   if (document.visibilityState === 'visible') adaptResolution(dt);
-  dtFrame = dt;
+  st.dt = dt;
   clock += dt;
+  st.clock = clock;
   input.update(dt);
   creator.frame(dt);
 

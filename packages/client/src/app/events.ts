@@ -12,7 +12,6 @@ import { st } from './state';
 import { PICKUP_POP, SPECIAL_HELP, banner, feed, hitMarker, pop, pun, showDamageDir } from './hud';
 import { bodyColor, meshes } from './session';
 import { announcer, audio, cam, fx, input, killcam, popups } from './stage';
-import { clock, dtFrame } from '../main';
 
 // positional sound: distance falloff + stereo side relative to where the camera looks
 const scratchPos: Pos = { vol: 0, pan: 0 };
@@ -78,8 +77,8 @@ export function handleEvents(s: GameSource, events: SimEvent[]): void {
         feed(line, e.id === s.me || e.by === s.me);
         // highlight reel: every credited kill is a candidate clip, the juicy ones score higher
         if (k && e.by !== e.id && e.cause !== 'ring') {
-          const chain = clock - (lastKillBy[e.by] ?? -9) < 4;
-          lastKillBy[e.by] = clock;
+          const chain = st.clock - (lastKillBy[e.by] ?? -9) < 4;
+          lastKillBy[e.by] = st.clock;
           const score = 1 + (e.cause === 'mega' ? 1 : 0) + (e.cause === 'edge' || e.cause === 'pit' || e.cause === 'turd' ? 2 : 0)
             + (chain ? 2 : 0) + (e.id === s.me || e.by === s.me ? 3 : 0);
           killcam.kill(e.by, e.id, line, score);
@@ -92,8 +91,8 @@ export function handleEvents(s: GameSource, events: SimEvent[]): void {
         } else if (e.by === s.me) {
           audio.kill();
           hitMarker(true);
-          const chain = clock - lastKillT < 4;
-          lastKillT = clock;
+          const chain = st.clock - lastKillT < 4;
+          lastKillT = st.clock;
           pop(`+1  ${v.name}`, chain);
           if (!s.online) st.hitstopT = Math.max(st.hitstopT, 0.06);
         }
@@ -152,7 +151,7 @@ export function handleEvents(s: GameSource, events: SimEvent[]): void {
       }
     }
   }
-  const calls: Callout[] = announcer.process(dtFrame, events, s.players, s.me, s.match.phase);
+  const calls: Callout[] = announcer.process(st.dt, events, s.players, s.me, s.match.phase);
   for (const c of calls) banner(c.text, c.big ? 2.2 : 1.5, c.sub, true);
 }
 

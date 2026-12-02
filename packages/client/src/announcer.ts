@@ -41,14 +41,15 @@ export class Announcer {
     this.nemesis = [];
   }
 
-  // a recorded line (says nothing if the announcer is switched off)
-  say(clip: string): void {
-    if (this.enabled) this.audio.clip(clip);
+  // a recorded line (says nothing if the announcer is switched off).
+  // maxLate: how long it may wait for the line before it; timed lines (the countdown) are dropped instead of drifting
+  say(clip: string, maxLate?: number): void {
+    if (this.enabled) this.audio.clip(clip, maxLate);
   }
 
   // countdown before a match / round
   count(n: number): void {
-    if (COUNT[n]) this.say(COUNT[n]);
+    if (COUNT[n]) this.say(COUNT[n], 0.25);
   }
 
   // returns callouts to show this frame (their lines are played)
@@ -58,7 +59,7 @@ export class Announcer {
     const counting = phase === 'playing' || phase === 'sudden';
     for (const e of events) {
       if (e.type === 'announce') { // match calls: the banner is shown elsewhere
-        if (e.big) this.matchCall(e.text, players, me);
+        this.matchCall(e.key, e.n ?? -1, players, me);
         continue;
       }
       if (e.type !== 'death') continue;
@@ -97,23 +98,24 @@ export class Announcer {
     return out;
   }
 
-  // the match's own announcements (text from match.ts) -> lines
-  private matchCall(text: string, players: SimPlayer[], me: number): void {
-    const t = text.toUpperCase(), my = players[me];
-    const round = /^ROUND (\d+)$/.exec(t);
-    if (t === 'FART!') this.say('fart');
-    else if (round) { if (Number(round[1]) <= 5) this.say(`round${round[1]}`); }
-    else if (/ WINS ROUND \d+$/.test(t)) this.say('roundwinner');
-    else if (t.startsWith('SUDDEN DEATH')) this.say('suddendeath');
-    else if (t.includes('STENCH RING')) this.say('stenchring');
-    else if (t === 'DRAW') this.say('draw');
-    else if (t === 'RED TEAM WINS' || t === 'BLUE TEAM WINS') {
-      const team = t.startsWith('RED') ? 0 : 1;
-      this.say(team ? 'bluewin' : 'redwin');
-      if (my && my.team >= 0) this.say(my.team === team ? 'victory' : 'defeat');
-    } else if (t.endsWith(' WINS')) {
-      this.say('winner');
-      if (my) this.say(t === `${my.name.toUpperCase()} WINS` ? 'victory' : 'defeat');
+  // the match's own announcements -> lines
+  private matchCall(key: string | undefined, n: number, players: SimPlayer[], me: number): void {
+    const my = players[me];
+    switch (key) {
+      case 'start': this.say('fart', 0.3); break;
+      case 'round': if (n <= 5) this.say(`round${n}`); break;
+      case 'roundwin': this.say('roundwinner'); break;
+      case 'sudden': this.say('suddendeath'); break;
+      case 'ring': this.say('stenchring'); break;
+      case 'draw': this.say('draw'); break;
+      case 'teamwin':
+        this.say(n ? 'bluewin' : 'redwin');
+        if (my && my.team >= 0) this.say(my.team === n ? 'victory' : 'defeat');
+        break;
+      case 'win':
+        this.say('winner');
+        this.say(n === me ? 'victory' : 'defeat');
+        break;
     }
   }
 }

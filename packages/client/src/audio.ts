@@ -16,7 +16,7 @@ export class GameAudio {
   private clipNames: string[] = [];
   private raw = new Map<string, Promise<ArrayBuffer | null>>();
   private clips = new Map<string, AudioBuffer>();
-  private clipQueue: { name: string; at: number }[] = [];
+  private clipQueue: { name: string; at: number; late: number }[] = [];
   private clipBusy = false;
 
   setVolumes(master: number, farts: number): void {
@@ -79,9 +79,9 @@ export class GameAudio {
   }
 
   // play a recorded line; lines never talk over each other: they queue, and stale ones are dropped
-  clip(name: string): void {
+  clip(name: string, maxLate = 2.5): void {
     if (!this.ctx) return;
-    this.clipQueue.push({ name, at: performance.now() });
+    this.clipQueue.push({ name, at: performance.now(), late: maxLate * 1000 });
     if (this.clipQueue.length > 4) this.clipQueue.shift();
     if (!this.clipBusy) this.nextClip();
   }
@@ -91,9 +91,12 @@ export class GameAudio {
     const now = performance.now();
     while (this.clipQueue.length) {
       const q = this.clipQueue[0];
-      if (now - q.at > 2500) { this.clipQueue.shift(); continue; } // too late to matter
+      if (now - q.at > q.late) { this.clipQueue.shift(); continue; } // too late to matter
       const buf = this.clips.get(q.name);
-      if (!buf) return; // still loading: comes back here when it's decoded
+      if (!buf) { // still loading: comes back here when it's decoded (unless it isn't coming)
+        if (this.raw.has(q.name) && this.clipNames.includes(q.name)) return;
+        this.clipQueue.shift(); continue;
+      }
       this.clipQueue.shift();
       const s = ctx.createBufferSource(), g = ctx.createGain();
       s.buffer = buf;

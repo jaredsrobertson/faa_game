@@ -52,7 +52,9 @@ export class Creator {
   }
 
   show(v: boolean): void {
+    const opened = v && !this.open;
     this.open = v;
+    if (opened) this.syncControls();
     if (v && !this.renderer) {
       try {
         this.renderer = new THREE.WebGLRenderer({ canvas: this.canvas, antialias: true, alpha: true });
@@ -141,8 +143,9 @@ export class Creator {
       el.setAttribute('aria-selected', String(on));
     }
     for (const el of this.root.querySelectorAll<HTMLElement>('[data-panel]')) el.classList.toggle('hidden', el.dataset.panel !== this.tab);
-    const redraw = this.thumbColor !== this.face.color; // thumbnails wear the body color
-    this.thumbColor = this.face.color;
+    // thumbnails wear the body color; drawn only while the creator is open (37 canvases: not at page load)
+    const redraw = this.open && this.thumbColor !== this.face.color;
+    if (redraw) this.thumbColor = this.face.color;
     for (const el of this.root.querySelectorAll<HTMLElement>('.opt')) {
       const k = el.dataset.opt as 'eyes' | 'mouth', i = Number(el.dataset.i);
       el.classList.toggle('on', this.face[k] === i);

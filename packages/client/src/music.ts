@@ -5,6 +5,14 @@ export class Music {
   private want = false;
   private timer = 0;
 
+  constructor() {
+    // don't keep playing in a background tab
+    document.addEventListener('visibilitychange', () => {
+      if (!this.el || !this.want) return;
+      if (document.hidden) this.el.pause(); else if (this.vol > 0) this.el.play().catch(() => {});
+    });
+  }
+
   setVolume(v: number): void {
     this.vol = Math.min(1, Math.max(0, v));
     if (this.el && this.want && !this.timer) this.el.volume = this.vol;

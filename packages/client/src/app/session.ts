@@ -11,10 +11,9 @@ import type { GameSource } from '../game';
 import { TEAM_COLORS, faceColor } from '../../../shared/src/face';
 import { st } from './state';
 import { chatLog, feedEl, seedEl, store } from './dom';
-import { bannerQueue } from './hud';
+import { bannerQueue, showReel } from './hud';
 import { refreshMenu } from './menus';
 import { announcer, audio, fx, gasFog, input, killcam, popups, scene } from './stage';
-import { showReel } from '../main';
 
 // ---------- current match + its meshes ----------
 export let src: GameSource | null = null;

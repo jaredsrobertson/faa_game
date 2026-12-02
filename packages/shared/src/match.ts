@@ -132,8 +132,8 @@ export class MatchController implements MatchView {
   live(): boolean { return isLivePhase(this.phase); }
 
   private active(): SimPlayer[] { return this.sim.players.filter((p) => !p.gone); }
-  private say(events: SimEvent[], text: string, big = false, who?: number[]): void {
-    events.push({ type: 'announce', id: -1, text, big, who });
+  private say(events: SimEvent[], text: string, key: string, n?: number): void {
+    events.push({ type: 'announce', id: -1, text, big: true, key, n });
   }
 
   // free play (lobby): respawns on, no scoring, no teams
@@ -188,7 +188,7 @@ export class MatchController implements MatchView {
     this.participants = new Set(this.active().map((p) => p.id));
     this.phase = 'countdown';
     this.t = MT.countdown;
-    if (this.config.mode === 'lss') this.say(events, `ROUND ${this.round}`, true);
+    if (this.config.mode === 'lss') this.say(events, `ROUND ${this.round}`, 'round', this.round);
   }
 
   private roundsToWin(): number { return Math.ceil(this.config.rounds / 2); }
@@ -208,7 +208,7 @@ export class MatchController implements MatchView {
           this.phase = 'playing';
           this.t = cfg.timeLimit;
           this.elapsed = 0;
-          this.say(events, 'FART!', true);
+          this.say(events, 'FART!', 'start');
         }
         return;
 
@@ -259,7 +259,7 @@ export class MatchController implements MatchView {
           if (tied) {
             this.phase = 'sudden';
             this.t = MT.sudden;
-            this.say(events, 'SUDDEN DEATH — next kill wins', true);
+            this.say(events, 'SUDDEN DEATH — next kill wins', 'sudden');
             return;
           }
           if (cfg.mode === 'tdm') return this.end(events, { kind: 'team', id: this.teamScore[0] > this.teamScore[1] ? 0 : 1 });
@@ -295,16 +295,16 @@ export class MatchController implements MatchView {
     const r0 = half * Math.SQRT2;
     const k = Math.min(1, (this.elapsed - RING.startAt) / RING.shrinkTime);
     this.sim.ring = r0 + (RING.minR - r0) * k;
-    if (!this.ringAnnounced) { this.ringAnnounced = true; this.say(events, 'THE STENCH RING IS CLOSING', true); }
+    if (!this.ringAnnounced) { this.ringAnnounced = true; this.say(events, 'THE STENCH RING IS CLOSING', 'ring'); }
   }
 
   private roundOver(events: SimEvent[], winner: number): void {
     this.sim.ring = 0;
     if (winner >= 0) {
       this.roundWins[winner] = (this.roundWins[winner] ?? 0) + 1;
-      this.say(events, `${this.sim.players[winner].name} wins round ${this.round}`, true);
+      this.say(events, `${this.sim.players[winner].name} wins round ${this.round}`, 'roundwin', winner);
     } else {
-      this.say(events, `Round ${this.round}: nobody survived`, true);
+      this.say(events, `Round ${this.round}: nobody survived`, 'roundnone');
     }
     this.phase = 'roundEnd';
     this.t = MT.roundEnd;
@@ -343,6 +343,6 @@ export class MatchController implements MatchView {
     this.results = { mode: this.config.mode, winner, headline, mvp, rows, teamScore: [...this.teamScore], fun };
     this.phase = 'results';
     this.t = MT.results;
-    this.say(events, headline, true);
+    this.say(events, headline, winner.kind === 'draw' ? 'draw' : winner.kind === 'team' ? 'teamwin' : 'win', winner.id);
   }
 }

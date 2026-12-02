@@ -18,4 +18,6 @@ export const st = {
   hitstopT: 0,                         // solo only: freeze the sim for a beat on big hits
   fovKick: 0,                          // degrees, decays
   fovNow: 85,
+  clock: 0,                            // s since page load (render time)
+  dt: 0,                               // this frame's length, s
 };
