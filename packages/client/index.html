@@ -346,8 +346,35 @@
   .v2 .spin { font: 400 13px var(--display); gap: 8px; }
   /* lobby / multiplayer */
   .v2 #roomcode { font: 400 40px var(--display); color: var(--orange); letter-spacing: 8px; -webkit-text-stroke: 2px var(--ink); paint-order: stroke fill; text-shadow: 3px 4px 0 var(--ink); }
-  .v2 .prow { font-size: 16px; }
-  .v2 .prow i { width: 16px; height: 16px; border: 3px solid var(--ink); }
+  .pstage { display: grid; grid-template-columns: repeat(var(--cols), minmax(0, calc(var(--ps) + 34px))); justify-content: center; gap: 10px 14px; width: 100%; }
+  .pcard { display: flex; flex-direction: column; align-items: center; gap: 2px; min-width: 0; padding: 4px 6px 7px; background: var(--purple); border: 4px solid var(--ink); border-radius: 16px; box-shadow: 0 5px 0 var(--ink); }
+  .pcard.me { background: #5d3a86; border-color: var(--orange); }
+  .pcard.dc { opacity: .55; }
+  .pcard img, .pcard > i { width: calc(var(--ps) * var(--shrink, 1)); height: calc(var(--ps) * var(--shrink, 1)); max-width: 100%; object-fit: contain; display: block; }
+  .pcard > i { border-radius: 50%; border: 4px solid var(--ink); transform: scale(.7); }
+  .pcard b { font: 400 calc(11px + var(--ps) * .04) var(--display); color: var(--cream); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .pcard .tags { display: flex; gap: 4px; flex-wrap: wrap; justify-content: center; min-height: 20px; }
+  .v2 .tag.wait { background: var(--purple-dk); opacity: .8; }
+  /* the lobby shows the line-up AND every setting on one screen: the shared setup module, packed tighter */
+  #overlay #lobby.v2 { padding: 12px 22px 14px; gap: 6px; }
+  #overlay #lobby .v2 #roomcode, #overlay #lobby #roomcode { font-size: 32px; }
+  #overlay #lobby .cfg { gap: 6px; }
+  #overlay #lobby .modepick { grid-template-columns: 1fr; gap: 6px; }
+  #overlay #lobby .modes { flex-direction: row; }
+  #overlay #lobby .modes button { flex: 1; text-align: center; padding: 8px 6px; font-size: 14px; }
+  #overlay #lobby .modeinfo { min-height: 0; padding: 6px 14px; display: flex; gap: 14px; align-items: baseline; }
+  #overlay #lobby .modeinfo b { display: none; }
+  #overlay #lobby .modeinfo p { font-size: 13px; line-height: 1.35; flex: 1; }
+  #overlay #lobby .modeinfo small { margin: 0; white-space: nowrap; }
+  #overlay #lobby .cfg .line { min-height: 38px; font-size: 15px; }
+  #overlay #lobby .cfg .line button { padding: 4px 11px; }
+  #overlay #lobby .actions { margin-top: 4px; }
+  @media (max-height: 800px) {
+    .pstage { --shrink: .58; }
+    #overlay #lobby .cfg .line { min-height: 30px; }
+    #overlay #lobby > .note { display: none; }
+    #overlay #lobby .modeinfo p { display: none; }
+  }
   .v2 .tag { font: 400 10px var(--display); padding: 3px 7px; border-radius: 7px; background: var(--purple); border: 2px solid var(--ink); color: var(--cream); }
   .v2 .tag.host { background: var(--orange); color: var(--ink); } .v2 .tag.ready { background: var(--green); color: var(--ink); } .v2 .tag.dc { background: #c8321f; }
   .v2 #asname, .v2 #netroom { font-family: var(--display); font-weight: 400; color: var(--orange) !important; }

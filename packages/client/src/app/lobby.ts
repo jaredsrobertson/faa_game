@@ -9,6 +9,7 @@ import { netOf, refreshMenu } from './menus';
 import { src } from './session';
 import { configHtml, configPatch, leaveOnline, startSolo, toTitle } from './setup';
 import { input } from './stage';
+import { portraitUrl } from '../portrait';
 
 // ---------- lobby (private online rooms) ----------
 export const KILL_STEPS: Record<Mode, number[]> = {
@@ -30,36 +31,39 @@ export function renderLobby(net: NetGame, force = false): void {
   const room = net.room, cfg = room.config;
   const host = room.host === net.me;
   const live = net.players.filter((p) => !p.gone);
-  const key = JSON.stringify([room, live.map((p) => [p.id, p.name, p.isBot, net.dc[p.id]]), net.me]);
+  const key = JSON.stringify([room, live.map((p) => [p.id, p.name, p.isBot, net.dc[p.id], net.faces[p.id]]), net.me]);
   if (!force && key === lobbyKey) return;
   lobbyKey = key;
   const humans = live.filter((p) => !p.isBot);
   const readyCount = humans.filter((p) => room.ready.includes(p.id) || p.id === room.host).length;
-  const rows = live.map((p) => {
+  // the line-up: every human as their character. One row up to 5, two rows beyond that; cards shrink to fit.
+  const cols = humans.length <= 5 ? humans.length : Math.ceil(humans.length / 2);
+  const size = humans.length <= 5 ? 140 : 84;
+  const cards = humans.map((p) => {
+    const face = net.faces[p.id];
+    const url = portraitUrl(face);
     const tags = [
-      p.id === room.host ? '<span class="tag host">HOST</span>' : '',
-      p.isBot ? '<span class="tag">BOT</span>' : room.ready.includes(p.id) ? '<span class="tag ready">READY</span>' : '',
+      p.id === room.host ? '<span class="tag host">HOST</span>' : room.ready.includes(p.id) ? '<span class="tag ready">READY</span>' : '<span class="tag wait">NOT READY</span>',
       net.dc[p.id] ? '<span class="tag dc">RECONNECTING</span>' : '',
-      p.id === net.me ? '<span class="tag">YOU</span>' : '',
-    ].join(' ');
-    return `<div class="prow"><i style="background:${hex(faceColor(net.faces[p.id]))}"></i>${esc(p.name)} ${tags}</div>`;
+    ].join('');
+    const pic = url ? `<img src="${url}" alt="">` : `<i style="background:${hex(faceColor(face))}"></i>`;
+    return `<div class="pcard${p.id === net.me ? ' me' : ''}${net.dc[p.id] ? ' dc' : ''}">${pic}<b>${esc(p.name)}</b><span class="tags">${tags}</span></div>`;
   }).join('');
+  const bots = live.length - humans.length;
   const cfgHtml = configHtml(cfg, { modes: ['ffa', 'tdm', 'lss'], sel: cfg.mode, editable: host, online: true });
   const waiting = humans.length - readyCount;
   const meReady = room.ready.includes(net.me);
   lobbyEl.innerHTML = `
     <div class="row">ROOM <span id="roomcode">${esc(net.code)}</span> <button class="small" data-act="copy">COPY INVITE LINK</button></div>
-    <div class="note">friends open the link or type the code &middot; free play in the arena while you wait</div>
-    <div class="lobbycols">
-      <div><div class="label">players (${live.length}/${cfg.maxPlayers})</div><div class="plist">${rows}</div></div>
-      <div>${host ? '' : '<div class="label" style="margin-bottom:8px">the host decides</div>'}${cfgHtml}</div>
-    </div>
+    <div class="note">friends open the link or type the code &middot; ENTER to chat</div>
+    <div class="pstage" style="--cols:${cols};--ps:${size}px">${cards}</div>
+    <div class="label">${humans.length} player${humans.length === 1 ? '' : 's'}${bots ? ` + ${bots} bot${bots === 1 ? '' : 's'}` : ''} &middot; room for ${cfg.maxPlayers}${host ? '' : ' &middot; the host decides the rules'}</div>
+    ${cfgHtml}
     <div class="row actions">
       ${host ? `<button class="primary" data-act="start"${waiting ? ' disabled' : ''}>${waiting ? `WAITING FOR PLAYERS (${readyCount}/${humans.length} ready)` : 'START MATCH'}</button>`
         : `<button class="${meReady ? 'on' : 'primary'}" data-act="ready">${meReady ? 'READY ✓' : 'READY UP'}</button>`}
       <button data-act="warm">FREE PLAY</button><button data-act="settings">OPTIONS</button><button data-act="leave">LEAVE</button>
-    </div>
-    <div class="note">press ENTER to chat</div>`;
+    </div>`;
 }
 
 lobbyEl.addEventListener('click', (e) => {
