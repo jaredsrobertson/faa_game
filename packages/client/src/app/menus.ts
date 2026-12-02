@@ -127,6 +127,12 @@ overlay.addEventListener('click', (e) => {
   const b = (e.target as HTMLElement).closest<HTMLElement>('[data-go]');
   if (b) { audio.ensure(); go(b.dataset.go!); }
 });
+// lobby: holding left click anywhere that isn't a control makes your character fart (everyone sees and hears it)
+overlay.addEventListener('mousedown', (e) => {
+  if (e.button === 0 && shownPanel === 'lobby' && !(e.target as HTMLElement).closest('button, input, select, a')) st.lobbyFart = true;
+});
+window.addEventListener('mouseup', () => { st.lobbyFart = false; });
+window.addEventListener('blur', () => { st.lobbyFart = false; });
 // ESC walks back through the title screens
 window.addEventListener('keydown', (e) => {
   if (e.key !== 'Escape' || input.active || e.target === chatInput) return;

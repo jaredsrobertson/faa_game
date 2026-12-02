@@ -1,5 +1,6 @@
 // Character creator: live 3D preview + controls. Saves to this browser.
 import * as THREE from 'three';
+import { drawScene } from './miniStage';
 import { NAME_MAX } from '../../shared/src/protocol';
 import { PlayerMesh } from './playerMesh';
 import {
@@ -18,7 +19,6 @@ function saveFace(f: Face): void {
 
 export class Creator {
   face: Face;
-  private renderer: THREE.WebGLRenderer | null = null;
   private scene = new THREE.Scene();
   private cam = new THREE.PerspectiveCamera(35, 1, 0.1, 20);
   private mesh: PlayerMesh;
@@ -56,12 +56,6 @@ export class Creator {
     const opened = v && !this.open;
     this.open = v;
     if (opened) this.syncControls();
-    if (v && !this.renderer) {
-      try {
-        this.renderer = new THREE.WebGLRenderer({ canvas: this.canvas, antialias: true, alpha: true });
-        this.renderer.setPixelRatio(Math.min(2, window.devicePixelRatio));
-      } catch { this.renderer = null; }
-    }
   }
 
   private set(patch: Partial<Face>): void {
@@ -155,13 +149,10 @@ export class Creator {
   }
 
   frame(dt: number): void {
-    if (!this.open || !this.renderer) return;
+    if (!this.open) return;
     const w = this.canvas.clientWidth, h = this.canvas.clientHeight;
-    if (this.canvas.width !== Math.round(w * this.renderer.getPixelRatio())) {
-      this.renderer.setSize(w, h, false);
-      this.cam.aspect = w / h;
-      this.cam.updateProjectionMatrix();
-    }
+    if (w < 2 || h < 2) return;
+    if (Math.abs(this.cam.aspect - w / h) > 1e-3) { this.cam.aspect = w / h; this.cam.updateProjectionMatrix(); }
     if (!this.dragging && this.autoSpin) this.spin += dt * 0.6;
     else if (this.spinTo !== null) {
       let d = this.spinTo - this.spin;
@@ -170,6 +161,6 @@ export class Creator {
       else this.spin += d * Math.min(1, dt * 8);
     }
     this.mesh.update(0, 0, 0, this.spin, 0, 0, true, dt, null);
-    this.renderer.render(this.scene, this.cam);
+    drawScene(this.canvas, this.scene, this.cam, w, h);
   }
 }

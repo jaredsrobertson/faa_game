@@ -16,6 +16,7 @@ export interface PlayerInput {
   turd?: boolean;       // drop a turd this tick (edge)
   special?: boolean;    // throw the held special this tick (edge)
   pitch?: number;       // look pitch (radians), for aiming specials
+  lobby?: boolean;      // online lobby only: farting for show (the sim ignores it; the server shows it to the room)
 }
 
 export interface PlayerState {

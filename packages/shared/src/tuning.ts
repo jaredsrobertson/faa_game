@@ -169,7 +169,7 @@ export const TUNING = {
     matchEvery: 6,        // ticks between match clock updates when nothing else happened
     interp: 0.1,          // s remote players render in the past (3 snapshots: rides out a lost or late one)
     hitEventEvery: 0.3,   // s between 'hit' events for one player standing in gas
-    maxConnsPerAddr: 8,   // sockets one address may hold open
+    maxConnsPerAddr: 16,  // sockets one address may hold open (a full room of friends on one home connection, plus reconnects)
     maxMsgsPerSec: 120,   // messages/s per socket before it is dropped
     heartbeat: 15,        // s between pings; no pong by the next one = dead socket
     fieldEvery: 4,        // ticks between gas field syncs (7.5 Hz, raw bytes)

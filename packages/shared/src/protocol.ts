@@ -108,7 +108,7 @@ export function fromBase64(b64: string): Uint8Array {
 export function packInput(seq: number, inp: PlayerInput): InputMsg {
   return {
     t: 'in', s: seq, f: inp.forward, st: inp.strafe, y: inp.yaw,
-    b: (inp.jump ? 1 : 0) | (inp.fart ? 2 : 0) | (inp.mega ? 4 : 0) | (inp.turd ? 8 : 0) | (inp.special ? 16 : 0),
+    b: (inp.jump ? 1 : 0) | (inp.fart ? 2 : 0) | (inp.mega ? 4 : 0) | (inp.turd ? 8 : 0) | (inp.special ? 16 : 0) | (inp.lobby ? 32 : 0),
     p: inp.special ? Math.round((inp.pitch ?? 0) * 100) / 100 : undefined,
   };
 }
@@ -122,7 +122,7 @@ export function unpackInput(m: Record<string, unknown>): { seq: number; inp: Pla
     seq: s,
     inp: {
       forward: clampAxis(f), strafe: clampAxis(st), yaw: Math.max(-1e4, Math.min(1e4, y)),
-      jump: !!(b & 1), fart: !!(b & 2), mega: !!(b & 4), turd: !!(b & 8), special: !!(b & 16),
+      jump: !!(b & 1), fart: !!(b & 2), mega: !!(b & 4), turd: !!(b & 8), special: !!(b & 16), lobby: !!(b & 32),
       pitch: Math.max(-1.5, Math.min(1.5, Number(m.p) || 0)),
     },
   };

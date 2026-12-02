@@ -225,6 +225,17 @@ async function main(): Promise<void> {
   await run(LS, 0.4);
   expect('lobby-warmup', L1.g.match.phase === 'warmup' && L1.g.room.host === L1.g.me && L2.g.room.host === L1.g.me && !L1.g.room.isPublic, `host=${L1.g.room.host}`);
 
+  { // lobby fart: for show. The room sees it; the farter doesn't move, makes no gas and spends no bar
+    const hostP = lroom.sim.players[L1.g.me];
+    const x0 = hostP.phys.x, z0 = hostP.phys.z, bar0 = hostP.bar, puffs0 = lroom.sim.puffs.length;
+    L1.inp = { forward: 0, strafe: 0, yaw: hostP.phys.yaw, jump: false, lobby: true };
+    const seen = await until(LS, () => L2.g.players[L1.g.me].farting, 2);
+    await run(LS, 0.5);
+    const moved = Math.hypot(hostP.phys.x - x0, hostP.phys.z - z0);
+    L1.inp = { forward: 0, strafe: 0, yaw: hostP.phys.yaw, jump: false };
+    const stopped = await until(LS, () => !L2.g.players[L1.g.me].farting, 2);
+    expect('lobby-fart', seen && stopped && moved < 0.05 && hostP.bar >= bar0 && lroom.sim.puffs.length === puffs0, `seen=${seen} stopped=${stopped} moved=${moved.toFixed(2)} m, puffs +${lroom.sim.puffs.length - puffs0}`);
+  }
   L2.g.send({ t: 'config', config: { mode: 'lss' } });
   L1.g.send({ t: 'config', config: { mode: 'tdm', killLimit: 3, bots: 4 } });
   await until(LS, () => L2.g.room.config.mode === 'tdm', 2);

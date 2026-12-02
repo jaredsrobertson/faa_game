@@ -252,13 +252,13 @@
   /* lobby: room code as the heading, the line-up over every setting */
   #roomcode { font: 400 40px/1 var(--display); color: var(--orange); letter-spacing: 8px; -webkit-text-stroke: 2px var(--ink); paint-order: stroke fill; text-shadow: 3px 4px 0 var(--ink); }
   .roomrow { min-height: 52px; }
-  #lobby .panel { padding: 14px 26px; gap: 8px; justify-content: space-between; }
+  #lobby .panel { position: relative; overflow: hidden; padding: 14px 26px; gap: 8px; justify-content: space-between; }
+  #lineup { position: absolute; left: 0; top: 0; width: 100%; height: 230px; pointer-events: none; z-index: 1; }  /* the live characters (and their gas) over the cards */
+  .pcard b, .pcard .crown, .pcard .chk { z-index: 2; }
   .pstage { height: 160px; flex: none; display: grid; grid-template-columns: repeat(var(--cols), var(--ps)); justify-content: center; align-content: center; gap: 8px 10px; }
-  .pcard { position: relative; aspect-ratio: 1; min-width: 0; overflow: hidden; background: var(--purple); border: 4px solid var(--ink); border-radius: 16px; box-sizing: border-box; }
+  .pcard { position: relative; aspect-ratio: 1; min-width: 0; background: var(--purple); border: 4px solid var(--ink); border-radius: 16px; box-sizing: border-box; }
   .pcard.rdy { background: #3d6b1c; border-color: var(--green); }
   .pcard.dc { opacity: .5; }
-  .pcard img, .pcard > i { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; display: block; }
-  .pcard > i { border-radius: 50%; transform: scale(.6); }
   .pcard b { position: absolute; left: 2px; right: 2px; bottom: 2px; text-align: center; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 400 clamp(10px, calc(var(--ps) * .095), 15px) var(--display); color: var(--cream); -webkit-text-stroke: 4px var(--ink); paint-order: stroke fill; }
   .pcard.me b { color: var(--orange); }
   .pcard .crown { position: absolute; top: 3px; left: 4px; width: 26%; transform: rotate(-12deg); }

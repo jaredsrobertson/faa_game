@@ -15,7 +15,7 @@ import { centerEl, chatBox, chatInput, killcamEl, matchBar, menuStatus, overlay,
 import { HERE, at, handleEvents, igniteFx, rp, rp2 } from './app/events';
 import { updateTutorial } from './app/tutorial';
 import { showReel, updateHud } from './app/hud';
-import { renderLobby, renderResults } from './app/lobby';
+import { lobbyFrame, renderLobby, renderResults } from './app/lobby';
 import { currentPanel, netAlive, netOf, refreshMenu, shownPanel } from './app/menus';
 import { bodyColor, ensureBuilt, meshes, pickupMeshes, setSource, src, worldView } from './app/session';
 import { NOBODY, adaptResolution, announcer, audio, cam, codeEl, creator, fx, gas, gasFog, input, killcam, popups, renderer, ringMesh, scene, settings, title, turdMeshes } from './app/stage';
@@ -34,7 +34,7 @@ const TITLE_POS: Pos = { vol: 0.3, pan: 0 };
 const farD: number[] = [], farSort: number[] = [];
 const gasSample = { d: 0, top: 0, surf: 0, owner: -1 };
 const idle = (): PlayerInput => ({ forward: 0, strafe: 0, yaw: input.yaw, jump: false });
-const sample = (): PlayerInput => (input.active && document.activeElement !== chatInput ? input.sample() : idle());
+const sample = (): PlayerInput => (input.active && document.activeElement !== chatInput ? input.sample() : st.lobbyFart ? { ...idle(), lobby: true } : idle());
 
 // title screen: tell the CSS where the line-up's heads and feet are on screen (logo goes above, menu below)
 const projV = new THREE.Vector3();
@@ -83,6 +83,8 @@ function frame(now: number): void {
     if (net && shownPanel === 'results' && s?.results) renderResults(s.results); // rematch votes
     if (currentPanel() !== shownPanel) refreshMenu();
   }
+
+  lobbyFrame(net, shownPanel === 'lobby', dt, clock);
 
   frameEvents.length = 0;
   // solo hitstop: the whole world holds its breath for a few frames on kills / mega hits
@@ -138,7 +140,7 @@ function frame(now: number): void {
   // fart voices: the 8 nearest farters (no allocations)
   let nFar = 0;
   for (const p of s.players) {
-    if (!p.alive || !p.farting) { farD[p.id] = Infinity; continue; }
+    if (!p.alive || !(p.farting || (p.id === s.me && st.lobbyFart))) { farD[p.id] = Infinity; continue; }
     farD[p.id] = Math.hypot(p.phys.x - me.phys.x, p.phys.z - me.phys.z);
     nFar++;
   }

@@ -9,7 +9,7 @@ import { netOf, refreshMenu } from './menus';
 import { src } from './session';
 import { configHtml, configPatch, leaveOnline, rulesText, startSolo, toTitle } from './setup';
 import { input } from './stage';
-import { portraitUrl } from '../portrait';
+import { Lineup } from '../lineup';
 
 // ---------- lobby (private online rooms) ----------
 export const KILL_STEPS: Record<Mode, number[]> = {
@@ -27,6 +27,15 @@ export const step = (list: number[], v: number, d: number) => {
 
 const CROWN = '<svg class="crown" viewBox="0 0 64 48" aria-label="host"><path d="M6 42 2 12l16 12L32 4l14 20 16-12-4 30z" fill="#ffd23a" stroke="#1a1026" stroke-width="5" stroke-linejoin="round"/></svg>';
 let lobbyKey = '';
+const lineup = new Lineup();
+
+// the live characters over the cards: call every frame (on = the lobby is the panel showing)
+export function lobbyFrame(net: NetGame | null, on: boolean, dt: number, t: number): void {
+  const canvas = on && net ? document.getElementById('lineup') as HTMLCanvasElement | null : null;
+  if (!canvas || !net) { lineup.clear(); st.lobbyFart = false; return; }
+  const players = net.players.filter((p) => !p.gone && !p.isBot).map((p) => ({ id: p.id, face: net.faces[p.id], farting: p.id === net.me ? st.lobbyFart : p.farting && p.alive })); // (mine: straight from the mouse, no round trip)
+  lineup.frame(canvas, lobbyEl.querySelectorAll<HTMLElement>('.pcard'), players, dt, t);
+}
 
 export function renderLobby(net: NetGame, force = false): void {
   const room = net.room, cfg = room.config;
@@ -41,13 +50,10 @@ export function renderLobby(net: NetGame, force = false): void {
   const cols = humans.length <= 5 ? humans.length : Math.ceil(humans.length / 2);
   const size = humans.length <= 5 ? 150 : 76; // the line-up's area is a fixed height: one big row or two small ones
   const cards = humans.map((p) => {
-    const face = net.faces[p.id];
-    const url = portraitUrl(face);
     const host = p.id === room.host;
     const ready = host || room.ready.includes(p.id);
-    const pic = url ? `<img src="${url}" alt="">` : `<i style="background:${hex(faceColor(face))}"></i>`;
     const mark = host ? CROWN : ready ? '<span class="chk" title="ready">&#10003;</span>' : '';
-    return `<div class="pcard${p.id === net.me ? ' me' : ''}${ready ? ' rdy' : ''}${net.dc[p.id] ? ' dc' : ''}" title="${host ? 'host' : ready ? 'ready' : 'not ready'}">${pic}${mark}<b>${esc(p.name)}</b></div>`;
+    return `<div class="pcard${p.id === net.me ? ' me' : ''}${ready ? ' rdy' : ''}${net.dc[p.id] ? ' dc' : ''}" data-id="${p.id}" title="${host ? 'host' : ready ? 'ready' : 'not ready'}">${mark}<b>${esc(p.name)}</b></div>`;
   }).join('');
   const bots = Math.max(0, Math.min(cfg.bots, cfg.maxPlayers - humans.length)); // they join when the match starts
   const cfgHtml = configHtml(cfg, { modes: ['ffa', 'tdm', 'lss'], sel: cfg.mode, editable: host, online: true, compact: true });
@@ -56,6 +62,7 @@ export function renderLobby(net: NetGame, force = false): void {
   lobbyEl.innerHTML = `
     <div class="row roomrow">ROOM <span id="roomcode">${esc(net.code)}</span> <button data-act="copy">COPY INVITE LINK</button></div>
     <div class="panel wide">
+      <canvas id="lineup"></canvas>
       <div class="pstage" style="--cols:${cols};--ps:${size}px">${cards}</div>
       <div class="label">${humans.length} player${humans.length === 1 ? '' : 's'}${bots ? ` + ${bots} bot${bots === 1 ? '' : 's'} at the start` : ''} &middot; ${rulesText(cfg)}${host ? '' : ' &middot; the host decides'}</div>
       ${cfgHtml}

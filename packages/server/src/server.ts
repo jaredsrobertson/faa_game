@@ -353,6 +353,10 @@ export class Room {
 
     const events: SimEvent[] = this.pendingEvents.splice(0);
     if (live) simStep(sim, inputs, this.world, DT, events);
+    // lobby farts: for show only (no thrust, no gas, no bar): the flag rides the snapshot to everyone's line-up
+    if (!this.isPublic && match.phase === 'warmup') {
+      for (let i = 0; i < inputs.length; i++) if (inputs[i]?.lobby && sim.players[i].alive) sim.players[i].farting = true;
+    }
     const phaseBefore = match.phase;
     match.update(DT, events);
     this.tick++;
