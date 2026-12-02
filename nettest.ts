@@ -244,7 +244,7 @@ async function main(): Promise<void> {
 
   // force a team win on the server
   lroom.match.teamScore[0] = 3;
-  await until(LS, () => L1.g.results !== null && L2.g.results !== null, 3);
+  await until(LS, () => L1.g.results !== null && L2.g.results !== null && L2.g.match.phase === 'results', 3); // (results and the phase arrive in separate packets)
   expect('results-sent', L2.g.match.phase === 'results' && L2.g.results?.winner.kind === 'team' && L2.g.results.headline === 'RED TEAM WINS', L2.g.results?.headline ?? '-');
 
   const oldSeed = L2.g.seed;
@@ -313,6 +313,7 @@ async function main(): Promise<void> {
   const r3 = s3.rooms.get(Hd.g.code)!;
   await run([Hd], 0.4);
   // start on open floor with 5 m of clear run ahead (+z), so walls, pits and slick can't interfere
+  r3.world.grid!.haz.fill(0); // no fans, pads or slick: only the missing input may move (or stop) the sphere
   { const c = cellCenter(r3.world.grid!, openCell(r3.world)); r3.sim.players[0].phys = createPlayer(c.x, 0.5, c.z); }
   await run([Hd], 0.4);
   Hd.inp = { forward: 1, strafe: 0, yaw: Math.PI, jump: false };
@@ -321,7 +322,6 @@ async function main(): Promise<void> {
   const movingSpeed = Math.hypot(hp.vx, hp.vz);
   await sleep(900); // no update() calls: like a background tab
   const stoppedSpeed = Math.hypot(hp.vx, hp.vz);
-  // stopped < 1 m/s: a fan may still be pushing the sphere
   expect('idle-when-hidden', movingSpeed > 2 && stoppedSpeed < 1, `${movingSpeed.toFixed(1)} m/s while held, ${stoppedSpeed.toFixed(2)} m/s after packets stopped`);
 
   // ---------- low gravity: host toggles it, server + client agree ----------
