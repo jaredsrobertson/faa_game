@@ -98,7 +98,6 @@ function applySettings(s: Settings): void {
   audio.setVolumes(s.master, s.farts);
   music.setVolume(0.5 * s.music * s.master); // the track is loud: full slider = half its level
   gasFog.setQuality(s.quality);
-  gasFog.ink = s.ink;
   gasFog.retro = RETROS.indexOf(s.retro);
   SHADOWS.on = sun.castShadow = s.quality !== 'low'; // real shadows; without them spheres get a painted blob
   announcer.enabled = s.announcer;

@@ -40,8 +40,8 @@ function extents(): { eye: number[]; mouth: number[] } {
     return 0;
   };
   measured = {
-    eye: EYE_STYLES.map((_, i) => reach(() => { ctx.translate(128, 128); eye(ctx, i, 0, 0, 1, '#888', false); }, true)),
-    mouth: MOUTH_STYLES.map((_, i) => reach(() => { ctx.translate(128 - C, 0); mouth(ctx, i, 128, false); }, false)),
+    eye: EYE_STYLES.map((n, i) => !n ? 0 : reach(() => { ctx.translate(128, 128); eye(ctx, i, 0, 0, 1, '#888', false); }, true)),
+    mouth: MOUTH_STYLES.map((n, i) => !n ? 0 : reach(() => { ctx.translate(128 - C, 0); mouth(ctx, i, 128, false); }, false)),
   };
   return measured;
 }
@@ -119,21 +119,6 @@ function eye(ctx: CanvasRenderingContext2D, style: number, x: number, y: number,
       ellipse(ctx, x, y, 20, 22);
       ctx.fill();
       return;
-    case 2: { // spiral, mirrored per eye
-      ctx.strokeStyle = INK;
-      ctx.lineWidth = 6;
-      ctx.beginPath();
-      const turns = 1.75, steps = 80; // fewer, wider loops: reads clearly at a distance
-      for (let i = 0; i <= steps; i++) {
-        const t = i / steps;
-        const a = t * turns * Math.PI * 2 * side;
-        const r = 4 + t * 30;
-        const px = x + Math.cos(a) * r, py = y + Math.sin(a) * r;
-        if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
-      }
-      ctx.stroke();
-      return;
-    }
     case 3: { // stoned: half-lidded, bloodshot rim, half-covered pupil
       const rx = 38, ry = 30;
       ctx.save();
@@ -173,6 +158,8 @@ function eye(ctx: CanvasRenderingContext2D, style: number, x: number, y: number,
         if (k === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
       }
       ctx.closePath();
+      ctx.fillStyle = '#ffd23a';
+      ctx.fill();
       ctx.stroke();
       return;
     }
@@ -396,12 +383,18 @@ function mouth(ctx: CanvasRenderingContext2D, style: number, y: number, hurt: bo
       ctx.moveTo(-66, 0); ctx.lineTo(66, 0);
       ctx.stroke();
       break;
-    case 15: // tongue out
+    case 15: // tongue out: hangs from the lip, straight sides, round tip
       ctx.fillStyle = '#e8455a';
       ctx.lineWidth = 6;
       ctx.beginPath();
-      ctx.roundRect(22, -2, 34, 42, 17);
+      ctx.moveTo(20, -2); ctx.lineTo(20, 24);
+      ctx.arc(38, 24, 18, Math.PI, 0, true);
+      ctx.lineTo(56, -4);
       ctx.fill();
+      ctx.stroke();
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.moveTo(38, 6); ctx.lineTo(38, 26); // the crease
       ctx.stroke();
       ctx.lineWidth = 9;
       ctx.beginPath();
@@ -424,12 +417,6 @@ function mouth(ctx: CanvasRenderingContext2D, style: number, y: number, hurt: bo
       lineMouth(ctx, 0, 0.65, 84);
       break;
     }
-    case 17: // caret
-      ctx.lineWidth = 15;
-      ctx.beginPath();
-      ctx.moveTo(-28, 14); ctx.lineTo(0, -14); ctx.lineTo(28, 14);
-      ctx.stroke();
-      break;
     default: // drool
       ctx.fillStyle = TOOTH;
       ctx.lineWidth = 7;

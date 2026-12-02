@@ -23,11 +23,14 @@ export const BODY_COLORS = [
 ];
 export const TEAM_COLORS = [0xe0503c, 0x3c78e0];
 export const TEAM_NAMES = ['RED', 'BLUE'];
-// new styles go on the END of these lists: saved faces store the index
-export const EYE_STYLES = ['dots', 'googly', 'spiral', 'stoned', 'star', 'lashes', 'sleepy', 'shiny', 'squint', 'angry', 'sad',
+// New styles go on the END of these lists: saved faces store the index. A retired style leaves an empty
+// name behind (so the others keep their numbers); a face still using one falls back to the default.
+export const EYE_STYLES = ['dots', 'googly', '', 'stoned', 'star', 'lashes', 'sleepy', 'shiny', 'squint', 'angry', 'sad',
   'teary', 'tired', 'cat', 'pinprick', 'sparkle', 'glare', 'hollow'];
 export const MOUTH_STYLES = ['smile', 'wavy', 'spiky', 'open', 'frown', 'pout', 'unimpressed', 'smirk', 'kitty', 'kiss', 'dot',
-  'grin', 'gritted', 'toothy', 'fangs', 'tongue', 'sawtooth', 'caret', 'drool'];
+  'grin', 'gritted', 'toothy', 'fangs', 'tongue', 'sawtooth', '', 'drool'];
+const live = (names: string[]) => names.map((n, i) => (n ? i : -1)).filter((i) => i >= 0);
+export const EYE_CHOICES = live(EYE_STYLES), MOUTH_CHOICES = live(MOUTH_STYLES); // the styles on offer
 
 export const BUTT_MIN = 0.85, BUTT_MAX = 1.2;   // always visible, never huge
 export const SIZE_MIN = 0.6, SIZE_MAX = 1.5;    // eye / mouth size
@@ -48,11 +51,11 @@ export function sanitizeFace(raw: unknown): Face {
   const int = (k: keyof Face, max: number) => Math.round(num(k, 0, max));
   return {
     color: int('color', BODY_COLORS.length - 1),
-    eyes: int('eyes', EYE_STYLES.length - 1),
+    eyes: EYE_STYLES[int('eyes', EYE_STYLES.length - 1)] ? int('eyes', EYE_STYLES.length - 1) : DEFAULT_FACE.eyes,
     eyeSpacing: num('eyeSpacing', 0, 1),
     eyeHeight: num('eyeHeight', 0, 1),
     eyeSize: num('eyeSize', SIZE_MIN, SIZE_MAX),
-    mouth: int('mouth', MOUTH_STYLES.length - 1),
+    mouth: MOUTH_STYLES[int('mouth', MOUTH_STYLES.length - 1)] ? int('mouth', MOUTH_STYLES.length - 1) : DEFAULT_FACE.mouth,
     mouthHeight: num('mouthHeight', 0, 1),
     mouthSize: num('mouthSize', SIZE_MIN, SIZE_MAX),
     butt: num('butt', BUTT_MIN, BUTT_MAX),
@@ -63,10 +66,10 @@ export function sanitizeFace(raw: unknown): Face {
 export function randomFace(rng: () => number): Face {
   return {
     color: Math.floor(rng() * BODY_COLORS.length),
-    eyes: Math.floor(rng() * EYE_STYLES.length),
+    eyes: EYE_CHOICES[Math.floor(rng() * EYE_CHOICES.length)],
     eyeSpacing: rng(),
     eyeHeight: rng(),
-    mouth: Math.floor(rng() * MOUTH_STYLES.length),
+    mouth: MOUTH_CHOICES[Math.floor(rng() * MOUTH_CHOICES.length)],
     mouthHeight: rng(),
     butt: BUTT_MIN + rng() * (BUTT_MAX - BUTT_MIN),
     eyeSize: SIZE_MIN + rng() * (SIZE_MAX - SIZE_MIN),

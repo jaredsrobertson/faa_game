@@ -77,7 +77,7 @@ export class Creator {
     const slider = (k: keyof Face, label: string, min: number, max: number) =>
       `<label class="srow" data-row="${k}"><span>${label}</span><input type="range" data-k="${k}" min="${min}" max="${max}" step="0.01"></label>`;
     const options = (k: 'eyes' | 'mouth', names: string[]) =>
-      `<div class="optgrid">${names.map((n, i) => `<button class="opt" data-opt="${k}" data-i="${i}" title="${n}" aria-label="${n}"></button>`).join('')}</div>`;
+      `<div class="optgrid">${names.map((n, i) => (n ? `<button class="opt" data-opt="${k}" data-i="${i}" title="${n}" aria-label="${n}"></button>` : '')).join('')}</div>`; // (retired styles have no name)
     // under the preview: who you are
     this.canvas.insertAdjacentHTML('afterend', `
       <label class="srow"><span>Name</span><input type="text" id="name" maxlength="16" placeholder="your name" autocomplete="off" spellcheck="false"></label>

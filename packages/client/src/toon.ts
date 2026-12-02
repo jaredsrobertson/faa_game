@@ -1,5 +1,4 @@
 // Cel shading: every lit surface uses a toon material with the same hard-stepped light ramp.
-// (The ink outlines are drawn afterwards by the post pass in gasFog.ts.)
 import * as THREE from 'three';
 
 let ramp: THREE.DataTexture | null = null;
@@ -13,12 +12,14 @@ function rampTexture(): THREE.DataTexture {
   return ramp;
 }
 
-// Characters: two flat tones with one crisp shadow edge (classic cartoon cel). The world keeps its stepped bands.
+// Characters: two flat tones, cartoon style. The light is fixed to the screen (from the viewer's upper right,
+// a little toward them), so every sphere wears the same crescent of shadow along its lower-left edge
+// whichever way it faces. The world keeps its stepped bands and the real sun.
 export function celPatch(sh: { fragmentShader: string }): void {
   sh.fragmentShader = sh.fragmentShader.replace('#include <gradientmap_pars_fragment>', /* glsl */ `
     vec3 getGradientIrradiance( vec3 normal, vec3 lightDirection ) {
-      float d = dot(normal, lightDirection);
-      return vec3(mix(0.56, 1.0, smoothstep(-0.02, 0.03, d))); // a hair of softness so the edge doesn't crawl
+      float d = dot(normal, normalize(vec3(0.62, 0.42, 0.66))); // view space: +x right, +y up, +z toward the viewer
+      return vec3(mix(0.6, 1.0, smoothstep(-0.24, -0.19, d)));  // threshold below zero: a crescent, not a half
     }`);
 }
 

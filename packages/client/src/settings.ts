@@ -13,13 +13,12 @@ export interface Settings {
   announcer: boolean; // big callouts (FIRST WHIFF, DOUBLE DUTCH…) and their voice lines
   quality: Quality;   // render resolution + effects
   speedFx: boolean;   // FOV kick + speed lines
-  ink: boolean;       // cel-shading outlines (medium/high graphics)
   retro: Retro;       // old tube TV look: curved glass and frame, scanlines, fringing, banded sky
 }
 
 export const DEFAULT_SETTINGS: Settings = {
   sens: 1, invertY: false, fov: 90, master: 0.8, farts: 1, music: 0.5,
-  announcer: true, quality: 'high', speedFx: true, ink: true, retro: 'full',
+  announcer: true, quality: 'high', speedFx: true, retro: 'full',
 };
 
 const KEY = 'faa.settings';
@@ -37,7 +36,6 @@ export function loadSettings(): Settings {
     s.invertY = !!s.invertY;
     s.announcer = s.announcer !== false;
     s.speedFx = s.speedFx !== false;
-    s.ink = s.ink !== false;
     if (!QUALITIES.includes(s.quality)) s.quality = 'high';
     if (!RETROS.includes(s.retro)) s.retro = 'full';
     return s;
@@ -63,7 +61,6 @@ export function buildSettingsPanel(el: HTMLElement, s: Settings, onChange: (s: S
     row('Music volume', `<input type="range" data-k="music" min="0" max="1" step="0.05" value="${s.music}"><b data-v="music"></b>`),
     row('Announcer', check('announcer')),
     row('Speed effects', check('speedFx')),
-    row('Cartoon outlines', check('ink')),
     row('Retro filter', `<select data-k="retro">${RETROS.map((q) => `<option value="${q}"${q === s.retro ? ' selected' : ''}>${q}</option>`).join('')}</select>`),
     row('Graphics', `<select data-k="quality">${QUALITIES.map((q) => `<option value="${q}"${q === s.quality ? ' selected' : ''}>${q}</option>`).join('')}</select>`),
   ].join('');

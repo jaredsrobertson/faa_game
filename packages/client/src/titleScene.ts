@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { TUNING } from '../../shared/src/tuning';
 import { generateWorld } from '../../shared/src/mapgen';
 import { C, H, cellCenter, type World } from '../../shared/src/world';
-import { randomFace, BODY_COLORS, EYE_STYLES, MOUTH_STYLES, type Face } from '../../shared/src/face';
+import { randomFace, BODY_COLORS, EYE_CHOICES, MOUTH_CHOICES, type Face } from '../../shared/src/face';
 import { stepPuffs, type Puff } from '../../shared/src/sim';
 import { Logo3D } from './logo3d';
 import { buildWorldMeshes, disposeGroup, type WorldView } from './worldMesh';
@@ -82,8 +82,8 @@ export class TitleScene {
     (this.scene.fog as THREE.Fog).color.setHex(this.view.sky);
     this.shownT = 0;
     // four clearly different characters: no shared color, eyes or mouth
-    const pick = (len: number) => Array.from({ length: len }, (_, k) => k).sort(() => Math.random() - 0.5);
-    const colors = pick(BODY_COLORS.length), eyes = pick(EYE_STYLES.length), mouths = pick(MOUTH_STYLES.length);
+    const shuffled = (a: number[]) => [...a].sort(() => Math.random() - 0.5);
+    const colors = shuffled(BODY_COLORS.map((_, k) => k)), eyes = shuffled(EYE_CHOICES), mouths = shuffled(MOUTH_CHOICES);
     const butts = [0.85, 0.95, 1.08, 1.2].sort(() => Math.random() - 0.5);
     for (let i = 0; i < 4; i++) {
       const face: Face = { ...randomFace(Math.random), color: colors[i], eyes: eyes[i], mouth: mouths[i % mouths.length], butt: butts[i] };
