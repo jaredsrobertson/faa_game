@@ -51,8 +51,9 @@ function grassShells(world: World): THREE.Mesh | null {
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   geo.setAttribute('aLayer', new THREE.Float32BufferAttribute(lay, 1));
+  geo.setAttribute('normal', new THREE.Float32BufferAttribute(new Float32Array(pos.length).map((_, i) => (i % 3 === 1 ? 1 : 0)), 3));
   const time = { value: 0 };
-  const mat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, depthWrite: false });
+  const mat = new THREE.MeshLambertMaterial({ color: 0xffffff, transparent: true, depthWrite: false }); // lit only so it takes shadows
   mat.onBeforeCompile = (sh) => {
     sh.uniforms.uTime = time;
     sh.vertexShader = sh.vertexShader
@@ -78,6 +79,7 @@ function grassShells(world: World): THREE.Mesh | null {
         diffuseColor.rgb = mix(vec3(0.035, 0.17, 0.06), vec3(0.17, 0.46, 0.15), up) * (0.86 + 0.28 * turfHash(id + 1.3));`);
   };
   const mesh = new THREE.Mesh(geo, mat);
+  mesh.receiveShadow = true;
   mesh.renderOrder = 1; // after the other see-through floor decals
   mesh.userData.tick = (t: number) => { time.value = t; };
   return mesh;
@@ -153,6 +155,7 @@ function fence(boxes: Box[], soup: Soup): THREE.Group {
   const m4 = new THREE.Matrix4();
   for (const geo of [barGeo, tipGeo]) {
     const im = new THREE.InstancedMesh(geo, mat, bars.length);
+    im.castShadow = true;
     bars.forEach((p, i) => im.setMatrixAt(i, m4.makeTranslation(p.x, 0, p.z)));
     im.computeBoundingSphere();
     g.add(im);
@@ -252,10 +255,10 @@ export function buildWorldMeshes(world: World): WorldView {
   } else {
     for (const b of world.boxes) if (b.kind === 'floor') floor.quad([b.min.x, 0, b.max.z], [b.max.x, 0, b.max.z], [b.max.x, 0, b.min.z], [b.min.x, 0, b.min.z], 0x8f9298);
   }
-  if (floor.p.length) g.add(floor.mesh(toon({ vertexColors: true })));
+  if (floor.p.length) { const m = floor.mesh(toon({ vertexColors: true })); m.receiveShadow = true; g.add(m); }
   const tufts = grassShells(world);
   if (tufts) g.add(tufts);
-  if (solid.p.length) g.add(solid.mesh(toon({ vertexColors: true })));
+  if (solid.p.length) { const m = solid.mesh(toon({ vertexColors: true })); m.castShadow = m.receiveShadow = true; g.add(m); }
 
   // pits: the void below the floor reads as a dark shaft
   const pit = new Soup();

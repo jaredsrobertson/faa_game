@@ -14,7 +14,7 @@ export interface Settings {
   quality: Quality;   // render resolution + effects
   speedFx: boolean;   // FOV kick + speed lines
   ink: boolean;       // cel-shading outlines (medium/high graphics)
-  retro: Retro;       // late-90s console look: low resolution, limited colours, CRT
+  retro: Retro;       // old tube TV look: curved glass and frame, scanlines, fringing, banded sky
 }
 
 export const DEFAULT_SETTINGS: Settings = {

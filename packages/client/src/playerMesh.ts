@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { toon, halftonePatch } from './toon';
+import { toon, celPatch } from './toon';
 import { TUNING } from '../../shared/src/tuning';
 import type { World } from '../../shared/src/world';
 import { groundHeightAt } from '../../shared/src/physics';
@@ -27,7 +27,7 @@ const BAR_RIM = new THREE.MeshBasicMaterial({ color: 0x05070a, fog: false });
 function rimMaterial(rim: { value: THREE.Color }): THREE.MeshToonMaterial {
   const m = toon({}, true);
   m.onBeforeCompile = (sh) => {
-    halftonePatch(sh);
+    celPatch(sh);
     sh.uniforms.uRim = rim;
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', '#include <common>\nuniform vec3 uRim;')
@@ -109,11 +109,13 @@ export class PlayerMesh {
 
   constructor(private scene: THREE.Scene, face: Face, name?: string, withShadow = true) {
     this.body = new THREE.Mesh(BODY_GEO, this.bodyMat);
+    this.body.castShadow = true;
     this.squash.add(this.body);
     this.pivot.add(this.faceGroup);
     this.faceGroup.add(new THREE.Mesh(FACE_GEO, this.faceMat));
     for (const sx of [-1, 1]) {
       const cheek = new THREE.Mesh(CHEEK_GEO, this.cheekMat);
+      cheek.castShadow = true;
       cheek.userData.sx = sx;
       this.cheeks.push(cheek);
       this.pivot.add(cheek);

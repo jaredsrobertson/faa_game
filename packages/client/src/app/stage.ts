@@ -30,7 +30,14 @@ scene.background = new THREE.Color(0x9ec7e8);
 scene.fog = new THREE.Fog(0x9ec7e8, 70, 160);
 
 const sun = new THREE.DirectionalLight(0xffffff, 2.2);
-sun.position.set(20, 40, 10);
+sun.position.set(30, 60, 15);
+// one shadow map over the whole arena (70 m across)
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+sun.shadow.mapSize.set(2048, 2048);
+Object.assign(sun.shadow.camera, { left: -52, right: 52, top: 52, bottom: -52, near: 5, far: 150 });
+sun.shadow.bias = -0.0012;
+sun.shadow.normalBias = 0.12;
 scene.add(sun, new THREE.AmbientLight(0xcfd8e6, 1.1));
 
 export const cam = new THREE.PerspectiveCamera(85, 1, 0.1, 300);
@@ -92,6 +99,7 @@ function applySettings(s: Settings): void {
   gasFog.setQuality(s.quality);
   gasFog.ink = s.ink;
   gasFog.retro = RETROS.indexOf(s.retro);
+  sun.castShadow = s.quality !== 'low'; // real shadows (spheres keep their painted blob too: it shows on grass and from far away)
   announcer.enabled = s.announcer;
   resScale = 1;
   applyPixelRatio();

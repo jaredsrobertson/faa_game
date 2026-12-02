@@ -9,7 +9,6 @@
 //
 // Accumulated opacity is capped so a sphere inside the thickest gas is always faintly visible.
 import * as THREE from 'three';
-import { HALFTONE } from './toon';
 import { TUNING } from '../../shared/src/tuning';
 import type { GasField } from '../../shared/src/gasfield';
 import type { SimPlayer } from '../../shared/src/sim';
@@ -174,9 +173,9 @@ void main() {
 }
 `;
 
-// Final pass: ink outlines, gas, and the retro treatment (late-90s console through a CRT):
-// the scene arrives at a low fixed resolution with hard pixels; here it gets a limited colour depth with
-// ordered dithering, then the tube: slight bulge, colour fringing, scanlines, dark corners.
+// Final pass: ink outlines, gas, and the retro treatment: the game at full sharpness, shown on an old tube TV.
+// Bulging glass with a dark frame, colour fringing toward the edges, faint scanlines, and a sky that steps
+// through a few bands of colour the way a limited palette would (the sky only: everything else keeps its colours).
 const COMPOSITE_FS = /* glsl */ `
 varying vec2 vUv;
 uniform sampler2D tScene;
@@ -186,7 +185,6 @@ uniform vec2 uPx;      // ink line offset in uv
 uniform float uInk;    // 0 = no outlines
 uniform float uNear, uFar;
 uniform float uRetro;  // 0 off, 1 light, 2 full
-uniform vec2 uRes;     // scene target size, px
 uniform float uOutH;   // output height, px
 // 1/viewZ is linear across the screen on any flat surface, so its second difference is zero on
 // floors and walls however steeply you look at them, and spikes only at silhouettes.
@@ -196,6 +194,10 @@ float invZ(vec2 uv) {
 }
 vec3 shade(vec2 uv) {
   vec4 s = texture2D(tScene, uv);
+  if (uRetro > 0.5 && texture2D(tDepth, uv).x >= 1.0) { // open sky: banded
+    vec3 c = pow(max(s.rgb, 0.0), vec3(1.0 / 2.2));
+    s.rgb = pow(floor(c * 26.0 + 0.5) / 26.0, vec3(2.2));
+  }
   if (uInk > 0.0) {
     float c = invZ(uv);
     float l = invZ(uv - vec2(uPx.x, 0.0)), r = invZ(uv + vec2(uPx.x, 0.0));
@@ -208,13 +210,6 @@ vec3 shade(vec2 uv) {
   vec4 f = texture2D(tFog, uv);
   return s.rgb * (1.0 - f.a) + f.rgb;
 }
-float bayer4(vec2 p) { // 4x4 ordered dither threshold, 0..1
-  vec2 q = floor(mod(p, 4.0));
-  float i = q.x + q.y * 4.0;
-  float v = i < 0.5 ? 0.0 : i < 1.5 ? 8.0 : i < 2.5 ? 2.0 : i < 3.5 ? 10.0 : i < 4.5 ? 12.0 : i < 5.5 ? 4.0 : i < 6.5 ? 14.0 : i < 7.5 ? 6.0
-    : i < 8.5 ? 3.0 : i < 9.5 ? 11.0 : i < 10.5 ? 1.0 : i < 11.5 ? 9.0 : i < 12.5 ? 15.0 : i < 13.5 ? 7.0 : i < 14.5 ? 13.0 : 5.0;
-  return (v + 0.5) / 16.0;
-}
 void main() {
   if (uRetro < 0.5) {
     gl_FragColor = vec4(shade(vUv), 1.0);
@@ -222,25 +217,23 @@ void main() {
     return;
   }
   float full = step(1.5, uRetro);
-  // the tube bulges: sample from a slightly pinched position, black outside the glass
+  // the glass bulges: sample from a pinched position; outside the glass is the frame.
+  // Full: scaled so the picture reaches the screen's edges at the middle of each side (only the corners round off).
   vec2 cc = vUv * 2.0 - 1.0;
-  float bulge = mix(0.012, 0.035, full);
-  vec2 uv = (cc * (1.0 + bulge * dot(cc.yx, cc.yx) * vec2(0.6, 1.0))) * 0.5 + 0.5;
+  float bulge = mix(0.012, 0.05, full);
+  vec2 k = bulge * vec2(0.6, 1.0);
+  vec2 uv = cc * (1.0 + k * dot(cc.yx, cc.yx)) / (1.0 + k * full * 0.85) * 0.5 + 0.5;
   if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) { gl_FragColor = vec4(0.0, 0.0, 0.0, 1.0); return; }
   // colour fringing toward the edges
-  vec2 fr = cc * dot(cc, cc) * mix(0.0006, 0.0016, full);
+  vec2 fr = cc * dot(cc, cc) * mix(0.0004, 0.0009, full);
   vec3 col = vec3(shade(uv + fr).r, shade(uv).g, shade(uv - fr).b);
-  // limited colour depth, ordered dither (in display space, on the game's own pixel grid)
   col = pow(max(col, 0.0), vec3(1.0 / 2.2));
-  float levels = mix(48.0, 24.0, full);
-  col = floor(col * levels + bayer4(uv * uRes)) / levels;
-  // scanlines: one dark gap per game row (only when rows are tall enough to show it), a touch of bloom on bright rows
-  float rows = uRes.y;
-  float gap = 0.5 + 0.5 * cos(uv.y * rows * 6.2831853);
+  // faint scanlines (a fixed number of rows, so they look the same on any monitor), a little glow to pay for them
+  float rows = min(360.0, uOutH / 3.0);
+  float gap = 0.5 - 0.5 * cos(uv.y * rows * 6.2831853);
   float lum = dot(col, vec3(0.299, 0.587, 0.114));
-  float strength = mix(0.10, 0.24, full) * smoothstep(1.6, 2.6, uOutH / rows) * (1.0 - 0.5 * lum);
-  col *= 1.0 - strength * (1.0 - gap);
-  col *= 1.0 + mix(0.03, 0.07, full);
+  col *= 1.0 - mix(0.05, 0.10, full) * gap * (1.0 - 0.5 * lum);
+  col *= 1.0 + mix(0.02, 0.04, full);
   // dark corners
   vec2 v = uv * (1.0 - uv);
   col *= mix(1.0, pow(clamp(v.x * v.y * 22.0, 0.0, 1.0), 0.16), mix(0.5, 1.0, full));
@@ -331,7 +324,7 @@ export class GasFog {
       uniforms: {
         tScene: { value: null }, tFog: { value: null }, tDepth: { value: null },
         uPx: { value: new THREE.Vector2() }, uInk: { value: 1 }, uNear: { value: 0.1 }, uFar: { value: 300 },
-        uRetro: { value: 0 }, uRes: { value: new THREE.Vector2(1, 1) }, uOutH: { value: 1 },
+        uRetro: { value: 0 }, uOutH: { value: 1 },
       },
     });
     this.quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.fogMat);
@@ -344,7 +337,7 @@ export class GasFog {
   }
 
   ink = true; // cel-shading outlines (medium/high)
-  retro = 2;  // 0 off, 1 light, 2 full: low fixed render resolution + CRT pass
+  retro = 2;  // 0 off, 1 light, 2 full: the CRT pass
   setQuality(q: Quality): void { this.quality = q; }
 
   // new arena: size the field texture + sheet to the field
@@ -405,28 +398,17 @@ export class GasFog {
 
   private ensureTargets(): void {
     const size = this.renderer.getDrawingBufferSize(new THREE.Vector2());
-    let w = Math.max(1, size.x), h = Math.max(1, size.y);
+    const w = Math.max(1, size.x), h = Math.max(1, size.y);
     this.compMat.uniforms.uOutH.value = h;
-    // retro: the game is drawn at a fixed low height, like the consoles it's imitating, and scaled up with hard pixels
-    const rows = this.retro === 2 ? 400 : this.retro === 1 ? 600 : 0;
-    const lowres = rows > 0 && h > rows;
-    if (lowres) { w = Math.max(1, Math.round((w / h) * rows)); h = rows; }
-    HALFTONE.value = Math.max(4, h / 70); // character shading dots keep their size on screen
-    const fogScale = lowres ? 1 : 0.5; // half resolution: soft gas hides it, and the raymarch costs a quarter
+    const fogScale = 0.5; // half resolution: soft gas hides it, and the raymarch costs a quarter
     const fw = Math.max(1, Math.round(w * fogScale)), fh = Math.max(1, Math.round(h * fogScale));
-    const samples = lowres && this.retro === 2 ? 0 : 4; // full retro: jaggies and all
-    if (!this.sceneRT || this.sceneRT.width !== w || this.sceneRT.height !== h || this.sceneRT.samples !== samples) {
+    if (!this.sceneRT || this.sceneRT.width !== w || this.sceneRT.height !== h) {
       this.sceneRT?.dispose();
       this.sceneRT = new THREE.WebGLRenderTarget(w, h, {
         type: THREE.HalfFloatType,
-        samples,
+        samples: 4,
         depthTexture: new THREE.DepthTexture(w, h, THREE.UnsignedIntType),
       });
-    }
-    const filter = lowres ? THREE.NearestFilter : THREE.LinearFilter;
-    if (this.sceneRT.texture.magFilter !== filter) {
-      this.sceneRT.texture.magFilter = this.sceneRT.texture.minFilter = filter;
-      this.sceneRT.texture.needsUpdate = true;
     }
     if (!this.fogRT || this.fogRT.width !== fw || this.fogRT.height !== fh) {
       this.fogRT?.dispose();
@@ -437,7 +419,7 @@ export class GasFog {
   render(cam: THREE.PerspectiveCamera): void {
     const r = this.renderer;
     if (this.sheet) this.sheet.visible = !!this.fieldTex && this.quality === 'low';
-    // low graphics without the retro look: straight to the screen. (With it, the small target is cheaper still.)
+    // low graphics without the retro look: straight to the screen
     if (this.quality === 'low' && this.retro === 0) { r.setRenderTarget(null); r.render(this.scene, cam); return; }
 
     this.ensureTargets();
@@ -466,7 +448,6 @@ export class GasFog {
     cu.uInk.value = this.ink ? 1 : 0;
     cu.uNear.value = cam.near; cu.uFar.value = cam.far;
     cu.uRetro.value = this.retro;
-    cu.uRes.value.set(sceneRT.width, sceneRT.height);
     const thick = Math.max(1, sceneRT.height / 720) * 1.25; // line weight scales with resolution
     cu.uPx.value.set(thick / sceneRT.width, thick / sceneRT.height);
     this.quad.material = this.compMat;

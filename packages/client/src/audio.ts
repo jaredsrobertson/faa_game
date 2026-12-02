@@ -115,7 +115,7 @@ export class GameAudio {
     const ctx = this.ctx, buf = this.clips.get(kind);
     if (!ctx || !buf) return;
     this.hush(id);
-    const g = this.out(pos, 1.5);
+    const g = this.out(pos, 1.2);
     if (!g) return;
     const s = ctx.createBufferSource();
     s.buffer = buf;
@@ -153,14 +153,14 @@ export class GameAudio {
     const existing = this.voices.get(id);
     const vol = pos.vol * this.fartVol;
     if (on && existing) {
-      if (Math.abs(existing.vol - vol) > 0.03) { existing.gain.gain.setTargetAtTime(0.16 * vol, ctx.currentTime, 0.05); existing.vol = vol; }
+      if (Math.abs(existing.vol - vol) > 0.03) { existing.gain.gain.setTargetAtTime(0.21 * vol, ctx.currentTime, 0.05); existing.vol = vol; }
       if (Math.abs(existing.p - pos.pan) > 0.05) { existing.pan.pan.setTargetAtTime(pos.pan, ctx.currentTime, 0.05); existing.p = pos.pan; }
       return;
     }
     if (on && !existing) {
       const gain = ctx.createGain();
       gain.gain.value = 0;
-      gain.gain.linearRampToValueAtTime(0.16 * vol, ctx.currentTime + 0.05);
+      gain.gain.linearRampToValueAtTime(0.21 * vol, ctx.currentTime + 0.05);
       const pan = ctx.createStereoPanner();
       pan.pan.value = pos.pan;
       gain.connect(pan).connect(master);
