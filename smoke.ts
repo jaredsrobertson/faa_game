@@ -11,6 +11,9 @@ import { cleanName, cleanChat, cleanCode, unpackInput, wireNum, wireStr } from '
 import { sanitizeConfig } from './packages/shared/src/match';
 import { sanitizeFace, DEFAULT_FACE } from './packages/shared/src/face';
 import { SPECIAL_MATCH } from './packages/shared/src/sim';
+import { ignite } from './packages/shared/src/sim/attacks';
+import { mulberry32, shuffle } from './packages/shared/src/rng';
+import * as fs from 'node:fs';
 import { allNames, randomName } from './packages/client/src/names';
 import { TUNING } from './packages/shared/src/tuning';
 import { encodeShared, encodeHead, decodeSnapshot } from './packages/shared/src/snapshot';
@@ -527,6 +530,11 @@ tickMatch(mx, TUNING.match.countdown + 0.1);
 mx.s.players[0].kills = 2; mx.s.players[1].kills = 2;
 tickMatch(mx, 30.1);
 expect('timer-tie-sudden', mx.m.phase === 'sudden', mx.m.phase);
+// a kill by someone who was behind doesn't hand them the match: it goes on until one player leads
+mx.s.players[2].kills++;
+mx.m.update(DT, [{ type: 'death', id: 0, by: 2, cause: 'gas' }]);
+expect('sudden-trailing-kill', mx.m.phase === 'sudden', `kills ${mx.s.players.map((p) => p.kills).join('/')}: still ${mx.m.phase}`);
+mx.s.players[1].kills++;
 mx.m.update(DT, [{ type: 'death', id: 0, by: 1, cause: 'gas' }]);
 expect('sudden-first-kill', mx.m.phase === 'results' && mx.m.results?.winner.id === 1, mx.m.results?.headline ?? '-');
 mx = matchWith(2, { mode: 'ffa', timeLimit: 30 });
@@ -534,6 +542,37 @@ mx.m.start(mev);
 tickMatch(mx, TUNING.match.countdown + 30.1);
 tickMatch(mx, TUNING.match.sudden + 0.2);
 expect('sudden-draw', mx.m.results?.winner.kind === 'draw', mx.m.results?.headline ?? '-');
+// team sudden death: the next kill still wins it
+mx = matchWith(4, { mode: 'tdm', timeLimit: 30 });
+mx.m.start(mev);
+tickMatch(mx, TUNING.match.countdown + 30.1);
+{
+  const k = mx.s.players[0], vic = mx.s.players.find((p) => p.team !== k.team)!;
+  const was = mx.m.phase;
+  mx.m.update(DT, [{ type: 'death', id: vic.id, by: k.id, cause: 'gas' }]);
+  expect('sudden-team-kill', was === 'sudden' && mx.m.results?.winner.kind === 'team' && mx.m.results.winner.id === k.team, mx.m.results?.headline ?? '-');
+}
+// a seat that changes hands starts from nothing
+mx = matchWith(3, { mode: 'lss' });
+mx.m.roundWins[1] = 2;
+mx.m.seatReset(1);
+expect('seat-reset', mx.m.roundWins[1] === 0, `round wins ${mx.m.roundWins.join('/')}`);
+
+// seeded shuffle: a fixed order for a seed, and no comparator-random sorts left in shared code
+{
+  const a = shuffle([0, 1, 2, 3, 4, 5, 6, 7], mulberry32(7)), b = shuffle([0, 1, 2, 3, 4, 5, 6, 7], mulberry32(7));
+  const bad: string[] = [];
+  const scan = (dir: string): void => { for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+    if (e.isDirectory()) scan(`${dir}/${e.name}`);
+    else if (/\.ts$/.test(e.name) && /\.sort\(\s*\(\s*\)\s*=>/.test(fs.readFileSync(`${dir}/${e.name}`, 'utf8'))) bad.push(e.name);
+  } };
+  scan('packages/shared/src');
+  expect('shuffle-seeded', a.join('') === '46123570' && a.join('') === b.join('') && [...a].sort((x, y) => x - y).join('') === '01234567' && bad.length === 0,
+    `seed 7 -> ${a.join('')}; random-comparator sorts in shared: ${bad.length ? bad.join(', ') : 'none'}`);
+  const sum = (seed: number, arena: string): number => { const g = generateWorld(seed, true, true, arena as never).grid!; let h = 0; for (const arr of [g.floor, g.deck]) for (let i = 0; i < arr.length; i++) h = (Math.imul(h, 31) + Math.round(arr[i] * 100)) | 0; return h; };
+  const got = [sum(5, 'pipes'), sum(31, 'split'), sum(8779, 'corkscrew')].join(',');
+  expect('mapgen-golden', got === '-1659538432,1458829504,-514065408', `floor + deck checksums ${got} (the same on every engine)`);
+}
 
 // TDM: balanced teams, own side, no friendly fire, team score
 mx = matchWith(6, { mode: 'tdm', killLimit: 2 });
@@ -1080,6 +1119,37 @@ expect('name-filter', cleanName('xXfuckXx') === 'Player' && cleanName('Grapes') 
   for (let i = 0; i < Math.round(2 / DT); i++) { if (i < 30) deposit(f, ec.x, DECK_H + 0.5, ec.z, 0.3, 0); stepField(f, DT); }
   const spilled = sampleField(f, ec.x + ex * CELL, 0, ec.z + ez * CELL, gsm).d;
   expect('deck-gas-pours-off', spilled > 0.05, `${spilled.toFixed(2)} on the floor past the deck's edge`);
+
+  // fire stays on its level: lighting deck gas doesn't burn the floor (or anyone) under the deck, and the other way round
+  {
+    const lay = () => {
+      clearField(f);
+      ssim.players.length = 0;
+      const t = addPlayer(ssim, sw, 'T', 0, false), up = addPlayer(ssim, sw, 'Up', 0, false), dn = addPlayer(ssim, sw, 'Dn', 0, false);
+      place(t, ic.x + 400, 0.5, ic.z); place(up, ic.x, DECK_H + 0.5, ic.z); place(dn, ic.x, 0.5, ic.z);
+      for (const p of [t, up, dn]) p.protT = 0;
+      const gi = fieldIndex(f, ic.x, ic.z), di = f.n * f.n + gi;
+      f.d[gi] = 1; f.owner[gi] = 0; f.d[di] = 1; f.owner[di] = 0;
+      return { up, dn, gi, di };
+    };
+    let L2 = lay();
+    ignite(ssim, 0, ic.x, DECK_H + 0.5, ic.z, []);
+    const a1 = L2.up.hp < 100 && L2.dn.hp === 100 && f.d[L2.di] === 0 && f.d[L2.gi] === 1;
+    const d1 = `lit on the deck: deck hp ${L2.up.hp.toFixed(0)}, floor hp ${L2.dn.hp.toFixed(0)}`;
+    L2 = lay();
+    ignite(ssim, 0, ic.x, 0.5, ic.z, []);
+    expect('fire-respects-levels', a1 && L2.dn.hp < 100 && L2.up.hp === 100 && f.d[L2.gi] === 0 && f.d[L2.di] === 1, `${d1}; lit on the floor: deck hp ${L2.up.hp.toFixed(0)}, floor hp ${L2.dn.hp.toFixed(0)}`);
+    // and it follows gas off a deck's open edge down to the floor
+    clearField(f);
+    const ei = fieldIndex(f, ec.x, ec.z), oi = fieldIndex(f, ec.x + ex * CELL, ec.z + ez * CELL), NN = f.n * f.n;
+    const step = ex + ez * f.n;
+    let c = ei; while (f.deckH[c + step] > 0) c += step; // the deck's last cell before the drop
+    f.d[NN + ei] = 1; for (let k = ei; k !== c + step; k += step) f.d[NN + k] = 1;
+    for (let k = c + step; ; k += step) { f.d[k] = 1; if (k === oi) break; }
+    const evI: SimEvent[] = [];
+    ignite(ssim, 0, ec.x, DECK_H + 0.5, ec.z, evI);
+    expect('fire-pours-off-deck', f.d[oi] === 0 && f.d[NN + c] === 0, 'fire ran along the deck, off its edge and across the floor below');
+  }
 
   // bots find their way up onto decks and towers
   let reach = 0, tries = 0;

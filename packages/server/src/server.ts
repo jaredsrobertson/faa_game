@@ -119,6 +119,10 @@ export class Room {
       // match already running: hold them until the sim places them
       if (this.match.phase !== 'warmup') { p.alive = false; p.respawnT = 0.05; }
     } else {
+      // a reused seat (someone left, or a bot yields): nothing of the last occupant carries over
+      clearOwned(this.sim, id);
+      this.lastTurds = '';
+      this.match.seatReset(id);
       resetSlot(this.sim.players[id], name, color, isBot);
     }
     this.match.teamFor(this.sim.players[id]);
