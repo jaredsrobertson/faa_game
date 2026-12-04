@@ -299,7 +299,7 @@ export function simStep(
 
   // ---- puffs fly, then settle into the gas field ----
   const field = sim.field;
-  stepPuffs(sim.puffs, dt, world, field ? (pf) => deposit(field, pf.x, pf.z, pf.amount, pf.owner) : undefined);
+  stepPuffs(sim.puffs, dt, world, field ? (pf) => deposit(field, pf.x, pf.y, pf.z, pf.amount, pf.owner) : undefined);
   if (field) stepField(field, dt, sim.gscale);
 
   // ---- contact hits from fresh puffs (rate-capped) ----
@@ -326,7 +326,7 @@ export function simStep(
   if (field) {
     for (const t of sim.players) {
       if (!t.alive) continue;
-      const s = sampleField(field, t.phys.x, t.phys.z, scratchSample);
+      const s = sampleField(field, t.phys.x, t.phys.y - 0.5, t.phys.z, scratchSample);
       if (s.d < GAS.minDensity * 2 || s.owner < 0 || s.owner === t.id) continue;
       if (t.phys.y - R > s.top) continue; // above the gas (jumping, or on a platform above a pool)
       if (t.phys.y + R < s.surf - 0.6) continue;

@@ -159,6 +159,7 @@ class Soup {
     this.quad([x1, y0, z0], [x0, y0, z0], [x0, y1, z0], [x1, y1, z0], color, 0.92); // -z
     this.quad([x1, y0, z1], [x1, y0, z0], [x1, y1, z0], [x1, y1, z1], color, 0.84); // +x
     this.quad([x0, y0, z0], [x0, y0, z1], [x0, y1, z1], [x0, y1, z0], color, 0.84); // -x
+    if (y0 > 0.01) this.quad([x0, y0, z0], [x1, y0, z0], [x1, y0, z1], [x0, y0, z1], color, 0.55); // underside (decks)
   }
   ramp(r: Ramp, color: number): void {
     const h = (x: number, z: number) => rampHeightAt(r, x, z);
@@ -188,6 +189,8 @@ export interface WorldView {
   update(dt: number, t: number): void;
 }
 
+const PIPE = 0x6f8a5a; // pipe green
+
 export function buildWorldMeshes(world: World): WorldView {
   const theme = THEMES[world.theme % THEMES.length];
   const skyB = buildSky(world.seed);
@@ -200,7 +203,7 @@ export function buildWorldMeshes(world: World): WorldView {
   const floor = new Soup(), deck = new Soup(), solid = new Soup(), metal = new Soup();
   for (const b of world.boxes) {
     if (b.kind === 'floor') floor.box(b, 0x6f7278, false); // sides only (pit walls, arena edge); tops are per cell below
-    else if (b.kind === 'platform' || b.kind === 'fan') metal.box(b, color[b.kind]);
+    else if (b.kind === 'platform' || b.kind === 'fan' || (b.kind === 'wall' && b.min.y > 0.01)) metal.box(b, b.kind === 'wall' ? PIPE : color[b.kind]); // (raised walls: pipe sides)
     else if (b.kind !== 'fence') solid.box(b, color[b.kind]);
   }
   for (const r of world.ramps) metal.ramp(r, theme.ramp);

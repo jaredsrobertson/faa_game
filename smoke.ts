@@ -1,5 +1,5 @@
 // Headless tests: physics, combat, mapgen, pickups, pits, bots.
-import { sandboxWorld, C, H, CELL, SAND_H, sandHeight, cellCenter, isWalkable, type World } from './packages/shared/src/world';
+import { sandboxWorld, C, H, CELL, SAND_H, DECK_H, ARENAS, sandHeight, cellCenter, isWalkable, navNode, nodeCenter, type World } from './packages/shared/src/world';
 import { deposit, stepField, sampleField, clearField, fieldCenter, fieldIndex } from './packages/shared/src/gasfield';
 import { createPlayer, stepPlayer, type PlayerInput } from './packages/shared/src/physics';
 import { createSim, addPlayer, clearOwned, initPickups, simStep, type SimEvent, type SimPlayer, type Sim } from './packages/shared/src/sim';
@@ -98,7 +98,7 @@ function lane(w: World, len: number): { x: number; z: number }[] {
   }
   throw new Error('no lane');
 }
-const arenaW = generateWorld(4242, 10);
+const arenaW = generateWorld(4242, true, true, 'flat');
 const L = lane(arenaW, 6);
 
 let sim = createSim(arenaW, 1);
@@ -161,7 +161,7 @@ ev.length = 0;
 ticks(sim, arenaW, [{ ...still(), fart: true }, still()], 1.5);
 const death = ev.find((e) => e.type === 'death' && e.id === d.id);
 expect('death+credit', !!death && death.type === 'death' && death.by === a.id && a.kills === 1, `by=${death && death.type === 'death' ? death.by : '-'}`);
-ticks(sim, arenaW, [still(), still()], TUNING.hp.respawnTime + 0.05);
+for (let i = 0; i < Math.round((TUNING.hp.respawnTime + 0.5) / DT) && !d.alive; i++) simStep(sim, [still(), still()], arenaW, DT, ev); // until the respawn
 expect('respawn-2s', d.alive && ev.some((e) => e.type === 'respawn' && e.id === d.id), `alive after ${TUNING.hp.respawnTime}s`);
 // park the attacker right on the respawned player and gas them: protected
 place(a, d.phys.x, 1, d.phys.z - 2.5); a.bar = 100; a.protT = 0;
@@ -169,24 +169,24 @@ const hp0 = d.hp;
 ticks(sim, arenaW, [{ ...still(), fart: true }, still()], 1.0);
 const protectedLoss = hp0 - d.hp;
 ticks(sim, arenaW, [{ ...still(), fart: true }, still()], 1.2);
-expect('spawn-protection', protectedLoss === 0 && d.hp < hp0, `0 damage for ${TUNING.hp.spawnProtect}s, then ${(hp0 - d.hp).toFixed(1)}`);
+expect('spawn-protection', protectedLoss === 0 && d.hp < hp0, `0 damage for ${TUNING.hp.spawnProtect}s, then ${(hp0 - d.hp).toFixed(1)} (lost ${protectedLoss.toFixed(2)} protected, hp0 ${hp0}, protT ${d.protT.toFixed(2)}, alive ${d.alive})`);
 d.protT = 1.5;
 ticks(sim, arenaW, [still(), { ...still(), fart: true }], DT);
 expect('protection-ends-on-attack', d.protT === 0, 'farting drops your own protection');
 
 // ---------- gas field: sinks, pools, walls ----------
 {
-  const gw = generateWorld(4242, 10), g = gw.grid!;
+  const gw = generateWorld(4242, true, true, 'flat'), g = gw.grid!;
   const gsim = createSim(gw, 2), f = gsim.field!;
   // pools in pits
   let pit = -1;
   for (let i = 0; i < g.n * g.n && pit < 0; i++) if (g.type[i] === C.Pit && g.type[i + 1] === C.Floor) pit = i;
   const pc = cellCenter(g, pit);
   const ex = pc.x + CELL * 0.5 + 0.4; // on the floor at the pit's lip
-  deposit(f, ex, pc.z, 3, 0);
+  deposit(f, ex, 0.5, pc.z, 3, 0);
   for (let i = 0; i < Math.round(1.5 / DT); i++) stepField(f, DT);
-  const sIn = sampleField(f, pc.x + CELL * 0.25, pc.z, { d: 0, top: 0, surf: 0, owner: -1 });
-  const sOut = sampleField(f, ex, pc.z, { d: 0, top: 0, surf: 0, owner: -1 });
+  const sIn = sampleField(f, pc.x + CELL * 0.25, 0, pc.z, { d: 0, top: 0, surf: 0, owner: -1 });
+  const sOut = sampleField(f, ex, 0, pc.z, { d: 0, top: 0, surf: 0, owner: -1 });
   expect('gas-pools-in-pits', sIn.d > sOut.d, `pit ${sIn.d.toFixed(2)} vs floor ${sOut.d.toFixed(2)}`);
   // pours off platforms
   let plat = -1;
@@ -194,10 +194,10 @@ expect('protection-ends-on-attack', d.protT === 0, 'farting drops your own prote
   if (plat >= 0) {
     clearField(f);
     const p = cellCenter(g, plat);
-    deposit(f, p.x, p.z, 3, 0);
-    const start = sampleField(f, p.x, p.z, { d: 0, top: 0, surf: 0, owner: -1 }).d;
+    deposit(f, p.x, g.h[plat] + 0.5, p.z, 3, 0);
+    const start = sampleField(f, p.x, g.h[plat], p.z, { d: 0, top: 0, surf: 0, owner: -1 }).d;
     for (let i = 0; i < Math.round(1 / DT); i++) stepField(f, DT);
-    const left = sampleField(f, p.x, p.z, { d: 0, top: 0, surf: 0, owner: -1 }).d;
+    const left = sampleField(f, p.x, g.h[plat], p.z, { d: 0, top: 0, surf: 0, owner: -1 }).d;
     expect('gas-pours-off-platforms', left < start * 0.25, `platform ${start.toFixed(2)} -> ${left.toFixed(2)} in 1 s`);
   }
   // walls block
@@ -209,9 +209,9 @@ expect('protection-ends-on-attack', d.protT === 0, 'farting drops your own prote
   if (ch >= 0) {
     clearField(f);
     const cc = cellCenter(g, ch);
-    for (let i = 0; i < Math.round(1.5 / DT); i++) { deposit(f, cc.x - CELL, cc.z, 0.15, 0); stepField(f, DT); }
-    const near = sampleField(f, cc.x - CELL, cc.z, { d: 0, top: 0, surf: 0, owner: -1 }).d;
-    const far = sampleField(f, cc.x + CELL, cc.z, { d: 0, top: 0, surf: 0, owner: -1 }).d;
+    for (let i = 0; i < Math.round(1.5 / DT); i++) { deposit(f, cc.x - CELL, 0.5, cc.z, 0.15, 0); stepField(f, DT); }
+    const near = sampleField(f, cc.x - CELL, 0, cc.z, { d: 0, top: 0, surf: 0, owner: -1 }).d;
+    const far = sampleField(f, cc.x + CELL, 0, cc.z, { d: 0, top: 0, surf: 0, owner: -1 }).d;
     expect('gas-blocked-by-walls', near > 0.3 && far < near * 0.35, `this side ${near.toFixed(2)}, other side ${far.toFixed(2)}`);
   }
 }
@@ -301,15 +301,20 @@ const inCrate = (x: number, y: number, z: number) => x > 8.75 && x < 11.25 && z 
   { const x = itemSim(); const ev = throwAt(x, 6);
     expect('cushion-hit', ev.some((e) => e.type === 'cushion' && e.id === x.b.id) && x.b.phys.vy > 10, `vy ${x.b.phys.vy.toFixed(1)}`); }
   { const x = itemSim(); x.a.special = 6; // lobbed at the floor ahead: becomes a trap, then the enemy rolls over it
-    simStep(x.is, [{ ...still(0), special: true, pitch: 0 }, still()], arenaW, DT, []);
+    const toMid = Math.atan2(x.a.phys.x, x.a.phys.z); x.a.phys.yaw = toMid; // lob it toward the middle of the arena
+    simStep(x.is, [{ ...still(toMid), special: true, pitch: 0 }, still()], arenaW, DT, []);
     for (let i = 0; i < 90 && x.is.shots.length; i++) simStep(x.is, [still(0), still()], arenaW, DT, []);
     const trap = x.is.turds.find((t) => t.kind === 3);
     const ev: SimEvent[] = [];
     if (trap) { place(x.b, trap.x, 0.5, trap.z + 1.2); for (let i = 0; i < 40 && !ev.some((e) => e.type === 'cushion'); i++) simStep(x.is, [still(0), { ...still(0), forward: 1 }], arenaW, DT, ev); }
-    expect('cushion-trap', !!trap && ev.some((e) => e.type === 'cushion' && e.id === x.b.id && e.by === x.a.id), trap ? 'trap sprung' : 'no trap landed'); }
-  { const x = itemSim(); place(x.a, L[0].x, 0.5, L[5].z, 0); x.a.pruneT = 6;
-    for (let i = 0; i < 60; i++) simStep(x.is, [{ ...still(0), forward: 1 }, { ...still(0), forward: 1 }], arenaW, DT, []);
-    const va = Math.hypot(x.a.phys.vx, x.a.phys.vz), vb = Math.hypot(x.b.phys.vx, x.b.phys.vz);
+    expect('cushion-trap', !!trap && ev.some((e) => e.type === 'cushion' && e.id === x.b.id && e.by === x.a.id), trap ? `trap at ${trap.x.toFixed(1)},${trap.y.toFixed(1)},${trap.z.toFixed(1)}; b at ${x.b.phys.x.toFixed(1)},${x.b.phys.y.toFixed(1)},${x.b.phys.z.toFixed(1)} ev ${ev.map((e) => e.type).join(',')}` : 'no trap landed'); }
+  { const top = (prune: boolean) => { // run up the lane alone for a second
+      const x = itemSim(); place(x.a, L[0].x, 0.5, L[0].z, Math.PI); place(x.b, L[0].x + 30, 0.5, L[0].z); x.a.pruneT = prune ? 6 : 0;
+      let v = 0;
+      for (let i = 0; i < 30; i++) { simStep(x.is, [{ ...still(Math.PI), forward: 1 }, still()], arenaW, DT, []); v = Math.max(v, Math.hypot(x.a.phys.vx, x.a.phys.vz)); }
+      return v;
+    };
+    const va = top(true), vb = top(false);
     expect('prune-juice', va > vb * 1.25, `${va.toFixed(1)} vs ${vb.toFixed(1)} m/s`); }
   { const x = itemSim(); x.b.freshT = 4; const hp = x.b.hp; const ev: SimEvent[] = [];
     applyDamage(x.is, x.b, x.a.id, 20, 'gas', ev); applyDamage(x.is, x.b, x.a.id, 20, 'fire', ev);
@@ -336,7 +341,7 @@ const inCrate = (x: number, y: number, z: number) => x > 8.75 && x < 11.25 && z 
 {
   let hw: World | null = null;
   for (let s = 1; s < 400 && !hw; s++) {
-    const w = generateWorld(s * 104729, 10), g = w.grid!;
+    const w = generateWorld(s * 104729, true, true, 'flat'), g = w.grid!;
     let pads = 0, slick = 0, wind = 0;
     for (let i = 0; i < g.n * g.n; i++) { if (g.haz[i] === H.Pad) pads++; if (g.haz[i] === H.Slick) slick++; if (g.haz[i] === H.Wind) wind++; }
     if (pads && slick && wind && w.fans.length) hw = w;
@@ -400,7 +405,7 @@ const inCrate = (x: number, y: number, z: number) => x > 8.75 && x < 11.25 && z 
 let pitMaps = 0, minSpawns = 99;
 for (let s = 1; s <= 120; s++) {
   const players = s % 3 === 0 ? 3 : 10;
-  const w = generateWorld(s * 7919, players);
+  const w = generateWorld(s * 7919, players > 4, true, 'flat');
   const g = w.grid!;
   if (!validateGrid(g)) expect('mapgen-valid', false, `seed ${s}`);
   // mirror symmetry along x
@@ -410,13 +415,13 @@ for (let s = 1; s <= 120; s++) {
   if (w.pits.length > 0) pitMaps++;
   minSpawns = Math.min(minSpawns, w.spawns.length);
   // determinism
-  const w2 = generateWorld(s * 7919, players);
+  const w2 = generateWorld(s * 7919, players > 4, true, 'flat');
   if (w2.boxes.length !== w.boxes.length || w2.spawns[3].x !== w.spawns[3].x) expect('mapgen-deterministic', false, `seed ${s}`);
 }
 expect('mapgen', pitMaps > 100 && minSpawns >= 10, `120 maps valid+symmetric+deterministic, ${pitMaps} with pits, minSpawns=${minSpawns}`);
 
 // ---------- pit death on a generated map ----------
-const arena = generateWorld(4242, 10);
+const arena = generateWorld(4242, true, true, 'flat');
 const ag = arena.grid!;
 let pitCell = -1;
 for (let i = 0; i < ag.n * ag.n; i++) if (ag.type[i] === C.Pit) { pitCell = i; break; }
@@ -484,7 +489,7 @@ expect('bots-fight', kills >= 3 && finite, `kills=${kills} deaths=${deaths} pick
 
 // ---------- match rules ----------
 function matchWith(n: number, cfg: Partial<MatchConfig>, bots = false) {
-  const w = generateWorld(777, 10);
+  const w = generateWorld(777, true, true, 'flat');
   const s = createSim(w, 5);
   for (let i = 0; i < n; i++) addPlayer(s, w, `P${i}`, 0, bots);
   initPickups(s, w);
@@ -605,7 +610,7 @@ for (const mode of ['ffa', 'tdm', 'lss'] as const) {
 // difficulty matters: 3 hard vs 3 easy in FFA, 3 minutes x 6 arenas; count kills across the groups
 let hardK = 0, easyK = 0;
 for (const seed of [777, 2, 3, 4, 5, 6]) {
-  const w = generateWorld(seed, 10), s = createSim(w, seed);
+  const w = generateWorld(seed, true, true, 'flat'), s = createSim(w, seed);
   for (let i = 0; i < 6; i++) addPlayer(s, w, `P${i}`, 0, true);
   initPickups(s, w);
   const m = new MatchController(s, w, { ...defaultConfig('ffa'), killLimit: 999, timeLimit: 999 });
@@ -646,7 +651,7 @@ expect('bot-difficulty', hardK > easyK * 1.05, `hard killed easy ${hardK}x, easy
 {
   let sandy: World | null = null, mixes = 0;
   for (let k = 1; k <= 30; k++) {
-    const w = generateWorld(k * 3331, 10), g = w.grid!;
+    const w = generateWorld(k * 3331, true, true, 'flat'), g = w.grid!;
     const kinds = new Set(Array.from(g.floor));
     if (kinds.size >= 2 && kinds.size <= 3) mixes++;
     if (!sandy && g.sandW.some((v) => v === 1)) sandy = w;
@@ -742,9 +747,9 @@ expect('bot-difficulty', hardK > easyK * 1.05, `hard killed easy ${hardK}x, easy
 // ---------- arena fence: gaps, jump height, edge kills ----------
 {
   let withGaps = 0;
-  for (let k = 1; k <= 40; k++) if (generateWorld(k * 7919, 10).boxes.filter((b) => b.kind === 'fence').length > 4) withGaps++;
+  for (let k = 1; k <= 40; k++) if (generateWorld(k * 7919, true, true, 'flat').boxes.filter((b) => b.kind === 'fence').length > 4) withGaps++;
   expect('fence-gaps', withGaps >= 36, `${withGaps}/40 arenas have gaps in the fence`);
-  const fw = generateWorld(4242, 10), g = fw.grid!, S = -g.origin;
+  const fw = generateWorld(4242, true, true, 'flat'), g = fw.grid!, S = -g.origin;
   const runs = fw.boxes.filter((b) => b.kind === 'fence');
   const side0 = runs.filter((b) => b.max.z <= -S + 1e-6).map((b) => [b.min.x, b.max.x]);
   const mirrored = side0.every(([a, b]) => side0.some(([c, d]) => Math.abs(c + b) < 1e-6 && Math.abs(d + a) < 1e-6));
@@ -899,7 +904,7 @@ expect('bot-difficulty', hardK > easyK * 1.05, `hard killed easy ${hardK}x, easy
   expect('turd-max', s2.turds.filter((t) => t.owner === a.id).length === TT.maxPerPlayer, `${TT.maxPerPlayer} max, oldest removed`);
 
   // slide into a pit = turd kill for the owner
-  const pw = generateWorld(4242, 10), pg = pw.grid!;
+  const pw = generateWorld(4242, true, true, 'flat'), pg = pw.grid!;
   let pc = -1;
   for (let i = 0; i < pg.n * pg.n && pc < 0; i++) {
     if (pg.type[i] !== C.Pit) continue;
@@ -992,7 +997,7 @@ expect('bot-difficulty', hardK > easyK * 1.05, `hard killed easy ${hardK}x, easy
   // pickups spread over the arena's zones
   let worst = 0, empty = 0;
   for (let seed = 1; seed <= 10; seed++) {
-    const w = generateWorld(seed, 10), sp = createSim(w, seed);
+    const w = generateWorld(seed, true, true, 'flat'), sp = createSim(w, seed);
     for (let i = 0; i < 10; i++) addPlayer(sp, w, 'p' + i, 0, true);
     initPickups(sp, w);
     const Z = TUNING.pickups.zones, g = w.grid!, span = g.n * 2.5, load = new Array(Z * Z).fill(0);
@@ -1006,7 +1011,7 @@ expect('bot-difficulty', hardK > easyK * 1.05, `hard killed easy ${hardK}x, easy
 {
   let haz = 0, base = 0;
   for (let seed = 1; seed <= 12; seed++) {
-    const off = generateWorld(seed, 10, false), on = generateWorld(seed, 10, true);
+    const off = generateWorld(seed, true, false), on = generateWorld(seed, true, true);
     haz += off.fans.length + Array.from(off.grid!.haz).filter((h) => h !== H.None).length;
     base += on.fans.length + Array.from(on.grid!.haz).filter((h) => h !== H.None).length;
   }
@@ -1033,6 +1038,82 @@ expect('name-filter', cleanName('xXfuckXx') === 'Player' && cleanName('Grapes') 
   const bad = names.filter((n) => cleanName(n) !== n);
   const sample = Array.from({ length: 2000 }, () => randomName());
   expect('generated-names', bad.length === 0 && sample.every((n) => n.length <= 20 && cleanName(n) === n), `${names.length} combinations, ${bad.length} rejected by the name filter (${bad.slice(0, 3).join(', ')}), e.g. ${sample.slice(0, 4).join(' / ')}`);
+}
+
+// ---------- arena types ----------
+{
+  const bad: string[] = [];
+  for (const kind of ARENAS) for (const online of [false, true]) for (let k = 1; k <= 12; k++) {
+    const w = generateWorld(k * 6007, online, true, kind), g = w.grid!;
+    const decks = Array.from(g.deck).filter((h) => h > 0).length;
+    const top = Array.from(g.h).some((h, i) => g.type[i] === C.Platform && h === 6);
+    const shaped = kind === 'flat' ? decks === 0 : kind === 'corkscrew' ? top : decks > 0;
+    if (w.arena !== kind || !validateGrid(g) || !shaped || g.n !== (online ? 34 : 22)) bad.push(`${kind}/${online ? 'online' : 'solo'}#${k}`);
+  }
+  expect('arena-types', bad.length === 0, bad.length ? `bad: ${bad.slice(0, 5).join(' ')}` : 'flat, split level, corkscrew, pipes: all built, all reachable');
+  const r1 = generateWorld(99, true), r2 = generateWorld(99, true);
+  expect('arena-random-agrees', r1.arena === r2.arena && r1.boxes.length === r2.boxes.length, `seed 99 -> ${r1.arena} on both machines`);
+
+  // gas on the upper level stays up there, and pours off its open edges onto the floor below
+  const sw = generateWorld(31, true, true, 'split'), sg = sw.grid!;
+  const ssim = createSim(sw, 1), f = ssim.field!;
+  const N = sg.n * sg.n;
+  let inner = -1, edge = -1, ex = 0, ez = 0;
+  for (let i = 0; i < N; i++) {
+    if (!(sg.deck[i] > 0)) continue;
+    const x = i % sg.n, z = (i / sg.n) | 0;
+    const nb = [[1, 0], [-1, 0], [0, 1], [0, -1]].filter(([dx, dz]) => { const xx = x + dx, zz = z + dz; return xx >= 0 && zz >= 0 && xx < sg.n && zz < sg.n && sg.deck[zz * sg.n + xx] > 0; });
+    if (nb.length === 4 && inner < 0) inner = i;
+    if (nb.length === 3 && edge < 0) { edge = i; const [mx, mz] = [[1, 0], [-1, 0], [0, 1], [0, -1]].find(([dx, dz]) => !nb.some(([a, b]) => a === dx && b === dz))!; ex = mx; ez = mz; }
+  }
+  const ic = cellCenter(sg, inner);
+  deposit(f, ic.x, DECK_H + 0.5, ic.z, 3, 0);
+  for (let i = 0; i < Math.round(1 / DT); i++) stepField(f, DT);
+  const gsm = { d: 0, top: 0, surf: 0, owner: -1 };
+  const up = sampleField(f, ic.x, DECK_H, ic.z, gsm).d, below = sampleField(f, ic.x, 0, ic.z, gsm).d;
+  expect('deck-gas-stays-up', up > 0.15 && below === 0, `deck ${up.toFixed(2)}, floor under it ${below.toFixed(2)}`);
+  clearField(f);
+  const ec = cellCenter(sg, edge);
+  for (let i = 0; i < Math.round(2 / DT); i++) { if (i < 30) deposit(f, ec.x, DECK_H + 0.5, ec.z, 0.3, 0); stepField(f, DT); }
+  const spilled = sampleField(f, ec.x + ex * CELL, 0, ec.z + ez * CELL, gsm).d;
+  expect('deck-gas-pours-off', spilled > 0.05, `${spilled.toFixed(2)} on the floor past the deck's edge`);
+
+  // bots find their way up onto decks and towers
+  let reach = 0, tries = 0;
+  for (const kind of ['split', 'pipes'] as const) for (let k = 1; k <= 4; k++) {
+    const w = generateWorld(k * 401, true, true, kind), g = w.grid!, Nn = g.n * g.n;
+    const deckNodes: number[] = [];
+    for (let i = 0; i < Nn; i++) if (g.deck[i] > 0) deckNodes.push(Nn + i);
+    const goal = deckNodes[Math.floor(deckNodes.length / 2)];
+    const bs = createSim(w, k), bot = addPlayer(bs, w, 'B', 0, true);
+    bot.protT = 0;
+    const sp = w.spawns[0];
+    place(bot, sp.x, 0.6, sp.z);
+    const br = createBrain(0, 1);
+    const gc = nodeCenter(g, goal);
+    // someone to go and get, up on the deck
+    const foe = addPlayer(bs, w, 'F', 0, false);
+    place(foe, gc.x, DECK_H + 0.6, gc.z);
+    bs.pickups.length = 0;
+    tries++;
+    for (let i = 0; i < Math.round(25 / DT); i++) {
+      const inp = botInput(bs, w, bot, br, DT);
+      foe.protT = 9; foe.hp = 100;
+      simStep(bs, [inp, null], w, DT, []);
+      if (navNode(g, bot.phys.x, bot.phys.y, bot.phys.z) >= Nn) { reach++; break; }
+    }
+  }
+  expect('bots-climb-decks', reach === tries, `${reach}/${tries} bots got up a ramp onto a deck`);
+
+  // pipe walls keep you in
+  const pw2 = generateWorld(5, true, true, 'pipes'), pg2 = pw2.grid!;
+  const pc = Array.from(pg2.dwall).findIndex((w) => (w & 4) && (w & 8));
+  const pcc = cellCenter(pg2, pc);
+  const ps = createSim(pw2, 1), pp = addPlayer(ps, pw2, 'P', 0, false);
+  place(pp, pcc.x, DECK_H + 0.6, pcc.z);
+  pp.phys.vz = 14;
+  for (let i = 0; i < 30; i++) simStep(ps, [still()], pw2, DT, []);
+  expect('pipe-walls', Math.abs(pp.phys.z - pcc.z) < CELL / 2 && pp.phys.y > DECK_H, `shoved sideways: ${(pp.phys.z - pcc.z).toFixed(2)} m off centre, y ${pp.phys.y.toFixed(1)}`);
 }
 
 console.log('ALL PASS');

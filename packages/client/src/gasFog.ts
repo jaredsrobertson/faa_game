@@ -15,7 +15,7 @@ import type { SimPlayer } from '../../shared/src/sim';
 import type { Quality } from './settings';
 
 const G = TUNING.gas;
-const SURF_OFS = 2, SURF_RANGE = 8; // surf packed as (surf + 2) / 8
+const SURF_OFS = 2, SURF_RANGE = 10; // surf packed as (surf + 2) / 10 (deck layer: 0 = no deck)
 const MAX_ALPHA = 0.8;              // never fully hide a sphere
 
 // colors (linear-ish, the fog is unlit): toxic yellow-green, brighter at the surface
@@ -64,15 +64,29 @@ uniform sampler2D tField;     // r density/maxD, g (surf+2)/8, b own|red weight,
 uniform sampler3D tNoise;
 uniform vec2 uFieldOrigin;    // world x/z of the field's min corner
 uniform float uFieldSize;     // world size of the field (n * cell)
+uniform float uLayers;        // 1, or 2: the deck layer sits above the ground layer in the texture
+uniform float uFieldN;        // cells per side
 uniform float uTime;
 uniform float uMaxD;
 uniform float uThick;
 uniform int uTeams;           // 0 FFA (b = own gas), 1 TDM (b = red, a = blue)
 uniform vec3 uEdge, uCore, uDeep, uOwn, uRed, uBlue;
 
-vec4 fieldAt(vec2 xz) {
-  return texture2D(tField, (xz - uFieldOrigin) / uFieldSize);
+vec4 layerAt(vec2 xz, float layer) {
+  vec2 uv = (xz - uFieldOrigin) / uFieldSize;
+  uv.y = (clamp(uv.y, 0.5 / uFieldN, 1.0 - 0.5 / uFieldN) + layer) / uLayers; // never blend across the seam
+  return texture2D(tField, uv);
 }
+// the gas at a point: the deck's if there is a deck here and the point is up on it
+vec4 fieldAtY(vec2 xz, float y) {
+  vec4 f = layerAt(xz, 0.0);
+  if (uLayers > 1.5) {
+    vec4 u = layerAt(xz, 1.0);
+    if (u.g > 0.02 && y > u.g * ${SURF_RANGE.toFixed(1)} - ${SURF_OFS.toFixed(1)} - 0.35) return u;
+  }
+  return f;
+}
+vec4 fieldAt(vec2 xz) { return layerAt(xz, 0.0); }
 float gasTop(vec4 f, out float surf, out float d) {
   d = f.r * uMaxD;
   surf = f.g * ${SURF_RANGE.toFixed(1)} - ${SURF_OFS.toFixed(1)};
@@ -149,7 +163,7 @@ void main() {
   for (int i = 0; i < 48; i++) {
     if (i >= uSteps || A > 0.97) break;
     vec3 p = ro + rd * t;
-    vec4 f = fieldAt(p.xz);
+    vec4 f = fieldAtY(p.xz, p.y);
     if (f.r > 0.004) {
       float surf, d;
       float top = gasTop(f, surf, d);
@@ -243,9 +257,10 @@ ${FIELD_GLSL}
 varying vec3 vW;
 varying vec4 vF;
 varying float vD;
+uniform float uSheetLayer;
 void main() {
   vec3 w = (modelMatrix * vec4(position, 1.0)).xyz;
-  vec4 f = fieldAt(w.xz);
+  vec4 f = layerAt(w.xz, uSheetLayer);
   float surf, d;
   float top = gasTop(f, surf, d);
   w.y = top - 0.15;
@@ -280,6 +295,8 @@ export class GasFog {
     tNoise: { value: this.noise as THREE.Texture },
     uFieldOrigin: { value: new THREE.Vector2() },
     uFieldSize: { value: 1 },
+    uLayers: { value: 1 },
+    uFieldN: { value: 1 },
     uTime: { value: 0 },
     uMaxD: { value: G.maxDensity },
     uThick: { value: G.thickness },
@@ -300,8 +317,9 @@ export class GasFog {
   private hasGas = false;
 
   // low path
-  private sheet: THREE.Mesh | null = null;
-  private sheetMat: THREE.ShaderMaterial;
+  private sheets: THREE.Mesh[] = [];
+  private sheetMats: THREE.ShaderMaterial[];
+  private layers = 1;
 
   constructor(private renderer: THREE.WebGLRenderer, private scene: THREE.Scene) {
     this.fogMat = new THREE.ShaderMaterial({
@@ -323,10 +341,10 @@ export class GasFog {
     this.quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.fogMat);
     this.quad.frustumCulled = false;
     this.quadScene.add(this.quad);
-    this.sheetMat = new THREE.ShaderMaterial({
-      vertexShader: SHEET_VS, fragmentShader: SHEET_FS, uniforms: this.uniforms,
+    this.sheetMats = [0, 1].map((layer) => new THREE.ShaderMaterial({
+      vertexShader: SHEET_VS, fragmentShader: SHEET_FS, uniforms: { ...this.uniforms, uSheetLayer: { value: layer } },
       transparent: true, depthWrite: false, side: THREE.DoubleSide,
-    });
+    }));
   }
 
   retro = 2;  // 0 off, 1 light, 2 full: the CRT pass
@@ -336,11 +354,15 @@ export class GasFog {
   setField(f: GasField | null): void {
     this.fieldTex?.dispose();
     this.fieldTex = null;
-    if (this.sheet) { this.scene.remove(this.sheet); this.sheet.geometry.dispose(); this.sheet = null; }
+    for (const sh of this.sheets) { this.scene.remove(sh); sh.geometry.dispose(); }
+    this.sheets = [];
     if (!f) return;
     this.n = f.n;
-    this.fieldData = new Uint8Array(f.n * f.n * 4);
-    const tex = new THREE.DataTexture(this.fieldData, f.n, f.n, THREE.RGBAFormat);
+    this.layers = f.layers;
+    this.uniforms.uLayers.value = f.layers;
+    this.uniforms.uFieldN.value = f.n;
+    this.fieldData = new Uint8Array(f.n * f.n * f.layers * 4);
+    const tex = new THREE.DataTexture(this.fieldData, f.n, f.n * f.layers, THREE.RGBAFormat);
     tex.minFilter = tex.magFilter = THREE.LinearFilter;
     tex.wrapS = tex.wrapT = THREE.ClampToEdgeWrapping;
     tex.needsUpdate = true;
@@ -354,18 +376,22 @@ export class GasFog {
     const size = f.n * f.cell;
     const geo = new THREE.PlaneGeometry(size, size, f.n * 2, f.n * 2).rotateX(-Math.PI / 2);
     geo.translate(f.origin + size / 2, 0, f.origin + size / 2);
-    this.sheet = new THREE.Mesh(geo, this.sheetMat);
-    this.sheet.frustumCulled = false;
-    this.sheet.renderOrder = 3;
-    this.scene.add(this.sheet);
+    for (let l = 0; l < f.layers; l++) {
+      const sh = new THREE.Mesh(geo, this.sheetMats[l]);
+      sh.frustumCulled = false;
+      sh.renderOrder = 3;
+      this.scene.add(sh);
+      this.sheets.push(sh);
+    }
   }
 
   // copy densities + owner tint into the texture
   update(f: GasField | null, players: SimPlayer[], me: number, teams: boolean, time: number): void {
     this.uniforms.uTime.value = time;
     this.uniforms.uTeams.value = teams ? 1 : 0;
-    if (!f) { this.hasGas = false; if (this.sheet) this.sheet.visible = false; return; } // e.g. highlight reel
-    if (!this.fieldTex || f.n !== this.n) return;
+    if (!f) { this.hasGas = false; for (const sh of this.sheets) sh.visible = false; return; } // e.g. highlight reel
+    if (!this.fieldTex || f.n !== this.n || f.layers !== this.layers) return;
+    const N = f.n * f.n;
     const data = this.fieldData, inv = 255 / G.maxDensity;
     let any = false;
     for (let i = 0; i < f.d.length; i++) {
@@ -375,7 +401,7 @@ export class GasFog {
       if (d > 0) any = true;
       // walls count as floor height so gas never appears to climb onto them at cell edges
       const surf = f.solid[i] ? 0 : f.surf[i];
-      data[o + 1] = Math.round(Math.min(1, Math.max(0, (surf + SURF_OFS) / SURF_RANGE)) * 255);
+      data[o + 1] = i >= N && f.solid[i] ? 0 : Math.round(Math.min(1, Math.max(0, (surf + SURF_OFS) / SURF_RANGE)) * 255);
       let b = 0, a = 0;
       const ow = f.owner[i];
       if (d > 0 && ow >= 0) {
@@ -411,7 +437,7 @@ export class GasFog {
 
   render(cam: THREE.PerspectiveCamera): void {
     const r = this.renderer;
-    if (this.sheet) this.sheet.visible = !!this.fieldTex && this.quality === 'low';
+    for (const sh of this.sheets) sh.visible = !!this.fieldTex && this.quality === 'low';
     // low graphics without the retro look: straight to the screen
     if (this.quality === 'low' && this.retro === 0) { r.setRenderTarget(null); r.render(this.scene, cam); return; }
 

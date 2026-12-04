@@ -51,7 +51,18 @@ export interface Grid {
   floor: Uint8Array;   // FLOOR.* per cell
   sandW: Uint8Array;   // (n+1)^2 grid corners: 1 where all four cells around are open sand (lumps fade to flat elsewhere)
   sandPhase: number;   // per-arena offset of the lump pattern
+  // upper level: a slab floating over the ground cell (split level mezzanines, pipes). Ground keeps going underneath.
+  deck: Float32Array;  // walk height of the slab here, 0 = no deck
+  dwall: Uint8Array;   // deck edges with a wall (pipe sides): 1 +x, 2 -x, 4 +z, 8 -z
 }
+
+export type ArenaKind = 'flat' | 'split' | 'corkscrew' | 'pipes';
+export const ARENAS: ArenaKind[] = ['flat', 'split', 'corkscrew', 'pipes'];
+export type ArenaPick = ArenaKind | 'random';
+export const ARENA_NAMES: Record<ArenaPick, string> = { random: 'RANDOM', flat: 'FLAT', split: 'SPLIT LEVEL', corkscrew: 'CORKSCREW', pipes: 'PIPES' };
+export const DECK_H = 4.5;    // m: upper level walk height
+export const DECK_T = 0.5;    // m: slab thickness
+export const PIPE_WALL = 1.2; // m: pipe side walls above the deck
 
 export interface World {
   boxes: Box[];
@@ -62,6 +73,7 @@ export interface World {
   grid?: Grid;
   seed: number;
   theme: number;
+  arena: ArenaKind;
 }
 
 export function cellAt(g: Grid, wx: number, wz: number): number {
@@ -99,6 +111,40 @@ export function cellSurface(g: Grid, i: number): number {
   if (t === C.Pit) return -Infinity;
   return NaN;
 }
+
+// ---- navigation over both levels: node = cell (ground) or N + cell (deck) ----
+export const wallBit = (dx: number, dz: number) => (dx > 0 ? 1 : dx < 0 ? 2 : dz > 0 ? 4 : 8);
+
+// node under a sphere at (x, y, z): the deck if it's standing on (or over) one
+export function navNode(g: Grid, x: number, y: number, z: number): number {
+  const c = cellAtClamped(g, x, z);
+  return g.deck[c] > 0 && y > g.deck[c] - 0.6 ? g.n * g.n + c : c;
+}
+
+// walk height at a node's edge facing (dx,dz); NaN = can't leave that way
+function nodeEdge(g: Grid, node: number, dx: number, dz: number): number {
+  const N = g.n * g.n;
+  if (node < N) return edgeHeight(g, node, dx, dz);
+  const c = node - N;
+  return g.dwall[c] & wallBit(dx, dz) ? NaN : g.deck[c];
+}
+
+// The node reached by leaving `node` one cell in (dx,dz), or -1. Walks level, climbs <= 0.3 m, drops any height.
+export function navStep(g: Grid, node: number, dx: number, dz: number): number {
+  const n = g.n, N = n * n, c = node % N;
+  const x = (c % n) + dx, z = ((c / n) | 0) + dz;
+  if (x < 0 || z < 0 || x >= n || z >= n) return -1;
+  const ha = nodeEdge(g, node, dx, dz);
+  if (Number.isNaN(ha)) return -1;
+  const j = z * n + x;
+  const d = g.deck[j];
+  if (d > 0 && d <= ha + 0.3) return g.dwall[j] & wallBit(-dx, -dz) ? -1 : N + j; // onto the deck (level, or dropped onto it)
+  const hb = edgeHeight(g, j, -dx, -dz);
+  if (Number.isNaN(hb) || hb > ha + 0.3) return -1;
+  return j;
+}
+
+export const nodeCenter = (g: Grid, node: number) => cellCenter(g, node % (g.n * g.n));
 
 // Height of cell i's surface at its edge facing (dx,dz). NaN = can't cross that edge.
 export function edgeHeight(g: Grid, i: number, dx: number, dz: number): number {
@@ -222,5 +268,5 @@ export function sandboxWorld(): World {
     { minX: -16, maxX: -11, minZ: -24, maxZ: -20, y0: 0, y1: 3, axis: 'x', dir: -1 },
   ];
 
-  return { boxes, ramps, pits: [], fans: [], spawns: [{ x: 0, y: 1, z: 0 }], seed: 0, theme: 0 };
+  return { boxes, ramps, pits: [], fans: [], spawns: [{ x: 0, y: 1, z: 0 }], seed: 0, theme: 0, arena: 'flat' };
 }

@@ -2,7 +2,7 @@
 // Same code drives solo (browser) and online rooms (server).
 import { TUNING } from './tuning';
 import { spawnAll, resetStats, clearGas, type Sim, type SimEvent, type SimPlayer } from './sim';
-import { CELL, type World } from './world';
+import { ARENAS, CELL, type ArenaKind, type ArenaPick, type World } from './world';
 import { TEAM_NAMES } from './face';
 
 const MT = TUNING.match;
@@ -28,6 +28,7 @@ export interface MatchConfig {
   lowGravity: boolean; // mutator
   specials: boolean;   // ? boxes and special attacks
   hazards: boolean;    // fans, jump pads, slick floor (changes the arena)
+  arena: ArenaPick;    // arena type, or random (changes the arena)
 }
 
 export const MODE_DEFAULTS: Record<Mode, Pick<MatchConfig, 'killLimit' | 'timeLimit' | 'rounds'>> = {
@@ -37,7 +38,7 @@ export const MODE_DEFAULTS: Record<Mode, Pick<MatchConfig, 'killLimit' | 'timeLi
 };
 
 export function defaultConfig(mode: Mode = 'ffa', bots = 5): MatchConfig {
-  return { mode, ...MODE_DEFAULTS[mode], bots, difficulty: 1, maxPlayers: 10, lowGravity: false, specials: true, hazards: true };
+  return { mode, ...MODE_DEFAULTS[mode], bots, difficulty: 1, maxPlayers: 10, lowGravity: false, specials: true, hazards: true, arena: 'random' };
 }
 
 const clampInt = (v: unknown, lo: number, hi: number, d: number) => {
@@ -60,6 +61,7 @@ export function sanitizeConfig(raw: unknown, base: MatchConfig): MatchConfig {
     lowGravity: r.lowGravity === undefined ? !!def.lowGravity : !!r.lowGravity,
     specials: r.specials === undefined ? def.specials !== false : !!r.specials,
     hazards: r.hazards === undefined ? def.hazards !== false : !!r.hazards,
+    arena: r.arena === 'random' || ARENAS.includes(r.arena as ArenaKind) ? (r.arena as ArenaPick) : def.arena ?? 'random',
   };
 }
 

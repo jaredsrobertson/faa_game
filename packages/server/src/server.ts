@@ -9,7 +9,7 @@ import zlib from 'node:zlib';
 import { WebSocketServer, WebSocket, type RawData } from 'ws';
 import { TUNING } from '../../shared/src/tuning';
 import { generateWorld } from '../../shared/src/mapgen';
-import type { World } from '../../shared/src/world';
+import type { ArenaPick, World } from '../../shared/src/world';
 import {
   createSim, addPlayer, initPickups, resetWorld, simStep, resetSlot, removeFromPlay, clearOwned,
   type Sim, type SimEvent,
@@ -79,6 +79,7 @@ export class Room {
   private lastTurds = '';
   private hadShots = false;
   private hazards = true;
+  private arena: ArenaPick = 'random';
 
   constructor(
     readonly code: string,
@@ -89,7 +90,8 @@ export class Room {
   ) {
     this.seed = seed;
     this.hazards = config.hazards !== false;
-    this.world = generateWorld(seed, MAP_PLAYERS, this.hazards);
+    this.arena = config.arena ?? 'random';
+    this.world = generateWorld(seed, true, this.hazards, this.arena);
     this.sim = createSim(this.world, seed);
     this.match = new MatchController(this.sim, this.world, config);
     this.syncBots();
@@ -243,7 +245,7 @@ export class Room {
     this.lastTurds = '';
     return {
       t: 'welcome', code: this.code, you: id, token: this.slots[id].token,
-      seed: this.seed, mapPlayers: MAP_PLAYERS, hz: this.hazards, tick: this.tick,
+      seed: this.seed, hz: this.hazards, ar: this.arena, tick: this.tick,
       roster: this.roster(), room: this.info(), match: packMatch(this.match),
       results: this.match.phase === 'results' ? this.match.results : null,
       kinds: this.sim.pickups.map((pk) => pk.kind),
@@ -255,18 +257,20 @@ export class Room {
   configChanged(): void {
     this.match.applyMutators();
     if ((this.config.hazards !== false) !== this.hazards) this.newMap(this.seed); // same arena, with / without hazards
+    else if ((this.config.arena ?? 'random') !== this.arena) this.newMap(); // another arena type
   }
 
   // new arena: same players, same pickup list
   newMap(seed = (Math.random() * 1e9) | 0): void {
     this.seed = seed;
     this.hazards = this.config.hazards !== false;
-    this.world = generateWorld(seed, MAP_PLAYERS, this.hazards);
+    this.arena = this.config.arena ?? 'random';
+    this.world = generateWorld(seed, true, this.hazards, this.arena);
     this.match.world = this.world;
     resetWorld(this.sim, this.world);
     this.lastPickups = '';
     this.lastTurds = '';
-    this.broadcast(JSON.stringify({ t: 'map', seed, mapPlayers: MAP_PLAYERS, hz: this.hazards }));
+    this.broadcast(JSON.stringify({ t: 'map', seed, hz: this.hazards, ar: this.arena }));
   }
 
   startMatch(): void {

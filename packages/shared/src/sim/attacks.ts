@@ -189,7 +189,7 @@ export function fireMega(sim: Sim, p: SimPlayer, world: World, events: SimEvent[
       t.stunT = Math.max(t.stunT, M.stunTime + M.stunPerSpeed * kb);
       events.push({ type: 'launch', id: t.id, by: p.id });
     }
-    if (sim.field) depositDisc(sim.field, px, pz, TUNING.gas.megaCloudR, TUNING.gas.megaAmount * mul, p.id);
+    if (sim.field) depositDisc(sim.field, px, p.phys.y - 0.5, pz, TUNING.gas.megaCloudR, TUNING.gas.megaAmount * mul, p.id);
   }
 
   // self-launch: rocket-jump equivalent

@@ -2,6 +2,7 @@
 
 import { MODE_DEFAULTS, type Mode, type MatchConfig } from '../../../shared/src/match';
 import type { JoinMsg } from '../../../shared/src/protocol';
+import { ARENAS, ARENA_NAMES, type ArenaPick } from '../../../shared/src/world';
 import { SoloGame } from '../solo';
 import { NetGame, type SocketLike } from '../net';
 import { st } from './state';
@@ -50,6 +51,7 @@ export function configHtml(cfg: MatchConfig, o: { modes: string[]; sel: string; 
       </div>
       <div>
         <div class="label">arena</div>
+        ${stepper('arena', 'Arena', ARENA_NAMES[cfg.arena ?? 'random'])}
         ${toggle('specials', 'Special attacks', cfg.specials !== false)}
         ${toggle('hazards', 'Hazards <small>fans, pads, slick</small>', cfg.hazards !== false)}
         ${toggle('lowgrav', 'Low gravity', cfg.lowGravity)}
@@ -74,6 +76,11 @@ export function configPatch(cfg: MatchConfig, act: string, minBots: number): Par
     case 'lowgrav': return { lowGravity: !cfg.lowGravity };
     case 'specials': return { specials: cfg.specials === false };
     case 'hazards': return { hazards: cfg.hazards === false };
+    case 'arena': {
+      const picks: ArenaPick[] = ['random', ...ARENAS];
+      const k2 = picks.indexOf(cfg.arena ?? 'random');
+      return { arena: picks[(k2 + d + picks.length) % picks.length] };
+    }
   }
   return null;
 }
@@ -111,7 +118,7 @@ export function startSolo(): void {
 // the tutorial: a small quiet arena, one easy bot that starts out as a practice dummy
 export function startTutorial(): void {
   st.seed = (Math.random() * 1e9) | 0;
-  const cfg: MatchConfig = { ...solo, mode: 'ffa', bots: 1, difficulty: 0, hazards: false, specials: true, lowGravity: false };
+  const cfg: MatchConfig = { ...solo, mode: 'ffa', bots: 1, difficulty: 0, hazards: false, specials: true, lowGravity: false, arena: 'flat' };
   setSource(new SoloGame(st.seed, cfg, playerName(), creator.face, true, true));
   input.start();
 }

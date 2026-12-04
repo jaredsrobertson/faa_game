@@ -67,7 +67,7 @@ export function pickSpawn(sim: Sim, world: World, me: SimPlayer): V3 {
   let best = world.spawns[0], bestScore = -Infinity;
   const side = teamSide(me);
   for (const sp of world.spawns) {
-    const gassy = sim.field ? sampleField(sim.field, sp.x, sp.z, scratchSample).d > HP.spawnGasClear : false;
+    const gassy = sim.field ? sampleField(sim.field, sp.x, 0, sp.z, scratchSample).d > HP.spawnGasClear : false;
     let md = 1e9;
     for (const o of sim.players) {
       if (o === me || !o.alive || sameTeam(o, me)) continue;

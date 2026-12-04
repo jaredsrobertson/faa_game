@@ -272,7 +272,7 @@ function frame(now: number): void {
   if (me.alive && !replay) {
     if (input.camMode === 'first' && me.farting) vig = 0.45;
     if (s.field) {
-      const g = sampleField(s.field, me.phys.x, me.phys.z, gasSample);
+      const g = sampleField(s.field, me.phys.x, me.phys.y - 0.5, me.phys.z, gasSample);
       const o = g.owner >= 0 ? s.players[g.owner] : undefined;
       const friendly = !o || g.owner === s.me || (o.team >= 0 && o.team === me.team);
       if (!friendly && me.phys.y - TUNING.player.radius <= g.top) vig = Math.max(vig, Math.min(0.8, g.d * 0.6));

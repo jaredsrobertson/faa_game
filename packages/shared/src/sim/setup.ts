@@ -2,7 +2,7 @@
 
 import { TUNING } from '../tuning';
 import { createPlayer } from '../physics';
-import { C, H, CELL, cellCenter, type World } from '../world';
+import { C, H, CELL, nodeCenter, type World } from '../world';
 import { mulberry32 } from '../rng';
 import { createField, clearField } from '../gasfield';
 import { PICKUP_KINDS, SLIP_NONE, SPECIAL_NONE, type Pickup, type PickupKind, type Sim, type SimPlayer, SPECIAL_COUNT } from './types';
@@ -18,6 +18,7 @@ function pickupCellsOf(world: World): number[] {
     for (let i = 0; i < g.n * g.n; i++) {
       if ((g.type[i] === C.Floor || g.type[i] === C.Platform) && g.haz[i] === H.None) out.push(i);
     }
+    for (let i = 0; i < g.n * g.n; i++) if (g.deck[i] > 0) out.push(g.n * g.n + i); // up on the decks too
   }
   return out;
 }
@@ -138,7 +139,7 @@ export function placePickup(sim: Sim, world: World, pk: Pickup): boolean {
   const least = Math.min(...load);
   for (let tries = 0; tries < 60; tries++) {
     const c = cells[Math.floor(sim.rng() * cells.length)];
-    const p = cellCenter(g, c);
+    const p = nodeCenter(g, c);
     if (tries < 45 && load[zoneOf(p.x, p.z)] > least + (tries < 25 ? 0 : 1)) continue;
     let ok = true;
     for (const pl of sim.players) {
@@ -153,7 +154,8 @@ export function placePickup(sim: Sim, world: World, pk: Pickup): boolean {
     }
     if (!ok) continue;
     pk.x = p.x; pk.z = p.z;
-    pk.y = (g.type[c] === C.Platform ? g.h[c] : 0) + 0.55;
+    const N = g.n * g.n;
+    pk.y = (c >= N ? g.deck[c - N] : g.type[c] === C.Platform ? g.h[c] : 0) + 0.55;
     pk.active = true;
     return true;
   }

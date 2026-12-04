@@ -71,7 +71,7 @@ export class TitleScene {
   show(): void {
     if (this.active) return;
     this.active = true;
-    this.world = generateWorld((Math.random() * 1e9) | 0, 4, false); // no hazards: nothing to explain on the title screen
+    this.world = generateWorld((Math.random() * 1e9) | 0, false, false, 'flat'); // no hazards: nothing to explain on the title screen
     this.stage = findStage(this.world);
     // nothing may stand between the camera and the line-up: this arena is only scenery, so anything
     // inside the view corridor (line-up to behind the camera, plus the camera's sideways drift) is cleared away

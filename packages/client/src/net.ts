@@ -6,7 +6,7 @@
 // - Dropped connection: retries with the session token for the grace window.
 import { TUNING } from '../../shared/src/tuning';
 import { generateWorld } from '../../shared/src/mapgen';
-import type { World } from '../../shared/src/world';
+import type { ArenaPick, World } from '../../shared/src/world';
 import { decodeSnapshot, type Snapshot } from '../../shared/src/snapshot';
 import { createField, deposit, unpackField, type GasField } from '../../shared/src/gasfield';
 import {
@@ -177,7 +177,7 @@ export class NetGame implements GameSource {
         if (Number(m.n) === this.pingN) { const v = (this.now() - this.pingAt) / 1000; this.rtt = this.rtt ? this.rtt + (v - this.rtt) * 0.3 : v; }
         return;
       }
-      case 'map': return this.setWorld(Number(m.seed), Number(m.mapPlayers), m.hz !== false);
+      case 'map': return this.setWorld(Number(m.seed), m.hz !== false, String(m.ar ?? 'random') as ArenaPick);
       case 'chat': {
         const id = Number(m.id);
         this.chat.push({ id, name: id >= 0 ? this.players[id]?.name ?? '?' : '', text: String(m.text) });
@@ -193,11 +193,13 @@ export class NetGame implements GameSource {
   }
 
   private hazards = true;
-  private setWorld(seed: number, mapPlayers: number, hazards: boolean): void {
-    if (this.world && this.seed === seed && this.hazards === hazards) return;
+  private arena: ArenaPick = 'random';
+  private setWorld(seed: number, hazards: boolean, arena: ArenaPick): void {
+    if (this.world && this.seed === seed && this.hazards === hazards && this.arena === arena) return;
     this.seed = seed;
     this.hazards = hazards;
-    this.world = generateWorld(seed, mapPlayers, hazards);
+    this.arena = arena;
+    this.world = generateWorld(seed, true, hazards, arena);
     this.puffs.length = 0;
     this.puffQueue.length = 0;
     this.snaps.length = 0;
@@ -221,7 +223,7 @@ export class NetGame implements GameSource {
   }
 
   private onWelcome(m: Record<string, unknown>): void {
-    this.setWorld(Number(m.seed), Number(m.mapPlayers), m.hz !== false);
+    this.setWorld(Number(m.seed), m.hz !== false, String(m.ar ?? 'random') as ArenaPick);
     this.me = Number(m.you);
     this.code = String(m.code);
     this.token = String(m.token);
@@ -426,7 +428,7 @@ export class NetGame implements GameSource {
       }
       if (live) {
         const f = this.field;
-        stepPuffs(this.puffs, DT, this.world, f ? (pf) => deposit(f, pf.x, pf.z, pf.amount, pf.owner) : undefined);
+        stepPuffs(this.puffs, DT, this.world, f ? (pf) => deposit(f, pf.x, pf.y, pf.z, pf.amount, pf.owner) : undefined);
       }
       stepTurds(this.sim.turds, this.world, DT, this.gscale);
       for (const t of this.serverTurds) if (!t.landed) stepTurds([t], this.world, DT, this.gscale);

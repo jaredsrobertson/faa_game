@@ -4,7 +4,7 @@
 import type { PlayerInput } from './physics';
 import { sameTeam, type Sim, type SimPlayer, type PickupKind } from './sim';
 import { sampleField, type GasSample } from './gasfield';
-import { C, canStep, cellAtClamped, cellAt, cellCenter, type Grid, type World } from './world';
+import { C, cellAt, navNode, navStep, nodeCenter, type Grid, type World } from './world';
 
 // easy / normal / hard
 // turdMode: 0 random-ish, 1 enemy close behind, 2 tactical. avoid: chance to sidestep enemy turds.
@@ -43,16 +43,16 @@ export function createBrain(yaw: number, diff = 1): Brain {
 
 const DIRS = [[1, 0], [-1, 0], [0, 1], [0, -1]] as const;
 
-// A* on the nav grid (4-neighbor, honors ramps/drops). Returns cells after `from`.
+// A* over both levels (4-neighbor, honors ramps, drops, decks, pipe walls). Nodes: see navNode. Returns nodes after `from`.
 export function findPath(g: Grid, from: number, to: number): number[] {
   if (from < 0 || to < 0) return [];
   if (from === to) return [];
-  const n = g.n, N = n * n;
-  const gs = new Float32Array(N).fill(Infinity);
-  const came = new Int32Array(N).fill(-1);
-  const closed = new Uint8Array(N);
-  const tx = to % n, tz = (to / n) | 0;
-  const h = (i: number) => Math.abs((i % n) - tx) + Math.abs(((i / n) | 0) - tz);
+  const n = g.n, N = n * n, M = 2 * N;
+  const gs = new Float32Array(M).fill(Infinity);
+  const came = new Int32Array(M).fill(-1);
+  const closed = new Uint8Array(M);
+  const tc = to % N, tx = tc % n, tz = (tc / n) | 0;
+  const h = (i: number) => { const c = i % N; return Math.abs((c % n) - tx) + Math.abs(((c / n) | 0) - tz); };
   const open: number[] = [from];
   gs[from] = 0;
   while (open.length) {
@@ -67,12 +67,9 @@ export function findPath(g: Grid, from: number, to: number): number[] {
     if (cur === to) break;
     if (closed[cur]) continue;
     closed[cur] = 1;
-    const cx = cur % n, cz = (cur / n) | 0;
     for (const [dx, dz] of DIRS) {
-      const nx = cx + dx, nz = cz + dz;
-      if (nx < 0 || nz < 0 || nx >= n || nz >= n) continue;
-      const ni = nz * n + nx;
-      if (closed[ni] || !canStep(g, cur, ni, dx, dz)) continue;
+      const ni = navStep(g, cur, dx, dz);
+      if (ni < 0 || closed[ni]) continue;
       const ng = gs[cur] + 1;
       if (ng < gs[ni]) { gs[ni] = ng; came[ni] = cur; open.push(ni); }
     }
@@ -146,12 +143,12 @@ export function botInput(sim: Sim, world: World, me: SimPlayer, b: Brain, dt: nu
   const pk = b.pickup >= 0 ? sim.pickups[b.pickup] : null;
 
   // ---- goal ----
-  let gx = px, gz = pz, direct = false, moving = true;
+  let gx = px, gy = me.phys.y, gz = pz, direct = false, moving = true;
   const ringDanger = sim.ring > 0 && Math.hypot(px, pz) > sim.ring - 3;
   if (ringDanger) {
-    gx = 0; gz = 0; // get inside the stench ring first
+    gx = 0; gz = 0; gy = 0; // get inside the stench ring first
   } else if (pk && pk.active) {
-    gx = pk.x; gz = pk.z;
+    gx = pk.x; gz = pk.z; gy = pk.y;
   } else if (tgt) {
     const sameLevel = Math.abs(tgt.phys.y - me.phys.y) < 1.2;
     if (tDist < 7 && sameLevel) {
@@ -171,7 +168,7 @@ export function botInput(sim: Sim, world: World, me: SimPlayer, b: Brain, dt: nu
       direct = true;
     } else {
       b.hasRun = false;
-      gx = tgt.phys.x; gz = tgt.phys.z;
+      gx = tgt.phys.x; gz = tgt.phys.z; gy = tgt.phys.y;
     }
   } else {
     moving = false;
@@ -185,8 +182,8 @@ export function botInput(sim: Sim, world: World, me: SimPlayer, b: Brain, dt: nu
     if (blockedAhead(g, px + ux * 1.4, pz + uz * 1.4)) direct = false; // don't run into pits/cover
   }
   if (!direct && moving) {
-    const myCell = cellAtClamped(g, px, pz);
-    const goalCell = cellAtClamped(g, gx, gz);
+    const myCell = navNode(g, px, me.phys.y, pz);
+    const goalCell = navNode(g, gx, gy, gz);
     b.repathT -= dt;
     if (goalCell !== b.goalCell || b.repathT <= 0) {
       b.path = findPath(g, myCell, goalCell);
@@ -194,12 +191,12 @@ export function botInput(sim: Sim, world: World, me: SimPlayer, b: Brain, dt: nu
       b.repathT = 0.6;
     }
     while (b.path.length) {
-      const c = cellCenter(g, b.path[0]);
+      const c = nodeCenter(g, b.path[0]);
       if (b.path[0] === myCell || Math.hypot(c.x - px, c.z - pz) < 0.8) b.path.shift();
       else break;
     }
     if (b.path.length) {
-      const c = cellCenter(g, b.path[0]);
+      const c = nodeCenter(g, b.path[0]);
       dx = c.x - px; dz = c.z - pz;
       dist = Math.hypot(dx, dz);
     }
@@ -229,7 +226,7 @@ export function botInput(sim: Sim, world: World, me: SimPlayer, b: Brain, dt: nu
   else b.stuckT = 0;
   let jump = b.stuckT > 0.5;
   if (!jump && D.hopGas && me.phys.grounded && forward > 0.5 && sim.field) {
-    const s = sampleField(sim.field, px + fx * 1.8, pz + fz * 1.8, gs);
+    const s = sampleField(sim.field, px + fx * 1.8, me.phys.y - 0.5, pz + fz * 1.8, gs);
     const owner = s.owner >= 0 ? sim.players[s.owner] : undefined;
     if (s.d > 0.45 && s.owner !== me.id && !(owner && sameTeam(owner, me)) && s.top > me.phys.y - 0.5) jump = true;
   }

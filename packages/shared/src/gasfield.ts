@@ -3,14 +3,19 @@
 // platform edges, pools in pits and low ground, is blocked by walls, gets
 // pushed by fans, and slowly fades. Fresh puffs fly first, then settle in here.
 // Runs on the server (and in solo). Clients render the synced density.
+// Two layers where the arena has an upper level: index < N is the ground, N + cell is the deck
+// over that cell. Deck gas pours off the deck's open edges down onto the ground layer.
 import { TUNING } from './tuning';
-import { C, H, CELL, isSolidCell, cellSurface, type World } from './world';
+import { C, H, CELL, isSolidCell, cellSurface, wallBit, type World } from './world';
 
 const G = TUNING.gas;
 const SUB = Math.round(CELL / G.cell); // field cells per map cell along an axis (2)
 
 export interface GasField {
-  n: number;            // n x n cells
+  n: number;            // n x n cells per layer
+  layers: number;       // 1, or 2 with an upper level
+  deckH: Float32Array;  // per (ground) cell: deck walk height, 0 = none
+  walls: Uint8Array;    // per (ground) cell: deck edges with a pipe wall (wallBit)
   cell: number;         // m
   origin: number;       // world x/z of cell 0's min edge
   d: Float32Array;      // density
@@ -27,12 +32,13 @@ export function createField(world: World): GasField | null {
   const g = world.grid;
   if (!g) return null;
   const n = g.n * SUB, N = n * n;
+  const layers = g.deck.some((h) => h > 0) ? 2 : 1, M = N * layers;
   const f: GasField = {
-    n, cell: G.cell, origin: g.origin,
-    d: new Float32Array(N), owner: new Int8Array(N).fill(-1),
-    surf: new Float32Array(N), solid: new Uint8Array(N),
-    windX: new Int8Array(N), windZ: new Int8Array(N),
-    next: new Float32Array(N), active: 0,
+    n, layers, deckH: new Float32Array(N), walls: new Uint8Array(N), cell: G.cell, origin: g.origin,
+    d: new Float32Array(M), owner: new Int8Array(M).fill(-1),
+    surf: new Float32Array(M), solid: new Uint8Array(M),
+    windX: new Int8Array(M), windZ: new Int8Array(M),
+    next: new Float32Array(M), active: 0,
   };
   for (let z = 0; z < n; z++) {
     for (let x = 0; x < n; x++) {
@@ -43,6 +49,15 @@ export function createField(world: World): GasField | null {
       const s = cellSurface(g, gi);
       f.surf[i] = t === C.Pit ? G.pitFloor : Number.isFinite(s) ? s : 0;
       if (g.haz[gi] === H.Wind) { f.windX[i] = g.hdx[gi]; f.windZ[i] = g.hdz[gi]; }
+      const dh = g.deck[gi];
+      f.deckH[i] = dh;
+      if (layers > 1) {
+        f.solid[N + i] = dh > 0 ? 0 : 1;
+        f.surf[N + i] = dh;
+        // a field cell is half a map cell: only the half on that edge gets its wall
+        const sx = x % SUB, sz = z % SUB, w = g.dwall[gi];
+        f.walls[i] = (w & 1 && sx === SUB - 1 ? 1 : 0) | (w & 2 && sx === 0 ? 2 : 0) | (w & 4 && sz === SUB - 1 ? 4 : 0) | (w & 8 && sz === 0 ? 8 : 0);
+      }
     }
   }
   return f;
@@ -60,21 +75,29 @@ export function fieldIndex(f: GasField, x: number, z: number): number {
   return cz * f.n + cx;
 }
 
+// the layer cell at a point: the deck's if it's at (or above) deck level there
+export function fieldIndexAt(f: GasField, x: number, y: number, z: number): number {
+  const i = fieldIndex(f, x, z);
+  return i >= 0 && f.layers > 1 && f.deckH[i] > 0 && y > f.deckH[i] - 0.6 ? f.n * f.n + i : i;
+}
+
 export function fieldCenter(f: GasField, i: number): { x: number; z: number } {
+  i %= f.n * f.n;
   return { x: f.origin + ((i % f.n) + 0.5) * f.cell, z: f.origin + (((i / f.n) | 0) + 0.5) * f.cell };
 }
 
 // add gas at a world point (into the nearest open cell if it lands in a wall)
-export function deposit(f: GasField, x: number, z: number, amount: number, owner: number): void {
-  let i = fieldIndex(f, x, z);
+export function deposit(f: GasField, x: number, y: number, z: number, amount: number, owner: number): void {
+  let i = fieldIndexAt(f, x, y, z);
   if (i < 0) return;
   if (f.solid[i]) {
-    const cx = i % f.n, cz = (i / f.n) | 0;
+    const N = f.n * f.n, base = i >= N ? N : 0, c = i - base;
+    const cx = c % f.n, cz = (c / f.n) | 0;
     i = -1;
     for (const [dx, dz] of NB) {
       const nx = cx + dx, nz = cz + dz;
       if (nx < 0 || nz < 0 || nx >= f.n || nz >= f.n) continue;
-      const j = nz * f.n + nx;
+      const j = base + nz * f.n + nx;
       if (!f.solid[j]) { i = j; break; }
     }
     if (i < 0) return;
@@ -85,7 +108,8 @@ export function deposit(f: GasField, x: number, z: number, amount: number, owner
 }
 
 // gas in a disc (mega cloud)
-export function depositDisc(f: GasField, x: number, z: number, r: number, amount: number, owner: number): void {
+export function depositDisc(f: GasField, x: number, y: number, z: number, r: number, amount: number, owner: number): void {
+  const N = f.n * f.n;
   const r2 = r * r;
   for (let cz = 0; cz < f.n; cz++) {
     const wz = f.origin + (cz + 0.5) * f.cell;
@@ -94,7 +118,8 @@ export function depositDisc(f: GasField, x: number, z: number, r: number, amount
       const wx = f.origin + (cx + 0.5) * f.cell;
       const dx = wx - x, dz = wz - z;
       if (dx * dx + dz * dz > r2) continue;
-      const i = cz * f.n + cx;
+      let i = cz * f.n + cx;
+      if (f.layers > 1 && f.deckH[i] > 0 && y > f.deckH[i] - 0.6) i += N; // on the deck
       if (f.solid[i]) continue;
       const k = 1 - Math.sqrt(dx * dx + dz * dz) / r * 0.5;
       const before = f.d[i];
@@ -108,7 +133,7 @@ const NB = [[1, 0], [-1, 0], [0, 1], [0, -1]] as const;
 
 // gscale: low gravity makes gas sink and spread more lazily
 export function stepField(f: GasField, dt: number, gscale = 1): void {
-  const n = f.n, d = f.d, next = f.next;
+  const n = f.n, N = n * n, M = N * f.layers, d = f.d, next = f.next;
   const decay = Math.exp(-dt / G.decay);
   const g = 0.4 + 0.6 * gscale;
   const pourK = Math.min(0.24, G.pour * dt * g);
@@ -116,17 +141,24 @@ export function stepField(f: GasField, dt: number, gscale = 1): void {
   const fanK = Math.min(0.5, G.fanPush * dt);
   next.set(d);
   let active = 0;
-  for (let i = 0; i < n * n; i++) {
+  for (let i = 0; i < M; i++) {
     const di = d[i];
     if (di < G.minDensity * 0.1) continue;
     active++;
-    const cx = i % n, cz = (i / n) | 0;
+    const up = i >= N, c = up ? i - N : i;
+    const cx = c % n, cz = (c / n) | 0;
     const li = f.surf[i] + di * G.thickness;
     // downhill / level-out flow to each open neighbor (explicit, flux capped per neighbor)
     for (const [dx, dz] of NB) {
       const nx = cx + dx, nz = cz + dz;
       if (nx < 0 || nz < 0 || nx >= n || nz >= n) continue;
-      const j = nz * n + nx;
+      const cj = nz * n + nx;
+      let j = cj;
+      if (up) {
+        if (f.walls[c] & wallBit(dx, dz)) continue;
+        if (f.deckH[cj] > 0) { if (f.walls[cj] & wallBit(-dx, -dz)) continue; j = N + cj; } // along the deck
+        // else: off the edge, down onto the ground layer
+      } else if (f.layers > 1 && f.deckH[cj] > 0 && Math.abs(f.deckH[cj] - f.surf[i]) < 0.5) j = N + cj; // tower top onto a pipe
       if (f.solid[j]) continue;
       const lj = f.surf[j] + d[j] * G.thickness;
       if (li <= lj) continue;
@@ -139,7 +171,7 @@ export function stepField(f: GasField, dt: number, gscale = 1): void {
       next[j] += amt;
       if (amt > d[j] * 0.5) f.owner[j] = f.owner[i];
     }
-    // fans blow gas onward
+    // fans blow gas onward (on the ground)
     const wx = f.windX[i], wz = f.windZ[i];
     if (wx || wz) {
       const nx = cx + wx, nz = cz + wz;
@@ -154,7 +186,7 @@ export function stepField(f: GasField, dt: number, gscale = 1): void {
       }
     }
   }
-  for (let i = 0; i < n * n; i++) {
+  for (let i = 0; i < M; i++) {
     let v = next[i] * decay;
     if (v < G.minDensity * 0.1) { v = 0; f.owner[i] = -1; }
     d[i] = Math.min(G.maxDensity, v);
@@ -164,8 +196,9 @@ export function stepField(f: GasField, dt: number, gscale = 1): void {
 
 export interface GasSample { d: number; top: number; surf: number; owner: number; }
 
-export function sampleField(f: GasField, x: number, z: number, out: GasSample): GasSample {
-  const i = fieldIndex(f, x, z);
+// y: where the asker is (picks the deck layer over the ground under it)
+export function sampleField(f: GasField, x: number, y: number, z: number, out: GasSample): GasSample {
+  const i = fieldIndexAt(f, x, y, z);
   if (i < 0 || f.solid[i]) { out.d = 0; out.top = -Infinity; out.surf = 0; out.owner = -1; return out; }
   out.d = f.d[i];
   out.surf = f.surf[i];

@@ -32,8 +32,7 @@ export class SoloGame implements GameSource {
   // free: no match — just the arena (and any bots), forever. tutorial: free play driven by app/tutorial.ts
   constructor(readonly seed: number, readonly config: MatchConfig, name: string, face: Face, readonly free = false, readonly tutorial = false) {
     this.frozenBots = tutorial;
-    const n = config.bots + 1;
-    this.world = generateWorld(seed, n, config.hazards !== false);
+    this.world = generateWorld(seed, false, config.hazards !== false, config.arena ?? 'random');
     this.sim = createSim(this.world, seed);
     this.faces = [face];
     addPlayer(this.sim, this.world, name, faceColor(face), false);

@@ -141,6 +141,7 @@ export function stepPlayer(s: PlayerState, inp: PlayerInput, world: World, dt: n
   if (g) {
     const c = cellAt(g, s.x, s.z);
     if (c >= 0) { haz = g.haz[c]; hdx = g.hdx[c]; hdz = g.hdz[c]; surf = cellSurface(g, c); }
+    if (haz !== H.None && haz !== H.Wind && s.y - P.radius > surf + 0.6) haz = 0; // up on a deck over it
   }
 
   // ---- desired horizontal velocity (facing-relative) ----
