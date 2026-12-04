@@ -19,6 +19,7 @@ import { showReel, updateHud } from './app/hud';
 import { lobbyFrame, renderLobby, renderResults } from './app/lobby';
 import { currentPanel, netAlive, netOf, refreshMenu, shownPanel } from './app/menus';
 import { bodyColor, ensureBuilt, meshes, pickupMeshes, setSource, src, worldView } from './app/session';
+import { debugFrame } from './app/debug';
 import { NOBODY, adaptResolution, announcer, audio, cam, codeEl, creator, fx, gas, gasFog, input, killcam, popups, renderer, ringMesh, scene, settings, title, turdMeshes } from './app/stage';
 
 let reelField: GasField | null = null; // settled gas as recorded, shown during the reel
@@ -58,8 +59,9 @@ function frame(now: number): void {
   requestAnimationFrame(frame);
   let dt = (now - last) / 1000;
   last = now;
+  if (document.visibilityState === 'visible') adaptResolution(dt); // (unclamped: it tells a slow frame from a pause)
+  debugFrame(dt, src);
   if (dt > 0.1) dt = 0.1;
-  if (document.visibilityState === 'visible') adaptResolution(dt);
   st.dt = dt;
   clock += dt;
   st.clock = clock;

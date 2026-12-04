@@ -2,20 +2,23 @@ import * as THREE from 'three';
 import { toon } from './toon';
 import { TURD_CUSHION, type Turd } from '../../shared/src/sim';
 
-// Soft-serve swirl from three squashed spheres + a tip. Pooled.
+// Soft-serve swirl from three squashed spheres + a tip. Pooled; every turd shares the same few geometries
+// (one set each used to mean ~24 GPU buffers per turd ever on screen at once).
 const brown = toon({ color: 0x6b3f1d });
 const dark = toon({ color: 0x55301a });
-const tiers: [number, number, THREE.Material][] = [[0.2, 0.0, brown], [0.15, 0.11, dark], [0.1, 0.2, brown]];
+const tiers: [THREE.BufferGeometry, number, THREE.Material][] = [[new THREE.SphereGeometry(0.2, 12, 8), 0.0, brown], [new THREE.SphereGeometry(0.15, 12, 8), 0.11, dark], [new THREE.SphereGeometry(0.1, 12, 8), 0.2, brown]];
+const TIP_GEO = new THREE.ConeGeometry(0.06, 0.12, 8);
+const BLADDER_GEO = new THREE.SphereGeometry(0.26, 14, 8), NECK_GEO = new THREE.CylinderGeometry(0.06, 0.09, 0.16, 8);
 
 function makeTurd(): THREE.Group {
   const g = new THREE.Group();
-  for (const [r, y, m] of tiers) {
-    const s = new THREE.Mesh(new THREE.SphereGeometry(r, 12, 8), m);
+  for (const [geo, y, m] of tiers) {
+    const s = new THREE.Mesh(geo, m);
     s.scale.set(1, 0.6, 1);
     s.position.y = y;
     g.add(s);
   }
-  const tip = new THREE.Mesh(new THREE.ConeGeometry(0.06, 0.12, 8), dark);
+  const tip = new THREE.Mesh(TIP_GEO, dark);
   tip.position.set(0.02, 0.28, 0);
   tip.rotation.z = -0.4;
   g.add(tip);
@@ -26,9 +29,9 @@ function makeTurd(): THREE.Group {
 const pink = toon({ color: 0xff5fa2 });
 function makeCushion(): THREE.Group {
   const g = new THREE.Group();
-  const body = new THREE.Mesh(new THREE.SphereGeometry(0.26, 14, 8), pink);
+  const body = new THREE.Mesh(BLADDER_GEO, pink);
   body.scale.set(1, 0.32, 1); body.position.y = 0.07;
-  const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.09, 0.16, 8), pink);
+  const neck = new THREE.Mesh(NECK_GEO, pink);
   neck.rotation.z = Math.PI / 2; neck.position.set(0.3, 0.05, 0);
   g.add(body, neck);
   return g;

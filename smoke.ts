@@ -14,6 +14,9 @@ import { SPECIAL_MATCH } from './packages/shared/src/sim';
 import { ignite } from './packages/shared/src/sim/attacks';
 import { mulberry32, shuffle } from './packages/shared/src/rng';
 import * as fs from 'node:fs';
+import * as THREE from 'three';
+import { disposeGroup } from './packages/client/src/worldMesh';
+import { createRes, stepRes } from './packages/client/src/resscale';
 import { allNames, randomName } from './packages/client/src/names';
 import { TUNING } from './packages/shared/src/tuning';
 import { encodeShared, encodeHead, decodeSnapshot } from './packages/shared/src/snapshot';
@@ -1265,6 +1268,56 @@ expect('name-filter', cleanName('xXfuckXx') === 'Player' && cleanName('Grapes') 
   d.fill(0.7); owner.fill(3);
   unpackField(packFieldSync(f, sent, true), d, owner);
   expect('gas-keyframe-heals', worst() <= 0.5 / 48 + 1e-6, `off by ${worst().toFixed(4)} after a full field`);
+}
+
+// dynamic resolution on a vsync'd display: quality comes back when the load goes, and a machine that can't
+// hold full resolution settles instead of trying again every few seconds
+{
+  const sim = (hz: number, cost: (scale: number, t: number) => number, secs: number) => {
+    const s = createRes(), period = 1000 / hz;
+    let changes = 0, t = 0, slowFrames = 0, frames = 0;
+    const scaleAt: number[] = [];
+    while (t < secs) {
+      const ms = Math.ceil(cost(s.scale, t) / period - 1e-9) * period; // vsync: whole refreshes
+      t += ms / 1000;
+      if (stepRes(s, ms / 1000)) changes++;
+      frames++; if (ms > period * 1.5 && t > secs / 2) slowFrames++;
+      scaleAt[Math.floor(t)] = s.scale;
+    }
+    return { s, changes, scaleAt, slow: slowFrames / frames };
+  };
+  // 60 Hz, a heavy 20 s (40 ms frames at full resolution), then light again
+  const a = sim(60, (sc, t) => (t < 20 ? 40 * sc * sc : 9 * sc * sc), 60);
+  // 144 Hz, same thing
+  const b = sim(144, (sc, t) => (t < 20 ? 40 * sc * sc : 5 * sc * sc), 60);
+  expect('resolution-recovers', a.scaleAt[19] < 0.85 && a.s.scale === 1 && b.scaleAt[19] < 0.85 && b.s.scale === 1,
+    `60 Hz: ${a.scaleAt[19].toFixed(1)} under load, back to ${a.s.scale.toFixed(1)}; 144 Hz: ${b.scaleAt[19].toFixed(1)}, back to ${b.s.scale.toFixed(1)}`);
+  // a machine that holds 60 fps at 0.8 but not above
+  const c = sim(60, (sc) => (sc > 0.85 ? 30 : 12), 600);
+  expect('resolution-settles', c.s.scale <= 0.9 && c.changes <= 24 && c.slow < 0.03, `10 min: ${c.changes} scale changes, ${(c.slow * 100).toFixed(1)}% slow frames in the second half, ends at ${c.s.scale.toFixed(1)}`);
+  // a hidden tab's one long gap is not a slow frame
+  const d = createRes();
+  for (let k = 0; k < 600; k++) stepRes(d, k % 100 === 50 ? 30 : 1 / 60);
+  // a machine crawling at 3 fps still gets the scale dropped
+  const e = createRes();
+  for (let k = 0; k < 40; k++) stepRes(e, 0.33);
+  expect('resolution-drops-when-crawling', e.scale < 1, `scale ${e.scale.toFixed(1)} after 40 frames at 3 fps`);
+  expect('resolution-ignores-gaps', d.scale === 1, `scale ${d.scale} after 10 s with 30 s gaps in it`);
+}
+
+// tearing a world down frees an instanced mesh's own GPU buffers (per-instance matrices), not just its geometry
+{
+  const g = new THREE.Group();
+  const inst = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshBasicMaterial(), 4);
+  const plain = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshBasicMaterial());
+  g.add(inst, plain);
+  const freed: string[] = [];
+  inst.addEventListener('dispose', () => freed.push('instances'));
+  inst.geometry.addEventListener('dispose', () => freed.push('geometry'));
+  plain.geometry.addEventListener('dispose', () => freed.push('geometry'));
+  (plain.material as THREE.Material).addEventListener('dispose', () => freed.push('material'));
+  disposeGroup(g);
+  expect('world-teardown-frees-instances', freed.includes('instances') && freed.filter((f) => f === 'geometry').length === 2 && freed.includes('material'), `freed: ${freed.join(', ')}`);
 }
 
 console.log('ALL PASS');

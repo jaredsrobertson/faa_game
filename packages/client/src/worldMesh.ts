@@ -403,6 +403,8 @@ export function disposeGroup(g: THREE.Object3D): void {
   const geos = new Set<THREE.BufferGeometry>(), mats = new Set<THREE.Material>();
   g.traverse((o) => {
     const m = o as THREE.Mesh;
+    // an instanced mesh owns GPU buffers of its own (per-instance matrices and colours) that its geometry doesn't
+    if ((o as THREE.InstancedMesh).isInstancedMesh) (o as THREE.InstancedMesh).dispose();
     if (m.geometry) geos.add(m.geometry);
     const mat = m.material as THREE.Material | THREE.Material[] | undefined;
     if (Array.isArray(mat)) mat.forEach((x) => mats.add(x));

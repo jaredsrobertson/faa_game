@@ -25,6 +25,8 @@ export interface GameSource {
   readonly me: number;          // local player's id
   readonly rosterVersion: number;
   readonly online: boolean;
+  readonly rtt?: number;        // online: s round trip
+  readonly rxBytes?: number;    // online: bytes received so far
   readonly match: MatchView;
   readonly config: MatchConfig;
   readonly results: Results | null;

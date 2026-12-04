@@ -83,6 +83,7 @@ export class NetGame implements GameSource {
   readonly chat: ChatLine[] = [];   // drained by the UI
 
   rtt = 0;   // s round trip, measured with dedicated pings
+  rxBytes = 0; // received so far (debug readout)
   private pingN = 0;
   private pingAt = 0;
   private pingT = 0;
@@ -132,6 +133,7 @@ export class NetGame implements GameSource {
     sock.binaryType = 'arraybuffer';
     sock.onmessage = (ev) => {
       if (sock !== this.sock) return;
+      this.rxBytes += ev.data instanceof ArrayBuffer ? ev.data.byteLength : String(ev.data).length;
       if (ev.data instanceof ArrayBuffer) { // snapshots are binary; everything else is JSON
         const snap = this.me >= 0 ? decodeSnapshot(ev.data, this.me) : null;
         if (snap) this.onSnap(snap);
