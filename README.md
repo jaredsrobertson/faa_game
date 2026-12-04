@@ -51,6 +51,7 @@ npm install
 npm run build      # client -> dist/index.html (+ audio), server -> dist/server.cjs
 npm start          # http://localhost:8080
 npm test           # sim tests + network tests
+npm run test:e2e   # browser smoke test of the built game (needs: npx playwright install chromium)
 ```
 
 Port and page path: `PORT` / `CLIENT_HTML` env vars. LAN play: friends open `http://<your-ip>:8080`.
@@ -64,6 +65,8 @@ If a proxy in front of the server ever breaks that, `FAA_CSP=report` switches th
 Fly.io, one always-on machine in `dfw` (rooms live in memory: keep it at exactly one machine).
 Every push to `main` runs typecheck + tests and deploys (`.github/workflows/deploy.yml`, needs the
 `FLY_API_TOKEN` repo secret). Logs: `fly logs`.
+Every pull request runs typecheck, build, tests and the browser smoke test (`.github/workflows/pr.yml`);
+it never deploys.
 
 ## How it's built
 
@@ -86,7 +89,8 @@ packages/client/src   rendering, input, audio, menus
   input.ts, gamepad.ts  keyboard / mouse / controller, key bindings
   gasFog.ts           gas rendering + the CRT filter
   assets/             music, voice lines
-smoke.ts, nettest.ts  tests
+smoke.ts, nettest.ts  sim and network tests
+e2e.mjs               browser smoke test
 ```
 
 Netcode: server-authoritative, 30 Hz binary snapshots, client-side prediction for your own sphere,
