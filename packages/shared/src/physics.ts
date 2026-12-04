@@ -170,7 +170,7 @@ export function stepPlayer(s: PlayerState, inp: PlayerInput, world: World, dt: n
 
   if (inp.stunned) {
     // knocked: slide, light friction on the ground only (turd slides: none)
-    if (s.grounded && !inp.slip) {
+    if (s.grounded && !inp.slip && haz !== H.Slick) { // (knocked onto oil: no friction at all, you keep sliding)
       const sp = Math.hypot(s.vx, s.vz);
       if (sp > 1e-9) {
         const k = Math.max(0, sp - TUNING.mega.stunFriction * dt) / sp;

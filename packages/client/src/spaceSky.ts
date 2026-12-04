@@ -1,6 +1,6 @@
-// The world beyond the fence: a dead moon under open space. Everything here is scenery, made from the
-// arena's seed so every arena gets its own sky (stars, a galaxy band, a far spiral galaxy, nebula, a ringed
-// planet that is the key light) and its own skyline of abandoned base buildings, plus four floodlight towers.
+// The world beyond the fence: the arena sits on an asteroid chunk drifting in open space. Everything here is
+// scenery, made from the arena's seed so every arena gets its own sky (sparse stars, a faint galaxy band, a far
+// spiral galaxy, a ringed planet that is the key light) and its own rock, plus four floodlight towers.
 import * as THREE from 'three';
 import { mulberry32 } from '../../shared/src/rng';
 import { surface } from './toon';
@@ -55,26 +55,26 @@ void basis(vec3 n, out vec3 u, out vec3 v) {
 
 void main() {
   vec3 d = normalize(vDir);
-  float up = d.y;
-  // base: very dark purple near the horizon to near-black overhead
-  vec3 col = mix(uHorizon, uZenith, smoothstep(-0.05, 0.6, up));
+  // base: black, with the faintest tint near the galaxy band (space has no horizon: stars all the way round)
+  float bd0 = dot(d, uBand);
+  vec3 col = mix(uZenith, uHorizon, exp(-bd0 * bd0 * 6.0));
 
   // galaxy band: a dusty glowing strip along a great circle
   float bd = dot(d, uBand);
   float band = exp(-bd * bd * 18.0);
   float dust = fbm(d * 5.0);
   float lanes = smoothstep(0.42, 0.62, fbm(d * 11.0 + 4.0));    // dark dust lanes cut through it
-  col += band * (0.45 + 0.6 * dust) * mix(uNeb1, uNeb2, dust) * 0.26 * (1.0 - 0.6 * lanes);
+  col += band * (0.35 + 0.6 * dust) * mix(uNeb1, uNeb2, dust) * 0.12 * (1.0 - 0.6 * lanes);
 
   // nebula wisps elsewhere
   float neb = smoothstep(0.6, 0.9, fbm(d * 2.4 + 20.0));
-  col += neb * mix(uNeb2, uNeb3, fbm(d * 4.0)) * 0.13;
+  col += neb * mix(uNeb2, uNeb3, fbm(d * 4.0)) * 0.05;
 
   // stars: three layers, the band holds more of them
-  float s = stars(d, 260.0, 0.02 + band * 0.12, 0.42) * 0.8
-          + stars(d, 140.0, 0.02 + band * 0.08, 0.36) * 1.1
-          + stars(d, 60.0, 0.012, 0.30) * 1.6;
-  col += vec3(0.9, 0.92, 1.0) * s * smoothstep(-0.02, 0.08, up);
+  float s = stars(d, 260.0, 0.008 + band * 0.05, 0.42) * 0.8
+          + stars(d, 140.0, 0.008 + band * 0.03, 0.36) * 1.1
+          + stars(d, 60.0, 0.006, 0.30) * 1.6;
+  col += vec3(0.9, 0.92, 1.0) * s;
 
   // a far spiral galaxy: a tilted disc with a bright core and two arms
   vec3 gu, gv; basis(uGal, gu, gv);
@@ -114,17 +114,15 @@ void main() {
     }
   }
 
-  // below the horizon: the far ground fades into murk (the ground plane covers most of this)
-  col = mix(col, uHorizon * 0.7, smoothstep(0.0, -0.06, up));
   gl_FragColor = vec4(col, 1.0);
   #include <colorspace_fragment>
 }`;
 
 const PALETTES = [
-  { horizon: 0x1c1030, zenith: 0x05030b, neb: [0x7a3fb0, 0xc0408a, 0x2f8fa0], planet: [0xd9a7ff, 0x6a4f9a], fog: 0x1a0f2c },
-  { horizon: 0x16112e, zenith: 0x040410, neb: [0x4a4fc0, 0x9a3fb5, 0x3fb0a8], planet: [0xa8d8ff, 0x3f5c8a], fog: 0x15122b },
-  { horizon: 0x221028, zenith: 0x07030a, neb: [0xb03f7a, 0x6a3fc0, 0xd08a5a], planet: [0xffb8a0, 0x8a4a5a], fog: 0x1d0f25 },
-  { horizon: 0x101828, zenith: 0x03050b, neb: [0x3f6ac0, 0x8a3fb0, 0x40c0b0], planet: [0xc8f0ff, 0x4a6a7a], fog: 0x111626 },
+  { horizon: 0x0c0814, zenith: 0x010103, neb: [0x6a3f90, 0x903f78, 0x2f7080], planet: [0xd9a7ff, 0x6a4f9a], fog: 0x07050c },
+  { horizon: 0x090a16, zenith: 0x010104, neb: [0x3f45a0, 0x7a3f95, 0x3f9088], planet: [0xa8d8ff, 0x3f5c8a], fog: 0x05060c },
+  { horizon: 0x0e0810, zenith: 0x020102, neb: [0x903f68, 0x5a3fa0, 0xa07050], planet: [0xffb8a0, 0x8a4a5a], fog: 0x08050a },
+  { horizon: 0x070b12, zenith: 0x010203, neb: [0x3f5aa0, 0x703f90, 0x40a090], planet: [0xc8f0ff, 0x4a6a7a], fog: 0x04060a },
 ];
 
 const dirFrom = (az: number, el: number) => new THREE.Vector3(Math.cos(el) * Math.cos(az), Math.sin(el), Math.cos(el) * Math.sin(az));
@@ -174,71 +172,75 @@ const glowSprite = (color: number, size: number, opacity = 1) => {
   return s;
 };
 
-// ground outside the arena (with a square hole for it), a skyline of dead base buildings, floodlight towers
+// the asteroid: a low-poly rock just big enough for the arena (a few metres of ragged rim past the fence),
+// tapering into a jagged underside; a handful of loose rocks drift around it. Then floodlights on the rim corners.
 export function buildSurroundings(seed: number, minX: number, maxX: number, minZ: number, maxZ: number): { group: THREE.Group; tick: (t: number) => void } {
   const rng = mulberry32((seed ^ 0x0b5e) >>> 0);
   const g = new THREE.Group();
-  const R = 235;
-  const ground = new THREE.BufferGeometry();
-  const quads = [[-R, minX, -R, R], [maxX, R, -R, R], [minX, maxX, -R, minZ], [minX, maxX, maxZ, R]];
-  const pos: number[] = [];
-  for (const [x0, x1, z0, z1] of quads) pos.push(x0, -0.02, z1, x1, -0.02, z1, x1, -0.02, z0, x0, -0.02, z1, x1, -0.02, z0, x0, -0.02, z0);
-  ground.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  ground.computeVertexNormals();
-  const gm = new THREE.Mesh(ground, surface('rough', { color: 0x3a2f30 }));
-  gm.receiveShadow = true;
-  g.add(gm);
-
-  // skyline: blocks with a few lit windows, tanks, domes, antenna masts with blinking lights
-  const bodyMat = surface('rough', { color: 0x2a2833 });
-  const metalMat = surface('metal', { color: 0x30333d });
-  const winMat = new THREE.MeshBasicMaterial({ color: 0xffc070, fog: true });
-  const winMat2 = new THREE.MeshBasicMaterial({ color: 0x8fd0ff, fog: true });
-  const blinkers: THREE.Sprite[] = [];
-  const box = new THREE.BoxGeometry(1, 1, 1), cyl = new THREE.CylinderGeometry(1, 1, 1, 18), dome = new THREE.SphereGeometry(1, 20, 10, 0, Math.PI * 2, 0, Math.PI / 2);
-  const winGeo = new THREE.PlaneGeometry(1, 1);
-  for (let i = 0; i < 30; i++) {
-    const a = (i / 30) * Math.PI * 2 + rng() * 0.15, d = 70 + rng() * 85;
-    const x = Math.cos(a) * d, z = Math.sin(a) * d;
-    const kind = rng();
-    const thing = new THREE.Group();
-    thing.position.set(x, 0, z);
-    thing.rotation.y = -a + Math.PI / 2 + (rng() - 0.5) * 0.4;
-    if (kind < 0.45) {
-      const w = 8 + rng() * 14, h = 6 + rng() * 22, dd = 6 + rng() * 12;
-      const b = new THREE.Mesh(box, bodyMat); b.scale.set(w, h, dd); b.position.y = h / 2; thing.add(b);
-      // windows on the face toward the arena
-      const rows = Math.floor(h / 3), cols = Math.floor(w / 2.5);
-      for (let r = 0; r < rows; r++) for (let k = 0; k < cols; k++) {
-        if (rng() > 0.16) continue;
-        const wq = new THREE.Mesh(winGeo, rng() < 0.7 ? winMat : winMat2);
-        wq.scale.set(1, 1.3, 1);
-        wq.position.set(-w / 2 + 1.25 + k * 2.5, 2 + r * 3, -dd / 2 - 0.05);
-        wq.rotation.y = Math.PI;
-        thing.add(wq);
-      }
-      if (rng() < 0.4) { // a mast on the roof
-        const m = new THREE.Mesh(box, metalMat); const mh = 6 + rng() * 10;
-        m.scale.set(0.4, mh, 0.4); m.position.set((rng() - 0.5) * w * 0.6, h + mh / 2, 0); thing.add(m);
-        const bl = glowSprite(0xff3020, 3.2); bl.position.set(m.position.x, h + mh + 0.3, 0); thing.add(bl); blinkers.push(bl);
-      }
-    } else if (kind < 0.7) {
-      const r = 3 + rng() * 5, h = 5 + rng() * 10;
-      const t = new THREE.Mesh(cyl, metalMat); t.scale.set(r, h, r); t.position.y = h / 2; thing.add(t);
-      const top = new THREE.Mesh(dome, metalMat); top.scale.set(r, r * 0.5, r); top.position.y = h; thing.add(top);
-    } else if (kind < 0.88) {
-      const r = 9 + rng() * 14;
-      const dm = new THREE.Mesh(dome, bodyMat); dm.scale.set(r, r * 0.75, r); thing.add(dm);
-      if (rng() < 0.5) { const wq = new THREE.Mesh(winGeo, winMat2); wq.scale.set(r * 0.3, 1.2, 1); wq.position.set(0, r * 0.25, -r * 0.96); wq.rotation.y = Math.PI; thing.add(wq); }
-    } else {
-      const h = 22 + rng() * 26;
-      const m = new THREE.Mesh(box, metalMat); m.scale.set(0.7, h, 0.7); m.position.y = h / 2; thing.add(m);
-      const bl = glowSprite(0xff3020, 4.5); bl.position.y = h + 0.4; thing.add(bl); blinkers.push(bl);
+  const cx0 = (minX + maxX) / 2, cz0 = (minZ + maxZ) / 2, hx = (maxX - minX) / 2, hz = (maxZ - minZ) / 2;
+  const N = 72, LEVELS = 6, DEPTH = 22 + rng() * 10;
+  const wob = Array.from({ length: 6 }, () => rng() * Math.PI * 2);
+  const noise = (a: number, k: number) => 0.5 + 0.25 * Math.sin(a * 3 + wob[k % 6]) + 0.25 * Math.sin(a * 7 + wob[(k + 2) % 6] + k);
+  // the arena's square edge at angle a, and the rim beyond it
+  const edge = (a: number) => { const c = Math.cos(a), sn = Math.sin(a); const t = Math.min(hx / Math.max(1e-6, Math.abs(c)), hz / Math.max(1e-6, Math.abs(sn))); return [cx0 + c * t, cz0 + sn * t]; };
+  const rings: number[][][] = [];
+  for (let l = 0; l <= LEVELS; l++) {
+    const ring: number[][] = [];
+    const f = l / LEVELS;
+    for (let k = 0; k < N; k++) {
+      const a = (k / N) * Math.PI * 2;
+      const [ex, ez] = edge(a);
+      const c = Math.cos(a), sn = Math.sin(a);
+      const corner = Math.abs(Math.abs(c) - Math.abs(sn)) < 0.25 ? 1.5 : 0; // room for the floodlight towers
+      const rim = 3 + corner + noise(a, l) * 2.5 + (rng() - 0.5) * 0.8;
+      const out = rim * (1 - 0.15 * f) - f * 0.0;
+      const shrink = Math.pow(f, 1.4);                     // the underside tapers to a point
+      const x = cx0 + (ex - cx0 + c * out) * (1 - shrink * 0.95) + (rng() - 0.5) * 2.2 * f;
+      const z = cz0 + (ez - cz0 + sn * out) * (1 - shrink * 0.95) + (rng() - 0.5) * 2.2 * f;
+      const y = l === 0 ? -0.04 : l === 1 ? -0.9 - rng() * 0.8 : -DEPTH * Math.pow(f, 0.9) + (rng() - 0.5) * 2.5;
+      ring.push([x, y, z]);
     }
-    g.add(thing);
+    rings.push(ring);
+  }
+  const pos: number[] = [];
+  const tri = (a: number[], b: number[], c: number[]) => pos.push(...a, ...b, ...c);
+  // top: from the arena's edge out to the rim (the arena floor covers the middle)
+  for (let k = 0; k < N; k++) {
+    const k2 = (k + 1) % N;
+    const a0 = (k / N) * Math.PI * 2, a1 = (k2 / N) * Math.PI * 2;
+    const [e0x, e0z] = edge(a0), [e1x, e1z] = edge(a1);
+    const i0 = [e0x, -0.04, e0z], i1 = [e1x, -0.04, e1z];
+    tri(i0, i1, rings[0][k2]); tri(i0, rings[0][k2], rings[0][k]);
+  }
+  // sides down to the tip
+  for (let l = 0; l < LEVELS; l++) for (let k = 0; k < N; k++) {
+    const k2 = (k + 1) % N, A = rings[l][k], B = rings[l][k2], C = rings[l + 1][k2], D = rings[l + 1][k];
+    tri(A, D, C); tri(A, C, B);
+  }
+  const tip = [cx0 + (rng() - 0.5) * 6, -DEPTH - 6 - rng() * 6, cz0 + (rng() - 0.5) * 6];
+  for (let k = 0; k < N; k++) tri(rings[LEVELS][k], tip, rings[LEVELS][(k + 1) % N]);
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geo.computeVertexNormals(); // unindexed: every face flat, a faceted rock
+  const rockMat = surface('rough', { color: 0x4a4247, side: THREE.DoubleSide }); // (either winding lights right)
+  const rock = new THREE.Mesh(geo, rockMat);
+  rock.receiveShadow = true;
+  g.add(rock);
+
+  // loose rocks drifting nearby
+  const rockGeo = new THREE.IcosahedronGeometry(1, 0);
+  const drifters: { m: THREE.Mesh; s: number; ax: THREE.Vector3; r: number; a: number; y: number; w: number }[] = [];
+  for (let i = 0; i < 12; i++) {
+    const m = new THREE.Mesh(rockGeo, rockMat);
+    const sz = 1.2 + rng() * (i < 3 ? 9 : 3.5);
+    m.scale.set(sz * (0.8 + rng() * 0.5), sz * (0.7 + rng() * 0.4), sz * (0.8 + rng() * 0.5));
+    const d = { m, s: sz, ax: new THREE.Vector3(rng() - 0.5, rng() - 0.5, rng() - 0.5).normalize(), r: 45 + rng() * 110, a: rng() * Math.PI * 2, y: -30 + rng() * 60, w: (rng() - 0.5) * 0.02 };
+    drifters.push(d);
+    g.add(m);
   }
 
   // floodlight towers at the arena corners: a warm pool of light on the floor (no shadows: cheap)
+  const box = new THREE.BoxGeometry(1, 1, 1), winGeo = new THREE.PlaneGeometry(1, 1);
   const pole = surface('metal', { color: 0x3a3c44 });
   const lampMat = new THREE.MeshBasicMaterial({ color: 0xfff0d0, fog: false });
   const H = 15;
@@ -263,6 +265,12 @@ export function buildSurroundings(seed: number, minX: number, maxX: number, minZ
 
   return {
     group: g,
-    tick: (t) => { for (let i = 0; i < blinkers.length; i++) blinkers[i].visible = ((t + i * 0.37) % 1.6) < 0.5; },
+    tick: (t) => {
+      for (const d of drifters) {
+        const a = d.a + t * d.w;
+        d.m.position.set(cx0 + Math.cos(a) * d.r, d.y + Math.sin(t * 0.2 + d.r) * 0.6, cz0 + Math.sin(a) * d.r);
+        d.m.setRotationFromAxisAngle(d.ax, t * 0.05 * (6 / (3 + d.s)));
+      }
+    },
   };
 }

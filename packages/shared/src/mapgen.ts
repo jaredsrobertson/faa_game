@@ -182,13 +182,17 @@ function tryGrid(n: number, rng: () => number, fourWay: boolean, hazards: boolea
     break;
   }
 
-  // ---- slick floor patch (near pits is allowed: that's the fun) ----
+  // ---- oil spill: a rounded puddle a few cells across (near pits is allowed: that's the fun) ----
   for (let tries = 0; tries < 25; tries++) {
-    const w = ri(2, 3), d = 2;
+    const w = ri(3, 4), d = ri(3, 4);
     const x0 = ri(0, qx - w), z0 = ri(0, qz - d);
     const cells: [number, number][] = [];
-    for (let z = z0; z < z0 + d; z++) for (let x = x0; x < x0 + w; x++) cells.push([x, z]);
-    if (!cells.every(([x, z]) => hazFree(x, z))) continue;
+    for (let z = z0; z < z0 + d; z++) for (let x = x0; x < x0 + w; x++) {
+      const corner = (x === x0 || x === x0 + w - 1) && (z === z0 || z === z0 + d - 1);
+      if (corner && rng() < 0.75) continue; // round it off
+      if (hazFree(x, z)) cells.push([x, z]);
+    }
+    if (cells.length < 6) continue;
     for (const [x, z] of cells) setHaz(x, z, H.Slick);
     break;
   }

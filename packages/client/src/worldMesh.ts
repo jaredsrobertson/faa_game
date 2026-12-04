@@ -250,28 +250,44 @@ export function buildWorldMeshes(world: World): WorldView {
   const animators: ((dt: number, t: number) => void)[] = [];
   const grid = world.grid;
   if (grid) {
-    // ---- slick floor: glossy translucent sheet ----
-    const slick = new Soup();
-    for (let i = 0; i < grid.n * grid.n; i++) {
-      if (grid.haz[i] !== H.Slick) continue;
-      const c = cellCenter(grid, i), y = cellSurface(grid, i) + 0.012, h = CELL / 2;
-      slick.quad([c.x - h, y, c.z + h], [c.x + h, y, c.z + h], [c.x + h, y, c.z - h], [c.x - h, y, c.z - h], 0x120e18);
-    }
-    if (slick.p.length) {
-      // an oil spill: near-black, glossy, with a slow rainbow sheen drifting over it
+    // ---- oil: the slick cells drawn as one rounded puddle (a blobby field over the cells, edge where it
+    // crosses a threshold), near-black and glossy with a faint drifting sheen ----
+    const oilCells: { x: number; z: number; y: number }[] = [];
+    for (let i = 0; i < grid.n * grid.n; i++) if (grid.haz[i] === H.Slick) { const c = cellCenter(grid, i); oilCells.push({ x: c.x, z: c.z, y: cellSurface(grid, i) }); }
+    if (oilCells.length) {
+      const R2 = 1.45 * 1.45, STEP = 0.25, TH = 0.5;
+      const field = (x: number, z: number) => { let f = 0; for (const c of oilCells) { const dx = x - c.x, dz = z - c.z, d2 = dx * dx + dz * dz; if (d2 < 9) f += Math.exp(-d2 / R2); } return f; };
+      const pos: number[] = [], fv: number[] = [];
+      let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity, y = 0;
+      for (const c of oilCells) { x0 = Math.min(x0, c.x - 2); x1 = Math.max(x1, c.x + 2); z0 = Math.min(z0, c.z - 2); z1 = Math.max(z1, c.z + 2); y = Math.max(y, c.y); }
+      y += 0.012;
+      for (let z = z0; z < z1; z += STEP) for (let x = x0; x < x1; x += STEP) {
+        const f00 = field(x, z), f10 = field(x + STEP, z), f01 = field(x, z + STEP), f11 = field(x + STEP, z + STEP);
+        if (Math.max(f00, f10, f01, f11) < TH - 0.05) continue;
+        pos.push(x, y, z + STEP, x + STEP, y, z + STEP, x + STEP, y, z, x, y, z + STEP, x + STEP, y, z, x, y, z);
+        fv.push(f01, f11, f10, f01, f10, f00);
+      }
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+      geo.setAttribute('aF', new THREE.Float32BufferAttribute(fv, 1));
+      geo.setAttribute('normal', new THREE.Float32BufferAttribute(new Float32Array(pos.length).map((_, k) => (k % 3 === 1 ? 1 : 0)), 3));
       const oilT = { value: 0 };
-      const mat = new THREE.MeshPhongMaterial({
-        vertexColors: true, transparent: true, opacity: 0.88, shininess: 140, specular: 0x9a8ab0, depthWrite: false,
-      });
+      const mat = new THREE.MeshPhongMaterial({ color: 0x0d0a12, transparent: true, shininess: 140, specular: 0xb0a0c8, depthWrite: false });
       mat.onBeforeCompile = (sh) => {
         sh.uniforms.uT = oilT;
-        sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vOil;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvOil = position.xz;');
-        sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec2 vOil; uniform float uT;')
+        sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float aF; varying float vF; varying vec2 vOil;')
+          .replace('#include <begin_vertex>', '#include <begin_vertex>\nvF = aF; vOil = position.xz;');
+        sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vF; varying vec2 vOil; uniform float uT;')
           .replace('#include <color_fragment>', `#include <color_fragment>
-            float sw = sin(vOil.x * 1.7 + sin(vOil.y * 1.3 + uT * 0.4) * 2.0 + uT * 0.3);
-            diffuseColor.rgb += 0.022 * (0.5 + 0.5 * vec3(sin(sw * 3.0), sin(sw * 3.0 + 2.1), sin(sw * 3.0 + 4.2)));`);
+            float sw = sin(vOil.x * 1.3 + sin(vOil.y * 1.1 + uT * 0.4) * 2.0 + uT * 0.3);
+            diffuseColor.rgb += 0.02 * (0.5 + 0.5 * vec3(sin(sw * 3.0), sin(sw * 3.0 + 2.1), sin(sw * 3.0 + 4.2)));
+            diffuseColor.a = smoothstep(${(TH - 0.03).toFixed(2)}, ${(TH + 0.03).toFixed(2)}, vF) * 0.92;
+            if (diffuseColor.a < 0.01) discard;`);
       };
-      g.add(slick.mesh(mat));
+      const oil = new THREE.Mesh(geo, mat);
+      oil.receiveShadow = true;
+      oil.renderOrder = 1;
+      g.add(oil);
       animators.push((_dt, t) => { oilT.value = t; });
     }
 
