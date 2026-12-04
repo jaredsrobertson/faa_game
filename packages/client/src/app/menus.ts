@@ -2,6 +2,7 @@
 // Title flow (black): title -> new game -> solo setup | multiplayer; creator, options, exit.
 // In game (translucent): pause (solo), net menu / lobby (online), results.
 
+import { keyName } from '../settings';
 import { TUNING } from '../../../shared/src/tuning';
 import { SoloGame } from '../solo';
 import { netAlive, netOf, onRefreshMenu, playerName } from './common';
@@ -61,6 +62,11 @@ function refreshMenu(): void {
   document.body.classList.toggle('overlay-up', !input.active);
 
   if (panel === 'solosetup') renderSolo();
+  if (panel === 'howtopanel') controlsHelp();
+  for (const el of document.querySelectorAll<HTMLElement>('kbd[data-slot]')) { // the HUD's key caps
+    const turd = el.dataset.slot === 'turd';
+    el.textContent = input.padMode ? (turd ? 'X' : 'RB') : keyName(turd ? input.binds.turd : input.binds.special).toUpperCase();
+  }
 
   const net = netOf(src);
   $('netroom').textContent = net ? `room ${net.code}` : '';
@@ -77,6 +83,31 @@ function refreshMenu(): void {
 }
 onRefreshMenu(refreshMenu);
 
+// the controls in one line, for whatever the player is holding
+function controlsHint(): string {
+  if (input.padMode) return 'LEFT STICK move · RIGHT STICK look · hold RT to fart · LT mega (full bar) · A jump, hold to bunny hop · X turd · RB special';
+  const b = input.binds, k = keyName;
+  return `${k(b.forward)} ${k(b.left)} ${k(b.back)} ${k(b.right)} move · hold LEFT CLICK to fart · RIGHT CLICK mega (full bar) · ${k(b.jump).toUpperCase()} jump, hold to bunny hop · ${k(b.turd)} turd · ${k(b.special)} special`;
+}
+
+// the CONTROLS panel shows the player's own keys, or the pad's buttons while a pad is in use
+function controlsHelp(): void {
+  const b = input.binds;
+  const keys: Record<string, string> = {
+    move: `${keyName(b.forward)} ${keyName(b.left)} ${keyName(b.back)} ${keyName(b.right)}`,
+    jump: keyName(b.jump), turd: keyName(b.turd), special: keyName(b.special), camera: keyName(b.camera),
+  };
+  for (const el of document.querySelectorAll<HTMLElement>('#howtopanel kbd')) {
+    el.dataset.kb ??= el.textContent ?? '';
+    const pad = el.dataset.pad, act = el.dataset.act;
+    el.textContent = (input.padMode && pad ? pad : act && keys[act] ? keys[act] : el.dataset.kb).toUpperCase();
+    const row = el.nextElementSibling as HTMLElement | null;
+    const gone = input.padMode && pad === '';
+    el.style.display = gone ? 'none' : '';
+    if (row) row.style.display = gone ? 'none' : '';
+  }
+}
+
 let hintsLeft = Math.max(0, 2 - Number(store.get('faa.hints') ?? 0));
 let hintTimer = 0;
 
@@ -84,6 +115,7 @@ function maybeHint(): void {
   if (hintsLeft <= 0 || !input.active || !src || hintTimer || (src instanceof SoloGame && src.tutorial)) return; // (the tutorial does its own teaching)
   hintsLeft--;
   store.set('faa.hints', String(2 - hintsLeft));
+  hintEl.textContent = controlsHint();
   hintEl.classList.remove('hidden');
   hintEl.style.opacity = '1';
   hintTimer = window.setTimeout(() => {

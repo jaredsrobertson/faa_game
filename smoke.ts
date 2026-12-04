@@ -15,6 +15,9 @@ import { ignite } from './packages/shared/src/sim/attacks';
 import { mulberry32, shuffle } from './packages/shared/src/rng';
 import * as fs from 'node:fs';
 import * as THREE from 'three';
+import { PadReader, PAD, pickNext, stick } from './packages/client/src/gamepad';
+import { cleanBinds, rebind, keyName } from './packages/client/src/settings';
+import { DEFAULT_BINDS } from './packages/client/src/input';
 import { disposeGroup } from './packages/client/src/worldMesh';
 import { createRes, stepRes } from './packages/client/src/resscale';
 import { allNames, randomName } from './packages/client/src/names';
@@ -1335,6 +1338,43 @@ expect('name-filter', cleanName('xXfuckXx') === 'Player' && cleanName('Grapes') 
   (plain.material as THREE.Material).addEventListener('dispose', () => freed.push('material'));
   disposeGroup(g);
   expect('world-teardown-frees-instances', freed.includes('instances') && freed.filter((f) => f === 'geometry').length === 2 && freed.includes('material'), `freed: ${freed.join(', ')}`);
+}
+
+// gamepad: sticks, triggers, presses, menu steps
+{
+  const mk = (axes: number[], down: number[] = [], analog: Record<number, number> = {}) => ({ axes, buttons: Array.from({ length: 17 }, (_, i) => ({ pressed: down.includes(i), value: analog[i] ?? (down.includes(i) ? 1 : 0) })) });
+  const r = new PadReader();
+  const rest = r.read(mk([0.1, -0.12, 0.05, 0.02]), 1 / 60);            // a worn stick resting off-centre
+  const full = r.read(mk([0, -1, 1, 0]), 1 / 60), half = r.read(mk([0, -0.59, 0.59, 0]), 1 / 60);
+  const [dx, dy] = stick(0.7071, 0.7071);
+  expect('pad-sticks', !rest.used && rest.moveX === 0 && rest.lookX === 0 && full.moveY === 1 && full.lookX === 1 && Math.abs(half.moveY - 0.5) < 0.01 && Math.abs(half.lookX - 0.25) < 0.01 && Math.abs(Math.hypot(dx, dy) - 1) < 0.01,
+    `resting stick ignored; full = ${full.moveY}/${full.lookX}; half stick moves ${half.moveY.toFixed(2)}, looks ${half.lookX.toFixed(2)} (fine aim)`);
+  const p1 = r.read(mk([0, 0, 0, 0], [PAD.A, PAD.X], { [PAD.RT]: 0.8, [PAD.LT]: 0.2 }), 1 / 60);
+  const p2 = r.read(mk([0, 0, 0, 0], [PAD.A, PAD.X], { [PAD.RT]: 0.8, [PAD.LT]: 0.9 }), 1 / 60);
+  const p3 = r.read(mk([0, 0, 0, 0], [PAD.A], { [PAD.LT]: 0.9 }), 1 / 60);
+  expect('pad-buttons', p1.jump && p1.turd && p1.fart && !p1.mega && p1.accept && p2.jump && !p2.turd && !p2.accept && p2.mega && p2.fart && !p3.mega && !p3.fart,
+    'A held = jump; X, LT fire once per press; RT holds; a trigger counts from a third of its travel');
+  // menus: one step per press, repeats when held, and the same press never both pauses and resumes
+  const n = new PadReader();
+  let steps = 0;
+  for (let k = 0; k < 60; k++) steps += n.read(mk([0, 0, 0, 0], [PAD.DOWN]), 1 / 60).navY;
+  const tap = n.read(mk([0, 0, 0, 0]), 1 / 60).navY + n.read(mk([0, 0.9, 0, 0]), 1 / 60).navY + n.read(mk([0, 0.9, 0, 0]), 1 / 60).navY;
+  expect('pad-menu-steps', steps >= 4 && steps <= 7 && tap === 1, `held a second: ${steps} steps; a stick flick: ${tap}`);
+  // the highlight goes to the nearest control in that direction
+  const rects = [{ x: 100, y: 0, w: 200, h: 40 }, { x: 100, y: 60, w: 200, h: 40 }, { x: 100, y: 120, w: 90, h: 40 }, { x: 210, y: 120, w: 90, h: 40 }, { x: 500, y: 60, w: 80, h: 40 }];
+  expect('pad-menu-focus', pickNext(rects, 0, 0, 1) === 1 && pickNext(rects, 1, 0, 1) === 2 && pickNext(rects, 2, 1, 0) === 3 && pickNext(rects, 3, 0, -1) === 1 && pickNext(rects, 1, 1, 0) === 4 && pickNext(rects, 0, 0, -1) === 0 && pickNext(rects, -1, 0, 1) === 0,
+    'down a column, across a row, back up, over to a side button; nothing above the top one');
+}
+
+// key bindings: saved ones are checked, a key is only ever on one action, nothing is left unbound
+{
+  const b = cleanBinds({ forward: 'ArrowUp', back: 'ArrowDown', jump: 'Escape', turd: 'KeyE', special: 42, bogus: 'KeyZ' });
+  const all = Object.values(b);
+  const ok1 = b.forward === 'ArrowUp' && b.back === 'ArrowDown' && b.jump === 'Space' && b.turd === 'KeyE' && new Set(all).size === all.length && all.every((k) => typeof k === 'string' && k.length > 0) && !('bogus' in b);
+  const c = { ...DEFAULT_BINDS };
+  const swapped = rebind(c, 'jump', 'KeyQ'), refused = !rebind(c, 'jump', 'Escape');
+  expect('key-bindings', ok1 && swapped && refused && c.jump === 'KeyQ' && c.turd === 'Space' && JSON.stringify(cleanBinds(null)) === JSON.stringify(DEFAULT_BINDS) && keyName('KeyW') === 'W' && keyName('ShiftLeft') === 'L Shift' && keyName('ArrowUp') === 'Up',
+    `bad saves fall back (special on ${b.special}); binding a key in use swaps the two; Escape can't be bound`);
 }
 
 console.log('ALL PASS');

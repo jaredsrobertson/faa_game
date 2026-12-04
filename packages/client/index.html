@@ -207,6 +207,15 @@
   /* label / control / value rows (options, creator) */
   .srow { display: grid; grid-template-columns: 220px 1fr 64px; align-items: center; gap: 12px; min-height: 38px; width: 100%; }
   .srow b { font: 400 15px var(--display); color: var(--green); }
+  .srow.bindrow { align-items: start; }
+  #settings { justify-content: flex-start; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; } /* more options than fit: the list scrolls inside its panel */
+  #settings > * { flex-shrink: 0; }
+  .binds { grid-column: 2 / span 2; display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+  .srow .binds button { grid-column: auto; justify-self: stretch; padding: 4px 6px; font-size: 14px; min-width: 0; }
+  .binds button small { display: block; font: 600 10px var(--body); opacity: .7; letter-spacing: .04em; }
+  .binds button.listening { background: var(--orange); color: var(--ink); }
+  .padfocus { outline: 4px solid var(--orange) !important; outline-offset: 3px; }
+  .hud-text, #hud, #board, #chat { zoom: var(--hud-scale, 1); }
   .srow button { justify-self: start; grid-column: 2; }
   #settings { gap: 4px; }
 
@@ -337,8 +346,8 @@
   <div class="bar"><div class="fill" id="hpfill"></div><span class="barlabel">HP</span></div>
   <div class="bar" id="fartbar"><div class="fill" id="fartfill"></div><span class="barlabel">FART</span><div id="megatext">MEGA FART READY</div></div>
   <div id="slots">
-    <div class="slot" id="turdslot"><img id="turdicon" alt=""><span class="cd" id="turdcd"></span><kbd>Q</kbd></div>
-    <div class="slot" id="specslot"><img id="specicon" alt=""><kbd>E</kbd></div>
+    <div class="slot" id="turdslot"><img id="turdicon" alt=""><span class="cd" id="turdcd"></span><kbd data-slot="turd">Q</kbd></div>
+    <div class="slot" id="specslot"><img id="specicon" alt=""><kbd data-slot="special">E</kbd></div>
   </div>
 </div>
 <div id="chat" class="hidden">
@@ -396,17 +405,17 @@
     <h2>CONTROLS</h2>
     <div class="panel">
       <div class="keys">
-        <kbd>W A S D</kbd><span>move</span>
-        <kbd>MOUSE</kbd><span>look</span>
-        <kbd>LEFT CLICK</kbd><span>hold to fart &mdash; gas comes out behind you and pushes you forward</span>
-        <kbd>RIGHT CLICK</kbd><span>MEGA FART when the bar is full &mdash; launches everyone nearby (and you). The more hurt they are, the farther they fly: gas them first, then send them over the fence</span>
-        <kbd>SPACE</kbd><span>jump &mdash; keep holding while running to bunny hop and build speed</span>
-        <kbd>Q</kbd><span>drop a turd &mdash; enemies who step on it slip</span>
-        <kbd>E</kbd><span>throw your special attack (from the red ? box) where you look &mdash; it homes in on the nearest enemy</span>
-        <kbd>V</kbd><span>first / third person</span>
-        <kbd>TAB</kbd><span>scoreboard</span>
-        <kbd>ENTER</kbd><span>chat (online)</span>
-        <kbd>ESC</kbd><span>menu</span>
+        <kbd data-act="move" data-pad="LEFT STICK">W A S D</kbd><span>move</span>
+        <kbd data-pad="RIGHT STICK">MOUSE</kbd><span>look</span>
+        <kbd data-pad="RT">LEFT CLICK</kbd><span>hold to fart &mdash; gas comes out behind you and pushes you forward</span>
+        <kbd data-pad="LT">RIGHT CLICK</kbd><span>MEGA FART when the bar is full &mdash; launches everyone nearby (and you). The more hurt they are, the farther they fly: gas them first, then send them over the fence</span>
+        <kbd data-act="jump" data-pad="A">SPACE</kbd><span>jump &mdash; keep holding while running to bunny hop and build speed</span>
+        <kbd data-act="turd" data-pad="X">Q</kbd><span>drop a turd &mdash; enemies who step on it slip</span>
+        <kbd data-act="special" data-pad="RB">E</kbd><span>throw your special attack (from the red ? box) where you look &mdash; it homes in on the nearest enemy</span>
+        <kbd data-act="camera" data-pad="Y">V</kbd><span>first / third person</span>
+        <kbd data-pad="VIEW">TAB</kbd><span>scoreboard</span>
+        <kbd data-pad="D-PAD">ENTER</kbd><span>chat (online; number keys 1-4 or the d-pad send quick lines)</span>
+        <kbd data-pad="START">ESC</kbd><span>menu</span>
       </div>
     </div>
     <div class="row actions"><button class="primary" data-go="back">BACK</button></div>

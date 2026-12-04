@@ -18,6 +18,8 @@ import { Music } from '../music';
 import { SHADOWS } from '../toon';
 import { st } from './state';
 import { createRes, stepRes } from '../resscale';
+import { A11Y } from '../a11y';
+import { TEAM_COLORS } from '../../../shared/src/face';
 import { $ } from './dom';
 
 export const music = new Music();
@@ -106,6 +108,13 @@ function applyPixelRatio(): void {
 function applySettings(s: Settings): void {
   input.sens = s.sens;
   input.invertY = s.invertY;
+  input.padSens = s.padSens;
+  input.binds = s.binds;
+  A11Y.shake = s.shake;
+  A11Y.calm = s.calmFlashes;
+  TEAM_COLORS[0] = s.colorblind ? 0xf09a1e : 0xe0503c; // red -> orange: apart from blue for every common colour blindness
+  TEAM_COLORS[1] = s.colorblind ? 0x2f6fe6 : 0x3c78e0;
+  hudWant = s.hudScale; fitHud();
   cam.fov = s.fov;
   st.fovNow = s.fov;
   cam.updateProjectionMatrix();
@@ -116,6 +125,7 @@ function applySettings(s: Settings): void {
   SHADOWS.on = sun.castShadow = s.quality !== 'low'; // real shadows; without them spheres get a painted blob
   resScale = res.scale = 1;
   applyPixelRatio();
+  input.onStateChange(); // key caps and hints follow the bindings
 }
 applySettings(settings);
 buildSettingsPanel($('settings'), settings, applySettings);
@@ -130,3 +140,11 @@ export function adaptResolution(rawDt: number): void {
   applyPixelRatio();
 }
 export const renderScale = (): number => resScale;
+
+// HUD size: the player's choice, held back on small windows where a bigger HUD would run into itself
+let hudWant = 1;
+function fitHud(): void {
+  const room = Math.max(1, Math.min(innerHeight / 620, innerWidth / 1100));
+  document.documentElement.style.setProperty('--hud-scale', String(Math.min(hudWant, room)));
+}
+addEventListener('resize', fitHud);
