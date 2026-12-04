@@ -21,6 +21,8 @@ import { currentPanel, shownPanel } from './app/menus';
 import { netAlive, netOf, refreshMenu } from './app/common';
 import { bodyColor, ensureBuilt, meshes, pickupMeshes, setSource, src, worldView } from './app/session';
 import { debugFrame } from './app/debug';
+import { padNav } from './app/padnav';
+import { A11Y } from './a11y';
 import { NOBODY, adaptResolution, announcer, audio, cam, codeEl, creator, fx, gas, gasFog, input, killcam, popups, renderer, ringMesh, scene, settings, title, turdMeshes } from './app/stage';
 
 let reelField: GasField | null = null; // settled gas as recorded, shown during the reel
@@ -67,6 +69,7 @@ function frame(now: number): void {
   clock += dt;
   st.clock = clock;
   input.update(dt);
+  padNav();
   creator.frame(dt);
 
   const s = src;
@@ -244,7 +247,7 @@ function frame(now: number): void {
       s.pos(st.specId, rp);
       mx = rp.x; my = rp.y; mz = rp.z;
       camMode = 'third';
-      spectateEl.textContent = `watching ${s.players[st.specId].name}`;
+      spectateEl.textContent = `watching ${s.players[st.specId].name}${s.config.mode === 'lss' && phase !== 'warmup' ? ' · you are back in next round' : ''}`;
     }
   }
 
@@ -253,7 +256,7 @@ function frame(now: number): void {
   aimFrame(s, cam, !replay && input.active);
   if (st.shakeT > 0) {
     st.shakeT -= dt;
-    const k = st.shakeT * 0.5;
+    const k = st.shakeT * 0.5 * A11Y.shake;
     cam.position.x += (Math.random() - 0.5) * k;
     cam.position.y += (Math.random() - 0.5) * k;
     cam.position.z += (Math.random() - 0.5) * k;

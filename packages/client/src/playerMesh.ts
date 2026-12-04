@@ -1,3 +1,4 @@
+import { A11Y } from './a11y';
 import * as THREE from 'three';
 import { SHADOWS, toon, celPatch } from './toon';
 import { TUNING } from '../../shared/src/tuning';
@@ -203,7 +204,7 @@ export class PlayerMesh {
   }
 
   // hit flash: fart green for gas, red for everything else
-  flash(gas = false): void { this.flashT = 0.14; this.flashColor.setHex(gas ? 0x7dff3a : 0xff4a3a); this.hurtT = HURT_TIME; }
+  flash(gas = false): void { this.flashT = A11Y.calm ? 0.05 : 0.14; this.flashColor.setHex(gas ? 0x7dff3a : 0xff4a3a); this.hurtT = HURT_TIME; }
 
   // spawn protection: flicker
   setStatus(protectedNow: boolean): void {

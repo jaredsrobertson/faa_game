@@ -143,7 +143,7 @@ export function updateHud(s: GameSource, dt: number): void {
   width(hpFill, me.hp);
   width(fartFill, me.bar);
   fartBar.classList.toggle('ready', me.bar >= 100);
-  put(scoreEl, m.phase === 'warmup' ? '' : cfg.mode === 'lss' ? `ROUNDS ${m.roundWins[s.me] ?? 0}  K ${me.kills}` : `K ${me.kills}   D ${me.deaths}`);
+  put(scoreEl, m.phase === 'warmup' ? '' : cfg.mode === 'lss' ? `ROUNDS ${m.roundWins[s.me] ?? 0} · KILLS ${me.kills}` : `KILLS ${me.kills} · DEATHS ${me.deaths}`);
   const net = netOf(s);
   if (net) {
     let humans = 0;
@@ -163,7 +163,9 @@ export function updateHud(s: GameSource, dt: number): void {
       bar = `<span class="red">RED ${m.teamScore[0]}</span> — <span class="blue">${m.teamScore[1]} BLUE</span> · ${fmtTime(m.t)} · to ${cfg.killLimit}${mine}`;
     } else if (cfg.mode === 'lss') {
       const alive = live.filter((p) => p.alive).length;
-      bar = `ROUND ${m.round}/${cfg.rounds} · ${fmtTime(m.phase === 'playing' ? m.t : cfg.timeLimit)} · ${alive} alive${m.ring > 0 ? ' · RING CLOSING' : ''}`;
+      const last = m.round >= cfg.rounds || Math.max(0, ...m.roundWins) >= Math.ceil(cfg.rounds / 2); // (the match itself decides; this only words the wait)
+      bar = m.phase === 'roundEnd' ? `ROUND ${m.round}/${cfg.rounds} OVER${last ? '' : ` · next round in ${Math.ceil(m.t)}`}`
+        : `ROUND ${m.round}/${cfg.rounds} · ${fmtTime(m.phase === 'playing' ? m.t : cfg.timeLimit)} · ${alive} alive${m.ring > 0 ? ' · RING CLOSING' : ''}`;
     } else {
       const top = [...live].sort((a, b) => b.kills - a.kills)[0];
       bar = `${fmtTime(m.phase === 'playing' ? m.t : cfg.timeLimit)} · leader ${esc(top?.name ?? '-')} ${top?.kills ?? 0}/${cfg.killLimit}`;
@@ -214,7 +216,7 @@ export function updateHud(s: GameSource, dt: number): void {
 
   ringWarn.classList.toggle('on', m.ring > 0 && me.alive && Math.hypot(me.phys.x, me.phys.z) > m.ring);
 
-  const showBoard = input.keys.has('Tab');
+  const showBoard = input.boardHeld;
   boardEl.classList.toggle('hidden', !showBoard);
   if (showBoard) {
     const lss = cfg.mode === 'lss';

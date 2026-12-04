@@ -1,6 +1,7 @@
 // World effects, all pooled: mega shockwaves (flash, rings, dome, smoke, debris), death bursts, fire and embers,
 // chunky cartoon smoke (launch contrails, landings, smouldering remains, burning players), and decals that stay
 // for the whole match (scorch, burns, craters, stains): by the end the arena looks like a war happened in it.
+import { A11Y } from './a11y';
 import * as THREE from 'three';
 import { toon } from './toon';
 import { TUNING } from '../../shared/src/tuning';
@@ -291,6 +292,7 @@ export class Effects {
 
   // a white-hot blink at the centre of a blast
   flash(x: number, y: number, z: number, size: number): void {
+    if (A11Y.calm) return; // (the blast still has its ring, dome and debris)
     let f = this.flashes.find((v) => v.t >= 1);
     if (!f) {
       f = { m: new THREE.Mesh(PUFF_GEO, new THREE.MeshBasicMaterial({ color: 0xfff6d8, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false })), t: 1 };
