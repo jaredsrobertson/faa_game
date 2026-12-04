@@ -2,6 +2,7 @@
 import { fieldCenter } from './packages/shared/src/gasfield';
 import WebSocket from 'ws';
 import { startServer, type GameServer } from './packages/server/src/server';
+import { pageHeaders } from './packages/server/src/headers';
 import { NetGame, type SocketLike } from './packages/client/src/net';
 import { packInput, type JoinMsg } from './packages/shared/src/protocol';
 import { DEFAULT_FACE } from './packages/shared/src/face';
@@ -52,7 +53,7 @@ function lagSocket(url: string): SocketLike {
     const payload: unknown = isBinary ? buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.length) : buf.toString();
     down(inAt, () => s.onmessage?.({ data: payload }));
   });
-  ws.on('close', () => { setTimeout(() => s.onclose?.(undefined as never), Math.max(0, inAt - Date.now()) + 1); });
+  ws.on('close', () => down(Math.max(inAt, Date.now()), () => s.onclose?.(undefined as never))); // after the last message, never before it
   ws.on('error', () => s.onerror?.(undefined as never));
   return s;
 }
@@ -371,7 +372,7 @@ async function main(): Promise<void> {
   {
     const fs = await import('node:fs'); const os = await import('node:os'); const path = await import('node:path');
     const html = path.join(os.tmpdir(), `faa-test-${process.pid}.html`);
-    fs.writeFileSync(html, '<!doctype html>' + 'fart '.repeat(20000));
+    fs.writeFileSync(html, '<!doctype html>' + 'fart '.repeat(20000) + '<script>var game = 1;</script>');
     const s5 = await startServer({ port: 0, htmlPath: html });
     const base = `http://127.0.0.1:${s5.port}`;
     const res = await fetch(base + '/', { headers: { 'accept-encoding': 'gzip' } });
@@ -379,6 +380,16 @@ async function main(): Promise<void> {
     const etag = res.headers.get('etag') ?? '';
     const again = await fetch(base + '/', { headers: { 'if-none-match': etag } });
     expect('page-compressed', res.headers.get('content-encoding') === 'gzip' && body.length > 100000 && again.status === 304, `gzip + etag, revisit = ${again.status}`);
+    {
+      const crypto = await import('node:crypto');
+      const want = `'sha256-${crypto.createHash('sha256').update('var game = 1;').digest('base64')}'`;
+      const csp = res.headers.get('content-security-policy') ?? '';
+      const health = await fetch(base + '/health');
+      const odd = pageHeaders([], 'evil.example; script-src *')['content-security-policy'];
+      expect('page-policy', csp.includes(`script-src ${want};`) && !/script-src[^;]*unsafe/.test(csp) && csp.includes(`ws://127.0.0.1:${s5.port}`) && csp.includes("frame-ancestors 'self'")
+        && res.headers.get('x-content-type-options') === 'nosniff' && health.headers.get('x-content-type-options') === 'nosniff' && again.headers.get('content-security-policy') === csp && !odd.includes('evil') && odd.includes("script-src 'none'"),
+        `only the page's own script may run (${want.slice(1, 18)}...), socket only to this host, nosniff everywhere, a forged Host adds nothing`);
+    }
     const tryOpen = (headers: Record<string, string>) => new Promise<boolean>((done) => {
       const w = new WebSocket(`ws://127.0.0.1:${s5.port}/ws`, { headers });
       w.on('open', () => { w.close(); done(true); });

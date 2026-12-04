@@ -304,4 +304,7 @@ requestAnimationFrame(frame);
 }
 
 // debug hook for automated browser tests
-(window as unknown as Record<string, unknown>).__faa = { get src() { return src; }, input, cam, creator, killcam, scene };
+// test hook: only on a developer's machine, or when asked for with ?debug
+if (/^(localhost|127\.0\.0\.1|)$/.test(location.hostname) || /[?&]debug\b/.test(location.search)) {
+  (window as unknown as Record<string, unknown>).__faa = { get src() { return src; }, input, cam, creator, killcam, scene };
+}
