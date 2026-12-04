@@ -45,7 +45,8 @@ const clamp = (v: number, lo: number, hi: number) => (v < lo ? lo : v > hi ? hi 
 export function sanitizeFace(raw: unknown): Face {
   const r = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
   const num = (k: keyof Face, lo: number, hi: number) => {
-    const v = Number(r[k]);
+    const raw = r[k];
+    const v = typeof raw === 'number' ? raw : typeof raw === 'string' && raw.trim() !== '' ? Number(raw) : NaN; // (never coerce objects: that can throw)
     return Number.isFinite(v) ? clamp(v, lo, hi) : DEFAULT_FACE[k];
   };
   const int = (k: keyof Face, max: number) => Math.round(num(k, 0, max));

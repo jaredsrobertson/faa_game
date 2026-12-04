@@ -22,7 +22,7 @@ import { MatchController, defaultConfig, sanitizeConfig, packMatch, type MatchCo
 import { sanitizeFace, randomFace, faceColor, type Face } from '../../shared/src/face';
 import { mulberry32 } from '../../shared/src/rng';
 import {
-  MAX_PLAYERS, BOT_NAMES, packPuff, packTurd, unpackInput, cleanName, cleanCode, cleanChat, toBase64,
+  MAX_PLAYERS, BOT_NAMES, packPuff, packTurd, unpackInput, cleanName, cleanCode, cleanChat, toBase64, wireNum, wireStr,
   type RosterEntry, type RoomInfo,
 } from '../../shared/src/protocol';
 
@@ -448,6 +448,19 @@ export function startServer(opts: ServerOptions): Promise<GameServer> {
     if (creations.size > 5000) creations.clear();
     return true;
   };
+  // wrong room codes / dead rejoin tokens per address: a few typos are fine, guessing codes is not
+  const misses = new Map<string, number[]>();
+  const tooManyMisses = (ip: string): boolean => {
+    const now = Date.now();
+    const list = (misses.get(ip) ?? []).filter((t) => now - t < NET.joinMissWindow * 1000);
+    list.push(now);
+    misses.set(ip, list);
+    if (misses.size > 5000) misses.clear();
+    return list.length > NET.joinMissBurst;
+  };
+  const guessing = (ip: string): boolean => (misses.get(ip) ?? []).filter((t) => Date.now() - t < NET.joinMissWindow * 1000).length >= NET.joinMissBurst;
+  const FULL = 'the server is full — try again in a few minutes';
+  const SLOW = 'too many wrong room codes — wait a minute';
 
   const newCode = (): string => {
     for (;;) {
@@ -577,13 +590,13 @@ export function startServer(opts: ServerOptions): Promise<GameServer> {
       if (left <= 0) conns.delete(ip); else conns.set(ip, left);
       leaveRoom(c, false);
     };
-    ws.on('message', (raw: RawData) => {
+    const onMessage = (raw: RawData): void => {
       const nowMs = Date.now();
       if (nowMs - msgWindow >= 1000) { msgWindow = nowMs; msgs = 0; }
       if (++msgs > NET.maxMsgsPerSec) { ws.terminate(); return; } // flooding
       let m: Record<string, unknown>;
       try { m = JSON.parse(String(raw)); } catch { return; }
-      if (!m || typeof m !== 'object') return;
+      if (!m || typeof m !== 'object' || Array.isArray(m)) return;
       const room = c.room;
       const slot = room ? room.slots[c.slot] : undefined;
       const mine = !!slot && slot.client === c;
@@ -591,7 +604,7 @@ export function startServer(opts: ServerOptions): Promise<GameServer> {
 
       switch (m.t) {
         case 'ping':
-          send(c, { t: 'pong', n: Number(m.n) || 0 });
+          send(c, { t: 'pong', n: wireNum(m.n) || 0 });
           return;
         case 'in': {
           if (!mine) return;
@@ -603,8 +616,9 @@ export function startServer(opts: ServerOptions): Promise<GameServer> {
         }
         case 'create': {
           if (room) return;
+          if (rooms.size >= NET.maxRooms) { send(c, { t: 'err', msg: FULL }); return; }
           if (!allowCreate(ip)) { send(c, { t: 'err', msg: 'too many rooms created — try again in a minute' }); return; }
-          const cfg = defaultConfig('ffa', Math.max(0, Math.min(MAX_PLAYERS - 1, Number(m.bots) | 0)));
+          const cfg = defaultConfig('ffa', Math.max(0, Math.min(MAX_PLAYERS - 1, wireNum(m.bots) | 0)));
           const r = new Room(newCode(), false, cfg, roomOpts);
           rooms.set(r.code, r);
           enter(c, r, m);
@@ -612,8 +626,9 @@ export function startServer(opts: ServerOptions): Promise<GameServer> {
         }
         case 'join': {
           if (room) return;
+          if (guessing(ip)) { send(c, { t: 'err', msg: SLOW }); return; }
           const r = rooms.get(cleanCode(m.code));
-          if (!r) { send(c, { t: 'err', msg: 'no room with that code' }); return; }
+          if (!r) { send(c, { t: 'err', msg: tooManyMisses(ip) ? SLOW : 'no room with that code' }); return; }
           enter(c, r, m);
           return;
         }
@@ -623,6 +638,7 @@ export function startServer(opts: ServerOptions): Promise<GameServer> {
             .filter((x) => x.isPublic && x.canJoin())
             .sort((a, b) => b.humans() - a.humans())[0];
           if (!r) {
+            if (rooms.size >= NET.maxRooms) { send(c, { t: 'err', msg: FULL }); return; }
             if (!allowCreate(ip)) { send(c, { t: 'err', msg: 'too many rooms created — try again in a minute' }); return; }
             r = new Room(newCode(), true, { ...defaultConfig('ffa', 5), timeLimit: TUNING.match.quickPlayTime }, roomOpts);
             rooms.set(r.code, r);
@@ -632,9 +648,10 @@ export function startServer(opts: ServerOptions): Promise<GameServer> {
         }
         case 'rejoin': {
           if (room) return;
+          if (guessing(ip)) { send(c, { t: 'err', msg: SLOW, rejoinFailed: true }); return; }
           const r = rooms.get(cleanCode(m.code));
-          const id = r ? r.rejoin(c, String(m.token ?? '')) : -1;
-          if (!r || id < 0) { send(c, { t: 'err', msg: 'that match is gone', rejoinFailed: true }); return; }
+          const id = r ? r.rejoin(c, wireStr(m.token)) : -1;
+          if (!r || id < 0) { tooManyMisses(ip); send(c, { t: 'err', msg: 'that match is gone', rejoinFailed: true }); return; }
           c.room = r; c.slot = id;
           send(c, r.welcome(id));
           r.sendRoster();
@@ -699,6 +716,13 @@ export function startServer(opts: ServerOptions): Promise<GameServer> {
           return;
         }
       }
+    };
+    // a message must never take the server down: whatever it does, the worst case is this one socket
+    ws.on('message', (raw: RawData) => {
+      try { onMessage(raw); } catch (e) {
+        console.error('message handler error', e);
+        try { ws.terminate(); } catch { /* closing */ }
+      }
     });
     ws.on('close', bye);
     ws.on('error', bye);
@@ -717,7 +741,19 @@ export function startServer(opts: ServerOptions): Promise<GameServer> {
           continue;
         }
         room.emptyFor = 0;
-        const kick = room.step();
+        let kick: number[];
+        try { kick = room.step(); } catch (e) {
+          // a bug in one match must not end every match: this room closes, the rest play on
+          console.error(`room ${code} crashed and was closed`, e);
+          rooms.delete(code);
+          for (const s of room.slots) {
+            const cl = s.client;
+            if (!cl) continue;
+            cl.room = null; cl.slot = -1;
+            try { cl.ws.send(JSON.stringify({ t: 'err', msg: 'this match hit a server error and was closed — sorry! Start a new one.', kicked: true })); cl.ws.close(); } catch { /* closing */ }
+          }
+          continue;
+        }
         for (const id of kick) {
           const s = room.slots[id];
           if (s.client) {

@@ -7,7 +7,10 @@ import { applyDamage } from './packages/shared/src/sim/combat';
 import { generateWorld, validateGrid } from './packages/shared/src/mapgen';
 import { createBrain, botInput, findPath } from './packages/shared/src/bots';
 import { MatchController, defaultConfig, type MatchConfig } from './packages/shared/src/match';
-import { cleanName } from './packages/shared/src/protocol';
+import { cleanName, cleanChat, cleanCode, unpackInput, wireNum, wireStr } from './packages/shared/src/protocol';
+import { sanitizeConfig } from './packages/shared/src/match';
+import { sanitizeFace, DEFAULT_FACE } from './packages/shared/src/face';
+import { SPECIAL_MATCH } from './packages/shared/src/sim';
 import { allNames, randomName } from './packages/client/src/names';
 import { TUNING } from './packages/shared/src/tuning';
 import { encodeShared, encodeHead, decodeSnapshot } from './packages/shared/src/snapshot';
@@ -1114,6 +1117,47 @@ expect('name-filter', cleanName('xXfuckXx') === 'Player' && cleanName('Grapes') 
   pp.phys.vz = 14;
   for (let i = 0; i < 30; i++) simStep(ps, [still()], pw2, DT, []);
   expect('pipe-walls', Math.abs(pp.phys.z - pcc.z) < CELL / 2 && pp.phys.y > DECK_H, `shoved sideways: ${(pp.phys.z - pcc.z).toFixed(2)} m off centre, y ${pp.phys.y.toFixed(1)}`);
+}
+
+// ---------- untrusted wire values: objects that throw when coerced must be harmless ----------
+{
+  // (JSON a client can send: String() / Number() on these throws "Cannot convert object to primitive value")
+  const evil: unknown[] = [JSON.parse('{"toString":1}'), JSON.parse('{"toString":1,"valueOf":1}'), JSON.parse('[{"valueOf":null,"toString":null}]'), null, undefined, true, [], {}];
+  let threw = '';
+  const safe = (label: string, f: () => unknown) => { try { f(); } catch (e) { threw ||= `${label}: ${String(e)}`; } };
+  for (const v of evil) {
+    safe('wireStr', () => wireStr(v)); safe('wireNum', () => wireNum(v));
+    safe('cleanName', () => cleanName(v)); safe('cleanChat', () => cleanChat(v, 120)); safe('cleanCode', () => cleanCode(v));
+    safe('unpackInput', () => unpackInput({ t: 'in', s: v, f: v, st: v, y: v, b: v, p: v, tg: v }));
+    safe('unpackInput2', () => unpackInput({ t: 'in', s: 1, f: 0, st: 0, y: 0, b: v, p: v, tg: v }));
+    safe('sanitizeConfig', () => sanitizeConfig({ mode: v, killLimit: v, timeLimit: v, rounds: v, bots: v, difficulty: v, maxPlayers: v, lowGravity: v, specials: v, hazards: v, arena: v }, defaultConfig()));
+    safe('sanitizeConfigRoot', () => sanitizeConfig(v, defaultConfig()));
+    safe('sanitizeFace', () => sanitizeFace({ color: v, eyes: v, eyeSpacing: v, eyeHeight: v, eyeSize: v, mouth: v, mouthHeight: v, mouthSize: v, butt: v }));
+    safe('sanitizeFaceRoot', () => sanitizeFace(v));
+  }
+  const cfg = sanitizeConfig({ killLimit: evil[1], bots: '3', timeLimit: 240 }, defaultConfig());
+  const face = sanitizeFace({ color: evil[0], eyeSize: '1.2' });
+  expect('wire-hostile-values', threw === '' && cleanName(evil[0]) === 'Player' && cleanName(42) === '42' && cleanCode(evil[1]) === ''
+    && cfg.killLimit === defaultConfig().killLimit && cfg.bots === 3 && cfg.timeLimit === 240 && face.color === DEFAULT_FACE.color && face.eyeSize === 1.2,
+    threw || 'names, chat, codes, inputs, configs and faces all survive objects that throw on coercion; good values still read');
+  const okIn = unpackInput({ s: 7, f: 1, st: 0, y: 0.5, b: 3 });
+  const bad = [{ s: 1.5 }, { s: 0 }, { s: -3 }, { s: 1e308 }, { s: 'x' }, {}].map((m) => unpackInput({ f: 0, st: 0, y: 0, b: 0, ...m }));
+  expect('input-seq-validated', okIn?.seq === 7 && okIn.inp.jump && okIn.inp.fart === true && bad.every((b) => b === null), 'whole positive sequence numbers only');
+}
+
+// ---------- lock-on: the server only honours a target the thrower could have locked ----------
+{
+  const w = generateWorld(3, true, false, 'flat');
+  const throwAt = (dist: number): number => {
+    const s = createSim(w, 1);
+    const a = addPlayer(s, w, 'A', 0, false), b = addPlayer(s, w, 'B', 0, false);
+    place(a, -dist / 2, 30, 0); place(b, dist / 2, 30, 0); // (high up: nothing in the way, nobody lands in time)
+    a.special = SPECIAL_MATCH;
+    simStep(s, [{ ...idle, special: true, target: b.id, pitch: 0 }, { ...idle }], w, DT, []);
+    return s.shots[0]?.target ?? -99;
+  };
+  const near = throwAt(TUNING.special.seekRange - 1), far = throwAt(TUNING.special.seekRange * TUNING.special.lockSlack + 5);
+  expect('lock-on-range', near === 1 && far === -1, `inside range: locked on ${near}; ${Math.round(TUNING.special.seekRange * TUNING.special.lockSlack + 5)} m away: ${far === -1 ? 'no lock (homes on the nearest instead)' : 'LOCKED'}`);
 }
 
 console.log('ALL PASS');
