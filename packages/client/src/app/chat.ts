@@ -5,7 +5,7 @@ import { NetGame } from '../net';
 import { chatBox, chatInput, chatLog, esc, hex } from './dom';
 import { netAlive, netOf } from './menus';
 import { src } from './session';
-import { audio, input } from './stage';
+import { audio, input, popups } from './stage';
 
 function addChat(html: string): void {
   const el = document.createElement('div');
@@ -42,6 +42,17 @@ chatInput.addEventListener('keydown', (e) => {
   } else if (e.key === 'Escape') closeChat();
 });
 
+// quick chat: number keys 1-4 say one of these (to the room online; over your own head in solo)
+export const QUICK = ['You stink!', 'Smell ya later!', 'Who cut the cheese?', 'Nice fart!'];
+let quickT = 0;
+input.onQuickChat = (n) => {
+  if (performance.now() - quickT < 1200) return; // (the server allows 3 per 5 s anyway)
+  quickT = performance.now();
+  const net = netOf(src);
+  if (netAlive(net)) net!.send({ t: 'chat', text: QUICK[n] });
+  else if (src) { popups.say(src.me, QUICK[n]); addChat(`<b>you</b>: ${esc(QUICK[n])}`); }
+};
+
 export function drainChat(net: NetGame): void {
   while (net.chat.length) {
     const c = net.chat.shift()!;
@@ -49,6 +60,7 @@ export function drainChat(net: NetGame): void {
     else {
       const color = hex(faceColor(net.faces[c.id] ?? net.faces[0]));
       addChat(`<b style="color:${color}">${esc(c.name)}</b>: ${esc(c.text)}`);
+      popups.say(c.id, c.text);
       if (c.id !== net.me) audio.chat();
     }
   }

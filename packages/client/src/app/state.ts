@@ -19,6 +19,7 @@ export const st = {
   fovKick: 0,                          // degrees, decays
   fovNow: 90,
   clock: 0,                            // s since page load (render time)
+  lockId: -1,                          // the enemy a thrown special will hunt (-1: none)
   lobbyFart: false,                    // holding left click in the lobby: your character farts for everyone
   dt: 0,                               // this frame's length, s
 };

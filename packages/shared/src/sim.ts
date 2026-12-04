@@ -41,12 +41,19 @@ export function stepOnePlayer(
   if (raw.special && p.special !== SPECIAL_NONE && !predict) {
     const pitch = Math.max(-1.4, Math.min(1.4, raw.pitch ?? 0));
     const cp = Math.cos(pitch);
-    const dx = -Math.sin(p.phys.yaw) * cp, dy = Math.sin(pitch), dz = -Math.cos(p.phys.yaw) * cp;
+    let dx = -Math.sin(p.phys.yaw) * cp, dy = Math.sin(pitch), dz = -Math.cos(p.phys.yaw) * cp;
+    // locked on: thrown at them (a little lob), and it hunts only them
+    const tg = sim.players[raw.target ?? -1];
+    const target = tg && tg.alive && tg.id !== p.id && !sameTeam(tg, p) ? tg.id : -1;
+    if (tg && target >= 0) {
+      const ax = tg.phys.x - p.phys.x, ay = tg.phys.y - p.phys.y + 0.8, az = tg.phys.z - p.phys.z, al = Math.hypot(ax, ay, az) || 1;
+      dx = ax / al; dy = ay / al; dz = az / al;
+    }
     sim.shots.push({
       id: sim.nextShotId++, owner: p.id, kind: p.special,
       x: p.phys.x + dx * 0.8, y: p.phys.y + 0.25 + dy * 0.8, z: p.phys.z + dz * 0.8,
       vx: dx * SP.speed, vy: dy * SP.speed, vz: dz * SP.speed,
-      travelled: 0, life: SP.life,
+      travelled: 0, life: SP.life, target,
     });
     events.push({ type: 'special', id: p.id, kind: p.special });
     p.special = SPECIAL_NONE;
@@ -197,13 +204,16 @@ function playerCollisions(sim: Sim, world: World, events: SimEvent[]): void {
         const vb = -(B.phys.vx * ux + B.phys.vz * uz); // B moving toward A
         const closing = va + vb;
         if (closing > PL.bodyCheckSpeed) {
-          // the faster one checks the other
+          // the faster one checks the other, as hard as it is faster (a runner flattens someone standing still)
           const atk = va >= vb ? A : B, vic = atk === A ? B : A;
           const sx = atk === A ? ux : -ux, sz = atk === A ? uz : -uz;
           if (vic.protT <= 0) {
-            const imp = PL.bodyCheckImpulse * (closing / PL.bodyCheckSpeed) * launchMul(vic);
+            const edge = Math.max(va, vb) - Math.min(va, vb) * 0.5;
+            const airmail = !vic.phys.grounded && vic.stunT > 0 && !sameTeam(atk, vic);
+            const imp = PL.bodyCheckImpulse * Math.max(edge, closing * 0.5) * launchMul(vic) * (airmail ? TUNING.combo.launchMul : 1);
+            if (airmail) events.push({ type: 'combo', id: atk.id, victim: vic.id, kind: 'airmail' });
             vic.phys.vx += sx * imp; vic.phys.vz += sz * imp;
-            vic.phys.vy = Math.max(vic.phys.vy, 3);
+            vic.phys.vy = Math.max(vic.phys.vy, 3 + imp * 0.22);
             vic.phys.grounded = false;
             vic.stunT = Math.max(vic.stunT, PL.bodyCheckStun);
             if (!sameTeam(atk, vic)) { vic.lastDamager = atk.id; vic.lastDamageT = sim.time; }

@@ -36,13 +36,23 @@ function ignite(sim: Sim, by: number, x: number, y: number, z: number, events: S
         seen[j] = 1; cells.push(j);
       }
     }
+    const caught: { p: SimPlayer; i: number }[] = [];
     for (const p of sim.players) {
       if (!p.alive) continue;
       const cx = Math.floor((p.phys.x - f.origin) / f.cell), cz = Math.floor((p.phys.z - f.origin) / f.cell);
       if (cx < 0 || cz < 0 || cx >= n || cz >= n) continue;
       const i = cz * n + cx;
       if (!seen[i] || p.phys.y - R > f.surf[i] + f.d[i] * GAS.thickness + 0.8) continue;
-      applyDamage(sim, p, by, SP.fireBase + SP.fireDense * Math.min(1.5, f.d[i]), 'fire', events);
+      caught.push({ p, i });
+    }
+    // FLAMBÉ: lighting up a crowd
+    const thrower = sim.players[by];
+    const enemies = caught.filter(({ p }) => p.id !== by && !(thrower && sameTeam(thrower, p)));
+    const flambe = enemies.length >= TUNING.combo.flambeMin;
+    if (flambe) for (const { p } of enemies) events.push({ type: 'combo', id: by, victim: p.id, kind: 'flambe' });
+    for (const { p, i } of caught) {
+      const bonus = flambe && enemies.some((e) => e.p === p) ? TUNING.combo.flambeBonus : 0;
+      applyDamage(sim, p, by, SP.fireBase + SP.fireDense * Math.min(1.5, f.d[i]) + bonus, 'fire', events);
       if (p.alive) { p.phys.vy = Math.max(p.phys.vy, 5); p.phys.grounded = false; }
     }
     for (let k = sim.puffs.length - 1; k >= 0; k--) {
@@ -61,9 +71,12 @@ export function stepShots(sim: Sim, world: World, dt: number, events: SimEvent[]
     const s = sim.shots[k];
     const owner = sim.players[s.owner];
     s.life -= dt;
-    if (s.travelled >= SP.seekAfter) {
+    const locked = sim.players[s.target];
+    const lockedOn = !!locked && locked.alive;
+    if (lockedOn || s.travelled >= SP.seekAfter) {
       let best: SimPlayer | null = null, bd: number = SP.seekRange;
-      for (const t of sim.players) {
+      if (lockedOn) { best = locked; bd = Math.hypot(locked.phys.x - s.x, locked.phys.y - s.y, locked.phys.z - s.z) || 1; }
+      else for (const t of sim.players) {
         if (!t.alive || t.id === s.owner || (owner && sameTeam(owner, t))) continue;
         const d = Math.hypot(t.phys.x - s.x, t.phys.y - s.y, t.phys.z - s.z);
         if (d < bd) { bd = d; best = t; }
@@ -123,13 +136,17 @@ export function fireMega(sim: Sim, p: SimPlayer, world: World, events: SimEvent[
       if (d > M.radius) continue;
       if (segmentBlocked(world, px, py, pz, t.phys.x, t.phys.y, t.phys.z)) continue; // cover blocks the blast
       const k = 1 - d / M.radius;
-      applyDamage(sim, t, p.id, (M.dmgEdge + (M.dmgCenter - M.dmgEdge) * k) * mul, 'mega', events);
+      // combos: blasting someone already flying, or sliding on a turd
+      const combo = !t.phys.grounded && t.stunT > 0 ? 'airmail' : t.slipT > 0 ? 'slipnblast' : null;
+      const cm = combo ? TUNING.combo.dmgMul : 1;
+      if (combo) events.push({ type: 'combo', id: p.id, victim: t.id, kind: combo });
+      applyDamage(sim, t, p.id, (M.dmgEdge + (M.dmgCenter - M.dmgEdge) * k) * mul * cm, 'mega', events);
       if (!t.alive) continue;
       const far = d > 0.01;
       const nx = far ? dx / d : 0;
       const ny = (far ? Math.max(0, dy / d) : 1) + M.knockLoft;
       const nz = far ? dz / d : 0;
-      const kb = M.knockback * (0.4 + 0.6 * k) * launchMul(t); // hp is already down from this blast
+      const kb = M.knockback * (0.4 + 0.6 * k) * launchMul(t) * (combo ? TUNING.combo.launchMul : 1); // hp is already down from this blast
       t.phys.vx += nx * kb;
       t.phys.vy += ny * kb * M.knockUp * Math.sqrt(sim.gscale);
       t.phys.vz += nz * kb;

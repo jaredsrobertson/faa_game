@@ -26,6 +26,7 @@ export class Input {
   private turdLatch = false;
   private specialLatch = false;
   onStateChange: () => void = () => {};
+  onQuickChat: (n: number) => void = () => {};
 
   constructor(private el: HTMLElement) {
     const typing = (e: KeyboardEvent) => e.target instanceof HTMLInputElement;
@@ -35,6 +36,7 @@ export class Input {
       if (e.code === 'KeyV' && !e.repeat) this.camMode = this.camMode === 'third' ? 'first' : 'third';
       if (e.code === 'KeyQ' && !e.repeat && this.active) this.turdLatch = true;
       if (e.code === 'KeyE' && !e.repeat && this.active) this.specialLatch = true;
+      if (/^Digit[1-4]$/.test(e.code) && !e.repeat && this.active) this.onQuickChat(Number(e.code[5]) - 1);
       if (e.code === 'Escape' && this.playing && !this.locked) this.pause();
       this.keys.add(e.code);
     });

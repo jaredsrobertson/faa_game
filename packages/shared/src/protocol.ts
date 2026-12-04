@@ -38,7 +38,7 @@ export type ClientMsg =
   | { t: 'start' } | { t: 'rematch' } | { t: 'lobby' } | { t: 'newmap' }
   | InputMsg;
 
-export interface InputMsg { t: 'in'; s: number; f: number; st: number; y: number; b: number; p?: number; }
+export interface InputMsg { t: 'in'; s: number; f: number; st: number; y: number; b: number; p?: number; tg?: number; }
 
 const r = (v: number) => Math.round(v * 1000) / 1000;
 
@@ -110,6 +110,7 @@ export function packInput(seq: number, inp: PlayerInput): InputMsg {
     t: 'in', s: seq, f: inp.forward, st: inp.strafe, y: inp.yaw,
     b: (inp.jump ? 1 : 0) | (inp.fart ? 2 : 0) | (inp.mega ? 4 : 0) | (inp.turd ? 8 : 0) | (inp.special ? 16 : 0) | (inp.lobby ? 32 : 0),
     p: inp.special ? Math.round((inp.pitch ?? 0) * 100) / 100 : undefined,
+    tg: inp.special && (inp.target ?? -1) >= 0 ? inp.target : undefined,
   };
 }
 
@@ -124,6 +125,7 @@ export function unpackInput(m: Record<string, unknown>): { seq: number; inp: Pla
       forward: clampAxis(f), strafe: clampAxis(st), yaw: Math.max(-1e4, Math.min(1e4, y)),
       jump: !!(b & 1), fart: !!(b & 2), mega: !!(b & 4), turd: !!(b & 8), special: !!(b & 16), lobby: !!(b & 32),
       pitch: Math.max(-1.5, Math.min(1.5, Number(m.p) || 0)),
+      target: Number.isInteger(m.tg) ? Number(m.tg) : -1,
     },
   };
 }

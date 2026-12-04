@@ -45,6 +45,7 @@ export let deathText = '';
 export const rp: RenderPos = { x: 0, y: 0, z: 0, yaw: 0 };
 export const rp2: RenderPos = { x: 0, y: 0, z: 0, yaw: 0 };
 let lastKillT = -9;
+const COMBOS: Record<string, [string, string]> = { airmail: ['AIR MAIL!', 'airmail'], slipnblast: ['SLIP \'N BLAST!', 'slipnblast'], flambe: ['FLAMBÉ!', 'flambe'] };
 
 export function handleEvents(s: GameSource, events: SimEvent[]): void {
   const me = s.players[s.me];
@@ -180,6 +181,19 @@ export function handleEvents(s: GameSource, events: SimEvent[]): void {
         break;
       }
     }
+  }
+  // combos: one callout per move (FLAMBÉ reports every enemy it caught)
+  const seenCombo = new Set<string>();
+  for (const e of events) {
+    if (e.type !== 'combo' || seenCombo.has(e.id + e.kind)) continue;
+    seenCombo.add(e.id + e.kind);
+    const [title, clip] = COMBOS[e.kind];
+    const who = s.players[e.id]?.name ?? '?', vic = s.players[e.victim]?.name ?? '?';
+    const caught = e.kind === 'flambe' ? events.filter((x) => x.type === 'combo' && x.id === e.id && x.kind === 'flambe').length : 0;
+    banner(title, 2, e.kind === 'flambe' ? `${who} torched ${caught}` : `${who} on ${vic}`, true);
+    announcer.say(clip);
+    feed(e.kind === 'flambe' ? `${who} pulled a ${title} on ${caught}` : `${who} pulled a ${title} on ${vic}`, e.id === s.me || e.victim === s.me);
+    if (e.id === s.me) { st.shakeT = Math.max(st.shakeT, 0.3); st.fovKick = Math.max(st.fovKick, 8); }
   }
   const calls: Callout[] = announcer.process(st.dt, events, s.players, s.me, s.match.phase);
   for (const c of calls) banner(c.text, c.big ? 2.2 : 1.5, c.sub, true);

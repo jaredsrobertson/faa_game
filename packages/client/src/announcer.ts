@@ -20,6 +20,7 @@ export const VO_CLIPS = [
   'firstwhiff', 'doubledutch', 'tripletoot', 'quadsqueaker', 'naturaldigaster', 'gassingspree', 'unstoppablestench',
   'walkingbiohazard', 'weaponofgasdestruction', 'gassedout', 'payback',
   'firstplace', 'secondplace', 'thirdplace', // "you finished first / second / third!"
+  'airmail', 'slipnblast', 'flambe',          // combos
 ];
 const PLACE = ['firstplace', 'secondplace', 'thirdplace'];
 const COUNT = ['', 'one', 'two', 'three'];

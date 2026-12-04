@@ -31,6 +31,29 @@ function popTexture(name: IconName, text: string, color: string): THREE.CanvasTe
   return t;
 }
 
+// a speech bubble (quick chat and chat lines, over the speaker's head)
+function sayTexture(text: string): THREE.CanvasTexture {
+  const key = `say|${text}`;
+  let t = texCache.get(key);
+  if (t) return t;
+  const font = '600 54px system-ui, "Segoe UI", Arial, sans-serif';
+  const probe = document.createElement('canvas').getContext('2d')!;
+  probe.font = font;
+  const w = Math.min(900, probe.measureText(text).width);
+  const c = document.createElement('canvas');
+  c.width = Math.ceil(w + 70); c.height = 128;
+  const ctx = c.getContext('2d')!;
+  ctx.fillStyle = '#ede6d6'; ctx.strokeStyle = '#0d0b12'; ctx.lineWidth = 8;
+  ctx.beginPath(); ctx.roundRect(6, 6, c.width - 12, 92, 18); ctx.moveTo(c.width / 2 - 16, 96); ctx.lineTo(c.width / 2, 122); ctx.lineTo(c.width / 2 + 16, 96);
+  ctx.fill(); ctx.stroke();
+  ctx.fillStyle = '#0d0b12'; ctx.font = font; ctx.textBaseline = 'middle'; ctx.textAlign = 'center';
+  ctx.fillText(text, c.width / 2, 54, w);
+  t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  texCache.set(key, t);
+  return t;
+}
+
 function iconTexture(name: IconName): THREE.CanvasTexture {
   const key = `icon|${name}`;
   let t = texCache.get(key);
@@ -91,6 +114,14 @@ export class Popups {
     for (const p of this.pops) if (p.id === id) p.t = Math.max(p.t, LIFE - 0.15); // replace the old one
     const s = this.sprite(popTexture(name, text, color));
     s.visible = false; // until the first follow()
+    this.pops.push({ sprite: s, id, t: 0 });
+  }
+
+  // speech bubble over player `id`
+  say(id: number, text: string): void {
+    for (const p of this.pops) if (p.id === id) p.t = Math.max(p.t, LIFE - 0.15);
+    const s = this.sprite(sayTexture(text.slice(0, 40)));
+    s.visible = false;
     this.pops.push({ sprite: s, id, t: 0 });
   }
 

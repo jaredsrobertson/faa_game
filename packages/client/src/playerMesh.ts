@@ -210,6 +210,10 @@ export class PlayerMesh {
     this.blink = protectedNow;
   }
 
+  // a mega would hit them right now: their health bar gets an orange bracket
+  private inRange = false;
+  setInRange(on: boolean): void { this.inRange = on; }
+
   setHp(h01: number): void {
     if (!this.hpBar) return;
     const w = Math.max(0.001, h01);
@@ -220,7 +224,8 @@ export class PlayerMesh {
     (this.hpBar.fg.material as THREE.MeshBasicMaterial).color.setHex(
       blinkOn ? 0xffffff : h01 > 0.5 ? 0x6fdc5a : h01 > LOW_HP ? 0xe8c547 : 0xff2a1a,
     );
-    (this.hpBar.rim.material as THREE.MeshBasicMaterial).color.setHex(this.low ? (blinkOn ? 0xff2a1a : 0x7a0c06) : 0x05070a);
+    (this.hpBar.rim.material as THREE.MeshBasicMaterial).color.setHex(this.inRange ? 0xff7a2e : this.low ? (blinkOn ? 0xff2a1a : 0x7a0c06) : 0x05070a);
+    this.hpBar.rim.scale.set(this.inRange ? 1.12 : 1, this.inRange ? 1.9 : 1, 1);
   }
 
   update(

@@ -13,7 +13,7 @@ const FILL = 0.76;        // of its card a sphere fills
 const FRONT = Math.PI;    // yaw that faces the viewer
 const NOBODY: never[] = [];
 
-interface Char { mesh: PlayerMesh; key: string; yaw: number; side: number; puffAcc: number; sway: number; hopT: number; seen: boolean; }
+interface Char { mesh: PlayerMesh; key: string; yaw: number; puffAcc: number; sway: number; hopT: number; seen: boolean; }
 export interface LineupPlayer { id: number; face: Face; farting: boolean; }
 
 export class Lineup {
@@ -48,14 +48,13 @@ export class Lineup {
       let c = this.chars.get(id);
       if (!c || c.key !== key) {
         c?.mesh.dispose();
-        c = { mesh: new PlayerMesh(this.scene, p.face, undefined, false), key, yaw: FRONT, side: this.chars.size % 2 ? -1 : 1, puffAcc: 0, sway: Math.random() * 6, hopT: 2 + Math.random() * 5, seen: true };
+        c = { mesh: new PlayerMesh(this.scene, p.face, undefined, false), key, yaw: FRONT, puffAcc: 0, sway: Math.random() * 6, hopT: 2 + Math.random() * 5, seen: true };
         this.chars.set(id, c);
       }
       c.seen = true;
       // the card's centre, in metres from the canvas's top-left corner (y up)
       const x = (r.left + r.width / 2 - box.left) * mPerPx, y = -(r.top + r.height / 2 - box.top) * mPerPx;
-      // farting: turn the butt out to one side and let rip; otherwise face front, looking about a little
-      const want = p.farting ? FRONT - c.side * 1.15 : FRONT + Math.sin(t * 0.7 + c.sway) * 0.22;
+      const want = FRONT + Math.sin(t * (p.farting ? 2.2 : 0.7) + c.sway) * (p.farting ? 0.12 : 0.22); // always facing you; a little wiggle while farting
       c.yaw += (want - c.yaw) * Math.min(1, dt * (p.farting ? 12 : 5));
       c.hopT -= dt;
       if (c.hopT <= 0) { c.hopT = 3 + Math.random() * 6; c.mesh.land(5 + Math.random() * 4); } // an idle squish now and then
@@ -63,10 +62,11 @@ export class Lineup {
         c.puffAcc += dt;
         while (c.puffAcc >= F.puffInterval) {
           c.puffAcc -= F.puffInterval;
-          const bx = Math.sin(c.yaw), bz = Math.cos(c.yaw);
+          // out the back (away from you), billowing up and out round the sides so you see it
+          const side = (Math.random() < 0.5 ? -1 : 1) * (0.6 + Math.random());
           this.puffs.push({
-            id: this.puffId++, owner: -1, x: x + bx * F.buttOffset, y: y - 0.1, z: bz * F.buttOffset,
-            vx: bx * F.puffSpeed + (Math.random() - 0.5) * F.puffSpread, vy: Math.random() * F.puffRise + 0.4, vz: bz * F.puffSpeed * 0.3,
+            id: this.puffId++, owner: -1, x: x + side * 0.25, y: y - 0.15, z: -F.buttOffset,
+            vx: side * F.puffSpeed * 0.5, vy: Math.random() * F.puffRise + 0.9, vz: -F.puffSpeed * 0.2,
             age: 0, life: F.puffLife * 1.6, r0: F.puffR0, r1: F.puffR1 * 1.3, contactDmg: 1, mul: 1, amount: 0, hitMask: 0,
           });
           c.mesh.kickButt(0.6);

@@ -263,6 +263,29 @@ const inCrate = (x: number, y: number, z: number) => x > 8.75 && x < 11.25 && z 
   const ev2: SimEvent[] = [];
   for (let i = 0; i < 45; i++) simStep(bs, [{ ...still(0), forward: 1 }, still()], arenaW, DT, ev2);
   expect('soft-bump', !ev2.some((e) => e.type === 'check') && Math.abs(atk.phys.z - vic.phys.z) > 0.9, 'walking into someone just pushes');
+
+  // lock-on: a thrown special hunts the player picked, not the nearest one
+  const ls = createSim(arenaW, 6);
+  const th = addPlayer(ls, arenaW, 'T', 0, false), near = addPlayer(ls, arenaW, 'N', 0, false), far = addPlayer(ls, arenaW, 'F', 0, false);
+  for (const p of [th, near, far]) p.protT = 0;
+  place(th, L[0].x, 0.5, L[3].z, 0); place(near, L[0].x, 0.5, L[2].z); place(far, L[0].x, 0.5, L[5].z); // behind the thrower, twice as far as the one in front
+  th.special = 2; // poop storm: a curse, no fire
+  const lev: SimEvent[] = [];
+  simStep(ls, [{ ...still(0), special: true, target: far.id }, still(), still()], arenaW, DT, lev);
+  for (let i = 0; i < 150 && !lev.some((e) => e.type === 'curse'); i++) simStep(ls, [still(0), still(), still()], arenaW, DT, lev);
+  const cur = lev.find((e) => e.type === 'curse');
+  expect('special-lock-on', !!cur && cur.type === 'curse' && cur.id === far.id, `cursed ${cur && cur.type === 'curse' ? (cur.id === far.id ? 'the locked target' : 'the nearest one') : 'nobody'}`);
+
+  // AIR MAIL: a mega on someone already flying from a launch
+  const cs = createSim(arenaW, 7);
+  const m1 = addPlayer(cs, arenaW, 'M', 0, false), fl = addPlayer(cs, arenaW, 'F', 0, false);
+  m1.protT = fl.protT = 0;
+  place(m1, L[0].x, 0.5, L[3].z, 0); place(fl, L[0].x, 2.2, L[2].z);
+  fl.phys.grounded = false; fl.stunT = 0.5; fl.phys.vy = 4; m1.bar = 100;
+  const cev: SimEvent[] = [];
+  simStep(cs, [{ ...still(0), mega: true }, still()], arenaW, DT, cev);
+  const cb = cev.find((e) => e.type === 'combo');
+  expect('combo-airmail', !!cb && cb.type === 'combo' && cb.kind === 'airmail' && cb.id === m1.id, cb && cb.type === 'combo' ? cb.kind : 'none');
   // landing on a head
   place(vic, L[2].x, 0.5, L[2].z); place(atk, L[2].x + 0.05, 3, L[2].z);
   for (let i = 0; i < 40; i++) simStep(bs, [still(), still()], arenaW, DT, []);

@@ -49,6 +49,7 @@ export interface Shot {
   x: number; y: number; z: number;
   vx: number; vy: number; vz: number;
   travelled: number;
+  target: number;     // locked-on player (-1: home on the nearest enemy)
   life: number;
 }
 
@@ -117,6 +118,7 @@ export type SimEvent =
   | { type: 'respawn'; id: number }
   | { type: 'jump'; id: number }
   | { type: 'land'; id: number; impact: number }
+  | { type: 'combo'; id: number; victim: number; kind: 'airmail' | 'slipnblast' | 'flambe' } // id = who pulled it off
   | { type: 'bump'; id: number; axis: 'x' | 'z'; strength: number }
   | { type: 'check'; id: number; by: number; strength: number }
   | { type: 'pad'; id: number }

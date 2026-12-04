@@ -9,6 +9,7 @@ import { TEAM_COLORS, faceColor } from '../../shared/src/face';
 import type { Pos } from './audio';
 import type { GasField } from '../../shared/src/gasfield';
 import { updateCamera } from './camera';
+import { aimFrame } from './app/aim';
 import { st } from './app/state';
 import { drainChat } from './app/chat';
 import { centerEl, chatBox, chatInput, killcamEl, matchBar, menuStatus, overlay, put, reelFade, session, spectateEl, speedEl, vignetteEl } from './app/dom';
@@ -34,7 +35,12 @@ const TITLE_POS: Pos = { vol: 0.3, pan: 0 };
 const farD: number[] = [], farSort: number[] = [];
 const gasSample = { d: 0, top: 0, surf: 0, owner: -1 };
 const idle = (): PlayerInput => ({ forward: 0, strafe: 0, yaw: input.yaw, jump: false });
-const sample = (): PlayerInput => (input.active && document.activeElement !== chatInput ? input.sample() : st.lobbyFart ? { ...idle(), lobby: true } : idle());
+const sample = (): PlayerInput => {
+  if (!(input.active && document.activeElement !== chatInput)) return st.lobbyFart ? { ...idle(), lobby: true } : idle();
+  const inp = input.sample();
+  if (inp.special) inp.target = st.lockId;
+  return inp;
+};
 
 // title screen: tell the CSS where the line-up's heads and feet are on screen (logo goes above, menu below)
 const projV = new THREE.Vector3();
@@ -241,6 +247,7 @@ function frame(now: number): void {
 
   if (replay) killcam.camera(cam, replay, dt);
   else updateCamera(cam, camMode, mx, Math.max(my, -2), mz, input.yaw, input.pitch, s.world, dt);
+  aimFrame(s, cam, !replay && input.active);
   if (st.shakeT > 0) {
     st.shakeT -= dt;
     const k = st.shakeT * 0.5;
@@ -253,10 +260,10 @@ function frame(now: number): void {
   const speed = me.alive ? Math.hypot(me.phys.vx, me.phys.vy * 0.5, me.phys.vz) : 0;
   const fx_ = settings.speedFx && !replay;
   st.fovKick = Math.max(0, st.fovKick - dt * 18);
-  const fovTarget = settings.fov + (fx_ ? Math.min(14, Math.max(0, speed - 7.5) * 1.3) + st.fovKick : 0);
+  const fovTarget = settings.fov + (fx_ ? Math.min(14, Math.max(0, speed - 10.5) * 1.3) + st.fovKick : 0);
   st.fovNow += (fovTarget - st.fovNow) * Math.min(1, dt * 8);
   if (Math.abs(cam.fov - st.fovNow) > 0.05) { cam.fov = st.fovNow; cam.updateProjectionMatrix(); }
-  const lines = fx_ ? Math.min(0.75, Math.max(0, (speed - 9.5) / 9)) : 0;
+  const lines = fx_ ? Math.min(0.75, Math.max(0, (speed - 12) / 9)) : 0;
   speedEl.style.opacity = lines.toFixed(2);
   if (lines > 0) speedEl.style.transform = `rotate(${(clock * 47) % 9}deg)`;
 

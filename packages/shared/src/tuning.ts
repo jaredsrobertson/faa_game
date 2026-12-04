@@ -4,7 +4,7 @@ export const TUNING = {
   tickDt: 1 / 30,
   player: {
     radius: 0.5,
-    runSpeed: 8.5,        // m/s
+    runSpeed: 10.2,       // m/s
     backpedalFactor: 1.0, // CS-style full-speed backpedal; drop to ~0.6 if backpedal-spray dominates
     accelTime: 0.1,       // s to reach full speed on ground
     airControl: 0.7,
@@ -16,8 +16,8 @@ export const TUNING = {
     hopStep: 1.3,         // m/s top speed gained per chained jump
     hopMax: 5.2,          // m/s most that chaining adds
     hopDecay: 14,         // m/s per s the bonus bleeds off once you stay on the ground
-    bodyCheckSpeed: 10.5, // m/s closing speed that turns a bump into a body-check
-    bodyCheckImpulse: 9,  // m/s shove at the threshold, scales with closing speed
+    bodyCheckSpeed: 11,   // m/s closing speed that turns a bump into a body-check (just above a run: hopping, boosting, pads)
+    bodyCheckImpulse: 1.15, // shove per m/s the faster sphere has on the slower one (a runner flattens someone standing still)
     bodyCheckStun: 0.25,  // s
   },
   hp: {
@@ -116,6 +116,12 @@ export const TUNING = {
     flipHop: 5.5,         // m/s up when your feet fly out (the backflip's hang time)
     pitCredit: 3,         // s after slipping a pit death counts as a turd kill
   },
+  combo: {                // style moves: a callout and a harder hit
+    dmgMul: 1.5,          // AIR MAIL / SLIP 'N BLAST: damage multiplier
+    launchMul: 1.4,       // ...and launch multiplier
+    flambeMin: 3,         // enemies caught in one ignition for FLAMBÉ
+    flambeBonus: 12,      // extra damage to each of them
+  },
   special: {              // special attacks from the ? box (E to throw where you look)
     speed: 16,            // m/s projectile
     seekAfter: 3,         // m flown straight before it homes on the nearest enemy
@@ -136,8 +142,8 @@ export const TUNING = {
     rocketHop: 5,         // m/s up whenever a rocket butt touches the ground (it skips along; backing up is ignored)
   },
   hazards: {
-    padUp: 19,            // m/s launch up
-    padForward: 12,       // m/s launch along your direction of travel (at least; faster if you came in faster)
+    padUp: 27,            // m/s launch up
+    padForward: 18,       // m/s launch along your direction of travel (at least; faster if you came in faster)
     slickAccel: 0.035,    // fraction of normal grip on oil: you go where you were going
     fanWind: 11,          // m/s the air moves in a fan lane: carries anyone in it (faster than you can run)
     fanForce: 40,         // m/s^2 extra shove on a knocked-down player in the lane
