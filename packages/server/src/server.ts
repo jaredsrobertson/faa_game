@@ -11,8 +11,8 @@ import { TUNING } from '../../shared/src/tuning';
 import { generateWorld } from '../../shared/src/mapgen';
 import type { ArenaPick, World } from '../../shared/src/world';
 import {
-  createSim, addPlayer, initPickups, resetWorld, simStep, resetSlot, removeFromPlay, clearOwned,
-  type Sim, type SimEvent,
+  createSim, addPlayer, initPickups, resetWorld, simStep, resetSlot, removeFromPlay, clearOwned, stepOnePlayer, HOLD_INPUT,
+  type Sim, type SimEvent, type SimPlayer,
 } from '../../shared/src/sim';
 import { packField, packFieldSync, createFieldSent, type FieldSent } from '../../shared/src/gasfield';
 import { encodeShared, encodeHead } from '../../shared/src/snapshot';
@@ -53,12 +53,14 @@ interface Slot {
   last: PlayerInput;
   ack: number;
   backlog: number;
+  credit: number[];     // ticks this player was held waiting for late inputs and may still make up (when each was)
+  held: boolean;        // held this tick
 }
 
 const newSlot = (): Slot => ({
   client: null, brain: null, human: false, token: '', face: randomFace(Math.random),
   joinedAt: 0, ready: false, dcT: -1, idleT: 0, lastYaw: 0, lastRecvTick: 0, chatTimes: [],
-  queue: [], last: { forward: 0, strafe: 0, yaw: 0, jump: false }, ack: 0, backlog: 0,
+  queue: [], last: { forward: 0, strafe: 0, yaw: 0, jump: false }, ack: 0, backlog: 0, credit: [], held: false,
 });
 
 let joinCounter = 0;
@@ -301,22 +303,42 @@ export class Room {
   }
 
   private pendingEvents: SimEvent[] = [];
+  // how late inputs were dealt with, in ticks (tests and tuning read these)
+  readonly inputStats = { held: 0, madeUp: 0, guessed: 0, dropped: 0 };
 
-  private consume(s: Slot): PlayerInput {
+  // The next input for a human. Inputs normally arrive one per tick. When they stop for a moment (a lost
+  // packet holds up everything behind it for a few hundred ms) the player is held where they are, and the
+  // ticks they missed are made up from the late inputs once those arrive: the server then ran exactly the
+  // inputs the client predicted with, so the player isn't yanked back. Past NET.catchUp ticks (or with
+  // nobody connected) it guesses instead, repeating the last input, and late inputs for guessed ticks are dropped.
+  private consume(s: Slot, p: SimPlayer, canHold: boolean): PlayerInput {
+    s.held = false;
+    while (s.credit.length && this.tick - s.credit[0] > NET.catchUpWindow) s.credit.shift(); // those late inputs never came: no banking time
     if (s.queue.length === 0) {
       s.backlog = 0;
+      if (canHold && s.credit.length < NET.catchUp) { s.credit.push(this.tick); s.held = true; this.inputStats.held++; return s.last; }
+      if (canHold) this.inputStats.guessed++;
       // no packets for a while (tab hidden, lag spike): stop instead of repeating the last held keys
       if (this.tick - s.lastRecvTick > this.opts.idleAfter * TUNING.tickRate) {
         return { forward: 0, strafe: 0, yaw: s.last.yaw, jump: false };
       }
       return { ...s.last, mega: false, turd: false, special: false };
     }
+    // make up held ticks, oldest input first (the newest one left is this tick's)
+    for (let k = 0; k < NET.catchUpRate && s.credit.length > 0 && s.queue.length > 1 && canHold && p.alive; k++) {
+      const e = s.queue.shift()!;
+      s.ack = e.seq;
+      s.credit.shift();
+      this.inputStats.madeUp++;
+      stepOnePlayer(this.sim, p, e.inp, this.world, DT, this.pendingEvents, false);
+    }
     s.backlog = s.queue.length > 1 ? s.backlog + 1 : 0;
-    const keep = s.backlog > 6 ? 1 : QUEUE_SOFT_CAP;
+    const keep = (s.backlog > 6 ? 1 : QUEUE_SOFT_CAP) + s.credit.length; // (inputs still owed a tick are not surplus)
     if (s.backlog > 6) s.backlog = 0;
     let mega = false, jump = false, turd = false, special = false;
     while (s.queue.length > keep) {
       const d = s.queue.shift()!;
+      this.inputStats.dropped++;
       mega ||= !!d.inp.mega;
       turd ||= !!d.inp.turd;
       special ||= !!d.inp.special;
@@ -346,8 +368,8 @@ export class Room {
       const p = sim.players[i], s = this.slots[i];
       if (p.gone || !s) { inputs.push(null); continue; }
       if (s.brain) { inputs.push(live ? botInput(sim, this.world, p, s.brain, DT) : null); continue; }
-      const inp = this.consume(s);
-      inputs.push(inp);
+      const inp = this.consume(s, p, live && p.alive && s.dcT < 0);
+      inputs.push(s.held ? HOLD_INPUT : inp);
 
       if (s.dcT >= 0) {
         s.dcT += DT;

@@ -27,6 +27,7 @@ const INTERP = TUNING.net.interp; // s remote players are shown in the past
 const FIELD_RATE = 8;     // 1/s how fast the shown gas field eases toward the server's
 const SNAP_DIST = 3;      // m: bigger corrections snap instead of fading
 const ERR_DECAY = 12;     // 1/s: how fast prediction errors fade
+const MAX_QUEUED = 600;   // puffs / events kept while nothing drains them (a hidden tab still receives): oldest go first
 const MAX_PENDING = 120;  // inputs (4 s) kept awaiting ack
 const RETRY_EVERY = 1;    // s between reconnect attempts
 
@@ -337,6 +338,9 @@ export class NetGame implements GameSource {
       if (this.seenTurds.size > 200) this.seenTurds = new Set(list.map((t) => t.id));
     }
 
+    // a hidden tab gets snapshots but no frames: don't let what waits for the next frame grow without end
+    if (this.puffQueue.length > MAX_QUEUED) this.puffQueue.splice(0, this.puffQueue.length - MAX_QUEUED);
+    if (this.netEvents.length > MAX_QUEUED) this.netEvents.splice(0, this.netEvents.length - MAX_QUEUED);
     if (snap.field && this.field) {
       if (snap.fieldDelta) unpackFieldDelta(snap.field, this.fieldTarget, this.field.owner);
       else this.applyField(snap.field);
