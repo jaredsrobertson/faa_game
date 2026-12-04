@@ -3,8 +3,7 @@
 import { TUNING } from '../tuning';
 import { groundHeightAt } from '../physics';
 import { pointInBox, type World } from '../world';
-import { SLIP_FALL, SLIP_NONE, SLIP_SLIDE, sameTeam, type Puff, type Sim, type SimEvent, type SimPlayer, type Turd, TURD_CUSHION } from './types';
-import { cushionLaunch } from './attacks';
+import { SLIP_FALL, SLIP_NONE, SLIP_SLIDE, launchMul, sameTeam, type Puff, type Sim, type SimEvent, type SimPlayer, type Turd, TURD_CUSHION } from './types';
 
 const F = TUNING.fart;
 const PK = TUNING.pickups;
@@ -19,6 +18,18 @@ export function insideSolid(world: World, x: number, y: number, z: number, pad =
     if (pointInBox(b, x, y, z, pad)) return true;
   }
   return false;
+}
+
+// sat on a whoopee cushion: launched straight up with a tremendous noise
+export function cushionLaunch(sim: Sim, p: SimPlayer, by: number, events: SimEvent[]): void {
+  const C = TUNING.cushion;
+  const a = (p.id * 2.39996 + sim.time * 7) % (Math.PI * 2);
+  p.phys.vy = C.up * launchMul(p); p.phys.grounded = false;
+  p.phys.vx = p.phys.vx * 0.3 + Math.cos(a) * C.push; p.phys.vz = p.phys.vz * 0.3 + Math.sin(a) * C.push;
+  p.stunT = Math.max(p.stunT, C.stun);
+  if (by !== p.id) { p.lastDamager = by; p.lastDamageT = sim.time; }
+  events.push({ type: 'cushion', id: p.id, by });
+  events.push({ type: 'launch', id: p.id, by });
 }
 
 export function spawnPuff(

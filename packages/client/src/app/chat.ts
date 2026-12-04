@@ -3,7 +3,7 @@
 import { faceColor } from '../../../shared/src/face';
 import { NetGame } from '../net';
 import { chatBox, chatInput, chatLog, esc, hex } from './dom';
-import { netAlive, netOf } from './menus';
+import { netAlive, netOf } from './common';
 import { src } from './session';
 import { audio, input, popups } from './stage';
 

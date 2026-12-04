@@ -1,29 +1,17 @@
 // Online lobby and the results screen.
 
-import { MODE_NAMES, type Mode, type MatchConfig, type Results } from '../../../shared/src/match';
+import { MODE_NAMES, type MatchConfig, type Results } from '../../../shared/src/match';
 import { TEAM_COLORS, faceColor } from '../../../shared/src/face';
 import { NetGame } from '../net';
 import { st } from './state';
 import { esc, hex, lobbyEl, resultsEl } from './dom';
-import { netOf, refreshMenu } from './menus';
+import { netOf, refreshMenu } from './common';
 import { src } from './session';
 import { configHtml, configPatch, leaveOnline, rulesText, startSolo, toTitle } from './setup';
 import { input } from './stage';
 import { Lineup } from '../lineup';
 
 // ---------- lobby (private online rooms) ----------
-export const KILL_STEPS: Record<Mode, number[]> = {
-  ffa: [5, 10, 15, 20, 25, 30, 40, 50], tdm: [10, 20, 30, 40, 50, 60, 80, 100], lss: [0],
-};
-
-export const TIME_STEPS = [60, 90, 120, 180, 240, 300, 360, 480, 600, 900];
-export const ROUND_STEPS = [1, 3, 5, 7, 9];
-
-export const step = (list: number[], v: number, d: number) => {
-  let i = list.findIndex((x) => x >= v);
-  if (i < 0) i = list.length - 1;
-  return list[Math.max(0, Math.min(list.length - 1, i + d))];
-};
 
 const CROWN = '<svg class="crown" viewBox="0 0 64 48" aria-label="host"><path d="M6 42 2 12l16 12L32 4l14 20 16-12-4 30z" fill="#ffd23a" stroke="#1a1026" stroke-width="5" stroke-linejoin="round"/></svg>';
 let lobbyKey = '';

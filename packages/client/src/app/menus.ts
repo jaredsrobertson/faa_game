@@ -3,9 +3,8 @@
 // In game (translucent): pause (solo), net menu / lobby (online), results.
 
 import { TUNING } from '../../../shared/src/tuning';
-import type { GameSource } from '../game';
 import { SoloGame } from '../solo';
-import { NetGame } from '../net';
+import { netAlive, netOf, onRefreshMenu, playerName } from './common';
 import { randomName } from '../names';
 import { st, type Screen, type SubPanel } from './state';
 import { $, chatInput, hintEl, lookBadge, menuStatus, overlay, seedEl, session, store } from './dom';
@@ -21,7 +20,6 @@ if (!nameEl.value.trim()) setName(randomName());
 nameEl.addEventListener('change', () => setName(nameEl.value.trim() || randomName()));
 $('rollname').addEventListener('click', () => setName(randomName()));
 
-export const playerName = () => nameEl.value.trim() || randomName();
 
 type Panel = Screen | 'pausemenu' | 'lobby' | 'netmenu' | 'results';
 
@@ -30,8 +28,6 @@ const SUB: Record<string, SubPanel> = { creator: 'creatorpanel', options: 'setti
 
 let cameFrom: Screen = 'titlemenu';   // where BACK returns to from character / options / how to play
 
-export const netOf = (s: GameSource | null) => (s instanceof NetGame ? s : null);
-export const netAlive = (n: NetGame | null) => !!n && (n.status === 'live' || n.status === 'connecting' || n.status === 'reconnecting');
 
 export function currentPanel(): Panel {
   if (st.sub) return st.sub;
@@ -45,7 +41,7 @@ export function currentPanel(): Panel {
 
 export let shownPanel: Panel | '' = '';
 
-export function refreshMenu(): void {
+function refreshMenu(): void {
   const panel = currentPanel();
   const changed = panel !== shownPanel;
   shownPanel = panel;
@@ -79,6 +75,7 @@ export function refreshMenu(): void {
   if (panel === 'results' && src?.results) renderResults(src.results);
   creator.show(panel === 'creatorpanel');
 }
+onRefreshMenu(refreshMenu);
 
 let hintsLeft = Math.max(0, 2 - Number(store.get('faa.hints') ?? 0));
 let hintTimer = 0;

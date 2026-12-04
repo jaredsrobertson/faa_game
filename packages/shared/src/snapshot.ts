@@ -15,7 +15,16 @@ import { TUNING } from './tuning';
 export const SNAP = 1;
 const FLAG_JSON = 1, FLAG_FIELD = 2, FLAG_DELTA = 4; // FLAG_DELTA: the field bytes are changed cells only
 const HEAD = 10;
-const SELF_FLOATS = 25;
+// The receiving player's exact state: [slot in the unpackPlayer array, value]. One list for both directions,
+// so the encoder and decoder can't drift apart.
+const SELF_FIELDS: [number, (p: SimPlayer) => number][] = [
+  [0, (p) => p.phys.x], [1, (p) => p.phys.y], [2, (p) => p.phys.z], [3, (p) => p.phys.vx], [4, (p) => p.phys.vy], [5, (p) => p.phys.vz],
+  [6, (p) => p.phys.yaw], [8, (p) => p.hp], [9, (p) => p.bar], [10, (p) => p.respawnT],
+  [11, (p) => p.eggT], [12, (p) => p.chiliT], [13, (p) => p.stunT], [16, (p) => p.megaReqT], [18, (p) => p.fartAcc],
+  [20, (p) => p.turdCd], [21, (p) => p.slipT], [23, (p) => p.protT], [25, (p) => p.phys.hop], [26, (p) => Math.min(p.phys.groundT, 1)],
+  [27, (p) => p.rocketT], [28, (p) => p.poopT], [30, (p) => p.pruneT], [31, (p) => p.freshT], [32, (p) => p.corkT],
+];
+const SELF_FLOATS = SELF_FIELDS.length;
 const SELF = SELF_FLOATS * 4 + 4; // + lastDamager i8, special u8, pad
 const PL = 16, PF = 16;
 const TWO_PI = Math.PI * 2;
@@ -67,13 +76,7 @@ export function encodeHead(flags: number, tick: number, ack: number, me: SimPlay
   const v = new DataView(bytes.buffer);
   v.setUint8(0, SNAP); v.setUint8(1, flags); v.setUint32(2, tick); v.setUint32(6, ack >>> 0);
   if (me) {
-    const ph = me.phys;
-    const f = [
-      ph.x, ph.y, ph.z, ph.vx, ph.vy, ph.vz, ph.yaw, me.hp, me.bar, me.respawnT,
-      me.eggT, me.chiliT, me.stunT, me.megaReqT, me.fartAcc, me.turdCd, me.slipT, me.protT, ph.hop, Math.min(ph.groundT, 1),
-      me.rocketT, me.poopT, me.pruneT, me.freshT, me.corkT,
-    ];
-    for (let i = 0; i < SELF_FLOATS; i++) v.setFloat32(HEAD + i * 4, f[i]);
+    for (let i = 0; i < SELF_FLOATS; i++) v.setFloat32(HEAD + i * 4, SELF_FIELDS[i][1](me));
     v.setInt8(HEAD + SELF_FLOATS * 4, me.lastDamager);
     v.setUint8(HEAD + SELF_FLOATS * 4 + 1, me.special);
   }
@@ -118,13 +121,9 @@ export function decodeSnapshot(buf: ArrayBuffer, me: number): Snapshot | null {
     a[26] = 1;
     if (i === me) {
       // exact values for my own sphere (kills / deaths / team / flags stay from the compact block)
-      const f = (k: number) => v.getFloat32(HEAD + k * 4);
-      a[0] = f(0); a[1] = f(1); a[2] = f(2); a[3] = f(3); a[4] = f(4); a[5] = f(5); a[6] = f(6);
-      a[8] = f(7); a[9] = f(8); a[10] = f(9); a[11] = f(10); a[12] = f(11); a[13] = f(12);
-      a[16] = f(13); a[18] = f(14); a[20] = f(15); a[21] = f(16); a[23] = f(17); a[25] = f(18); a[26] = f(19);
+      for (let k = 0; k < SELF_FLOATS; k++) a[SELF_FIELDS[k][0]] = v.getFloat32(HEAD + k * 4);
       a[17] = v.getInt8(HEAD + SELF_FLOATS * 4);
-      a[27] = f(20); a[28] = f(21); a[29] = v.getUint8(HEAD + SELF_FLOATS * 4 + 1);
-      a[30] = f(22); a[31] = f(23); a[32] = f(24);
+      a[29] = v.getUint8(HEAD + SELF_FLOATS * 4 + 1);
     }
     snap.p.push(a);
   }

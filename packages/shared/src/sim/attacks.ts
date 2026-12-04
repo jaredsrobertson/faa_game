@@ -6,7 +6,7 @@ import { pointInBox, segmentBlocked, wallBit, type World } from '../world';
 import { mulberry32 } from '../rng';
 import { depositDisc, fieldIndexAt } from '../gasfield';
 import { applyDamage } from './combat';
-import { spawnPuff } from './gas';
+import { cushionLaunch, spawnPuff } from './gas';
 import { SPECIAL_CORK, SPECIAL_CUSHION, SPECIAL_MATCH, SPECIAL_PLUNGER, SPECIAL_POOP, TURD_CUSHION, launchMul, sameTeam, type Sim, type SimEvent, type SimPlayer } from './types';
 
 const M = TUNING.mega;
@@ -155,18 +155,6 @@ export function stepShots(sim: Sim, world: World, dt: number, events: SimEvent[]
       events.push({ type: 'curse', id: hit.id, by: s.owner, kind: s.kind });
     }
   }
-}
-
-// sat on a whoopee cushion: launched straight up with a tremendous noise
-export function cushionLaunch(sim: Sim, p: SimPlayer, by: number, events: SimEvent[]): void {
-  const C = TUNING.cushion;
-  const a = (p.id * 2.39996 + sim.time * 7) % (Math.PI * 2);
-  p.phys.vy = C.up * launchMul(p); p.phys.grounded = false;
-  p.phys.vx = p.phys.vx * 0.3 + Math.cos(a) * C.push; p.phys.vz = p.phys.vz * 0.3 + Math.sin(a) * C.push;
-  p.stunT = Math.max(p.stunT, C.stun);
-  if (by !== p.id) { p.lastDamager = by; p.lastDamageT = sim.time; }
-  events.push({ type: 'cushion', id: p.id, by });
-  events.push({ type: 'launch', id: p.id, by });
 }
 
 export function fireMega(sim: Sim, p: SimPlayer, world: World, events: SimEvent[], predict: boolean): void {

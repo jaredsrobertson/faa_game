@@ -6,8 +6,11 @@ import { TEAM_COLORS, TEAM_NAMES, faceColor } from '../../../shared/src/face';
 import { iconUrl, SPECIAL_ICON, type IconName } from '../icons';
 import type { GameSource } from '../game';
 import { $, bannerEl, boardEl, buffsEl, deathEl, dmgDir, esc, fartBar, fartFill, feedEl, fmtTime, hex, hitEl, hpFill, lobbyBtn, matchBar, popsEl, put, ringWarn, roomEl, scoreEl, specIcon, specSlot, turdCd, turdSlot, width } from './dom';
-import { deathText, rp2 } from './events';
-import { netOf } from './menus';
+import type { RenderPos } from '../game';
+import { netOf } from './common';
+import { st } from './state';
+
+const rp2: RenderPos = { x: 0, y: 0, z: 0, yaw: 0 };
 import { announcer, audio, input } from './stage';
 
 lobbyBtn.addEventListener('click', () => input.pause());
@@ -206,7 +209,7 @@ export function updateHud(s: GameSource, dt: number): void {
   const spectating = !me.alive && cfg.mode === 'lss' && m.phase !== 'warmup' && m.phase !== 'results';
   if (!me.alive && !spectating && m.phase !== 'results' && !me.gone) {
     deathEl.classList.remove('hidden');
-    put(deathEl, `${esc(deathText || 'Spawning')}<br><small>respawning in ${Math.max(0, me.respawnT).toFixed(1)}</small>`, true);
+    put(deathEl, `${esc(st.deathText || 'Spawning')}<br><small>respawning in ${Math.max(0, me.respawnT).toFixed(1)}</small>`, true);
   } else deathEl.classList.add('hidden');
 
   ringWarn.classList.toggle('on', m.ring > 0 && me.alive && Math.hypot(me.phys.x, me.phys.z) > m.ring);

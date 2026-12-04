@@ -159,14 +159,6 @@ export function edgeHeight(g: Grid, i: number, dx: number, dz: number): number {
   return NaN;
 }
 
-// Can a sphere move from cell a to neighbor b (b = a + (dx,dz))? Drops allowed, climbs <= 0.3 m.
-export function canStep(g: Grid, a: number, b: number, dx: number, dz: number): boolean {
-  const ha = edgeHeight(g, a, dx, dz);
-  const hb = edgeHeight(g, b, -dx, -dz);
-  if (Number.isNaN(ha) || Number.isNaN(hb)) return false;
-  return hb <= ha + 0.3;
-}
-
 const box = (
   kind: BoxKind,
   x0: number, y0: number, z0: number,
