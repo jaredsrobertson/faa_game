@@ -11,6 +11,7 @@ import { sanitizeFace } from '../../shared/src/face';
 import { MAX_PLAYERS, unpackInput, cleanName, cleanCode, cleanChat, wireNum, wireStr } from '../../shared/src/protocol';
 import { Room, type Client } from './room';
 export { Room } from './room';
+import { BASE_HEADERS, pageHeaders, scriptHashes } from './headers';
 
 const DT = TUNING.tickDt;
 const NET = TUNING.net;
@@ -74,8 +75,8 @@ export function startServer(opts: ServerOptions): Promise<GameServer> {
   };
 
   // the page: read once, compressed once (re-read only if the file changes)
-  const audioCache = new Map<string, Buffer>();
-  let pageCache: { mtime: number; raw: Buffer; gz: Buffer; br: Buffer; etag: string } | null = null;
+  const audioCache = new Map<string, Buffer>(), audioTags = new Map<string, string>();
+  let pageCache: { mtime: number; raw: Buffer; gz: Buffer; br: Buffer; etag: string; hashes: string[] } | null = null;
   const page = () => {
     try {
       const mtime = fs.statSync(opts.htmlPath!).mtimeMs;
@@ -84,6 +85,7 @@ export function startServer(opts: ServerOptions): Promise<GameServer> {
         pageCache = {
           mtime, raw, gz: zlib.gzipSync(raw, { level: 9 }), br: zlib.brotliCompressSync(raw),
           etag: `"${crypto.createHash('sha1').update(raw).digest('hex').slice(0, 16)}"`,
+          hashes: scriptHashes(raw.toString('utf8')),
         };
       }
       return pageCache;
@@ -92,6 +94,7 @@ export function startServer(opts: ServerOptions): Promise<GameServer> {
 
   const httpServer = http.createServer((req, res) => {
     const url = (req.url ?? '/').split('?')[0];
+    for (const k in BASE_HEADERS) res.setHeader(k, BASE_HEADERS[k]);
     if (url === '/favicon.ico') { res.writeHead(204); res.end(); return; }
     if (url === '/health') {
       res.writeHead(200, { 'content-type': 'application/json' });
@@ -104,8 +107,10 @@ export function startServer(opts: ServerOptions): Promise<GameServer> {
       if (!buf) {
         try { buf = fs.readFileSync(path.join(path.dirname(opts.htmlPath), url)); } catch { res.writeHead(404); res.end(); return; }
         audioCache.set(url, buf);
+        audioTags.set(url, `"${crypto.createHash('sha1').update(buf).digest('hex').slice(0, 16)}"`);
       }
-      const head = { 'content-type': 'audio/mpeg', 'accept-ranges': 'bytes', 'cache-control': 'public, max-age=3600' };
+      const head = { 'content-type': 'audio/mpeg', 'accept-ranges': 'bytes', 'cache-control': 'public, max-age=3600', etag: audioTags.get(url)! };
+      if (req.headers['if-none-match'] === head.etag && !req.headers.range) { res.writeHead(304, head); res.end(); return; }
       const m = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range ?? '');
       if (m && (m[1] || m[2])) {
         const start = m[1] ? Number(m[1]) : Math.max(0, buf.length - Number(m[2]));
@@ -119,7 +124,7 @@ export function startServer(opts: ServerOptions): Promise<GameServer> {
     if ((url === '/' || url === '/index.html') && opts.htmlPath) {
       const p = page();
       if (!p) { res.writeHead(500); res.end('client not built: run npm run build'); return; }
-      const head = { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-cache', etag: p.etag, vary: 'accept-encoding' };
+      const head = { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-cache', etag: p.etag, vary: 'accept-encoding', ...pageHeaders(p.hashes, req.headers.host) };
       if (req.headers['if-none-match'] === p.etag) { res.writeHead(304, head); res.end(); return; }
       const enc = String(req.headers['accept-encoding'] ?? '');
       if (enc.includes('br')) { res.writeHead(200, { ...head, 'content-encoding': 'br' }); res.end(p.br); }
