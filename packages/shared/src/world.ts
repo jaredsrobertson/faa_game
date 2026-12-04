@@ -34,7 +34,7 @@ export const C = { Floor: 0, Pit: 1, Crate: 2, Chunk: 3, Platform: 4, Ramp: 5, F
 // floor material per cell (what the floor is MADE OF). Sand is lumpy.
 export const FLOOR = { Concrete: 0, Grass: 1, Sand: 2 } as const;
 // hazards layered on walkable cells (what the cell DOES)
-export const H = { None: 0, Pad: 1, Slick: 2, Wind: 3 } as const;
+export const H = { None: 0, Pad: 1, Wind: 3 } as const; // (2 was the oil slick, removed)
 
 export interface Grid {
   n: number;           // n x n cells

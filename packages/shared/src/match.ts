@@ -27,7 +27,7 @@ export interface MatchConfig {
   maxPlayers: number;
   lowGravity: boolean; // mutator
   specials: boolean;   // ? boxes and special attacks
-  hazards: boolean;    // fans, jump pads, slick floor (changes the arena)
+  hazards: boolean;    // fans, jump pads (changes the arena)
   arena: ArenaPick;    // arena type, or random (changes the arena)
 }
 

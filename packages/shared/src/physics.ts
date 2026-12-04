@@ -174,7 +174,7 @@ export function stepPlayer(s: PlayerState, inp: PlayerInput, world: World, dt: n
 
   if (inp.stunned) {
     // knocked: slide, light friction on the ground only (turd slides: none)
-    if (s.grounded && !inp.slip && haz !== H.Slick) { // (knocked onto oil: no friction at all, you keep sliding)
+    if (s.grounded && !inp.slip) {
       const sp = Math.hypot(s.vx, s.vz);
       if (sp > 1e-9) {
         const k = Math.max(0, sp - TUNING.mega.stunFriction * dt) / sp;
@@ -183,7 +183,6 @@ export function stepPlayer(s: PlayerState, inp: PlayerInput, world: World, dt: n
     }
   } else {
     let accel = (P.runSpeed / P.accelTime) * (s.grounded ? 1 : P.airControl);
-    if (s.grounded && haz === H.Slick) accel *= HZ.slickAccel; // ice: barely any grip either way
     const maxD = accel * dt;
     const dx = tx - s.vx, dz = tz - s.vz;
     const dl = Math.hypot(dx, dz);

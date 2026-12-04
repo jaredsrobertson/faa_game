@@ -351,14 +351,15 @@ const inCrate = (x: number, y: number, z: number) => x > 8.75 && x < 11.25 && z 
 
 // ---------- hazards + low gravity ----------
 {
-  let hw: World | null = null;
+  let hw: World | null = null, slick = 0;
   for (let s = 1; s < 400 && !hw; s++) {
     const w = generateWorld(s * 104729, true, true, 'flat'), g = w.grid!;
-    let pads = 0, slick = 0, wind = 0;
-    for (let i = 0; i < g.n * g.n; i++) { if (g.haz[i] === H.Pad) pads++; if (g.haz[i] === H.Slick) slick++; if (g.haz[i] === H.Wind) wind++; }
-    if (pads && slick && wind && w.fans.length) hw = w;
+    let pads = 0, wind = 0, other = 0;
+    for (let i = 0; i < g.n * g.n; i++) { if (g.haz[i] === H.Pad) pads++; else if (g.haz[i] === H.Wind) wind++; else if (g.haz[i] !== H.None) other++; }
+    slick += other;
+    if (pads && wind && w.fans.length) hw = w;
   }
-  expect('hazard-maps', !!hw, 'found a map with pads, slick floor and a fan');
+  expect('hazard-maps', !!hw && slick === 0, `found a map with pads and a fan; ${slick} oil cells in the maps looked at (oil slicks are gone)`);
   const g = hw!.grid!;
   const find = (h: number) => { for (let i = 0; i < g.n * g.n; i++) if (g.haz[i] === h) return i; return -1; };
   const hs = createSim(hw!, 6);
@@ -380,12 +381,6 @@ const inCrate = (x: number, y: number, z: number) => x > 8.75 && x < 11.25 && z 
     const sp = Math.hypot(p.phys.vx, p.phys.vz), dot = (p.phys.vx * vx + p.phys.vz * vz) / (sp * Math.hypot(vx, vz) || 1);
     expect(`pad-direction ${vx},${vz}`, n <= 10 && p.phys.vy > 10 && dot > 0.97 && sp > 8, `launched at ${sp.toFixed(1)} m/s, ${(Math.acos(Math.min(1, dot)) * 57.3).toFixed(0)}° off the way in`);
   }
-  // slick floor: much less grip
-  const sl = cellCenter(g, find(H.Slick));
-  place(p, sl.x, 0.5, sl.z);
-  for (let i = 0; i < 6; i++) simStep(hs, [{ ...still(0), forward: 1 }], hw!, DT, []);
-  const slickV = Math.hypot(p.phys.vx, p.phys.vz);
-  expect('slick-floor', slickV < 4, `${slickV.toFixed(1)} m/s after 0.2 s (normal grip: 7)`);
   // fan wind pushes an idle player
   const wi = find(H.Wind), wc = cellCenter(g, wi);
   place(p, wc.x, 0.5, wc.z);
@@ -453,8 +448,15 @@ initPickups(sim, arena);
 const counts: Record<string, number> = {};
 for (const pk of sim.pickups) counts[pk.kind] = (counts[pk.kind] ?? 0) + 1;
 expect('pickup-counts', counts.pill === 2 && counts.egg === 2 && counts.chili === 2 && counts.prune === 2 && counts.fresh === 2, JSON.stringify(counts));
-const leftRight = sim.pickups.filter((pk) => pk.x < 0).length;
-expect('pickup-sides', Math.abs(leftRight - sim.pickups.length / 2) <= 1, `${leftRight} left / ${sim.pickups.length - leftRight} right`);
+{
+  // spread: the arena is cut into zones and each new pickup goes to one of the emptiest, so no zone runs far
+  // ahead of another (which half of the map the middle zones' pickups land in is chance)
+  const g = arena.grid!, Z = TUNING.pickups.zones, span = g.n * CELL;
+  const zone = (v: number) => Math.min(Z - 1, Math.max(0, Math.floor(((v - g.origin) / span) * Z)));
+  const load = new Array<number>(Z * Z).fill(0);
+  for (const pk of sim.pickups) load[zone(pk.x) + Z * zone(pk.z)]++;
+  expect('pickup-zones', Math.max(...load) - Math.min(...load) <= 2, `${sim.pickups.length} pickups over ${Z * Z} zones: ${load.join(' ')}`);
+}
 const onWalkable = sim.pickups.every((pk) => {
   const c = Math.floor((pk.x - ag.origin) / 2.5) + Math.floor((pk.z - ag.origin) / 2.5) * ag.n;
   return isWalkable(ag.type[c]) && ag.type[c] !== C.Ramp;
