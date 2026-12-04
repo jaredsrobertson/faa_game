@@ -247,6 +247,9 @@ function playerCollisions(sim: Sim, world: World, events: SimEvent[]): void {
   }
 }
 
+// Passed for a player whose own tick is skipped (the server waiting on late inputs, see Room.consume).
+export const HOLD_INPUT: PlayerInput = Object.freeze({ forward: 0, strafe: 0, yaw: 0, jump: false });
+
 export function simStep(
   sim: Sim,
   inputs: (PlayerInput | null)[],
@@ -268,6 +271,7 @@ export function simStep(
       continue;
     }
 
+    if (inputs[i] === HOLD_INPUT) continue; // their inputs are late: they catch these ticks up when it arrives
     const raw = inputs[i] ?? { forward: 0, strafe: 0, yaw: p.phys.yaw, jump: false };
     stepOnePlayer(sim, p, raw, world, dt, events, false);
   }

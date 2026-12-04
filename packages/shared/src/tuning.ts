@@ -185,6 +185,9 @@ export const TUNING = {
     maxConnsPerAddr: 16,  // sockets one address may hold open (a full room of friends on one home connection, plus reconnects)
     maxMsgsPerSec: 120,   // messages/s per socket before it is dropped
     heartbeat: 15,        // s between pings; no pong by the next one = dead socket
+    catchUp: 10,          // ticks of late input a player may make up after a stall (330 ms; beyond it the server guesses on)
+    catchUpWindow: 30,    // ticks a held tick stays claimable (1 s: late packets are here by then, and time can't be banked)
+    catchUpRate: 2,       // most extra ticks made up per server tick (so it shows as a quick slide, not a jump)
     fieldEvery: 4,        // ticks between gas field syncs (7.5 Hz, changed cells only)
     fieldKeyEvery: 300,   // ticks between full gas fields (10 s; also sent when someone joins)
     fieldMaxCells: 384,   // most changed cells in one sync: bounds gas traffic at ~12 KB/s however much is burning

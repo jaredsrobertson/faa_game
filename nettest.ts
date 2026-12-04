@@ -3,7 +3,7 @@ import { fieldCenter } from './packages/shared/src/gasfield';
 import WebSocket from 'ws';
 import { startServer, type GameServer } from './packages/server/src/server';
 import { NetGame, type SocketLike } from './packages/client/src/net';
-import type { JoinMsg } from './packages/shared/src/protocol';
+import { packInput, type JoinMsg } from './packages/shared/src/protocol';
 import { DEFAULT_FACE } from './packages/shared/src/face';
 import type { PlayerInput } from './packages/shared/src/physics';
 import type { SimEvent } from './packages/shared/src/sim';
@@ -22,18 +22,26 @@ function expect(name: string, ok: boolean, detail: string): void {
 let rxBytes = 0; // everything the server sent to test clients
 
 // a socket with one-way delay + jitter, order preserved (like TCP)
+// deliver in the order sent, like TCP (separate timers can fire out of order)
+function fifo(): (at: number, f: () => void) => void {
+  const q: { at: number; f: () => void }[] = [];
+  let on = false;
+  const pump = (): void => { while (q.length && q[0].at <= Date.now()) q.shift()!.f(); if (q.length) setTimeout(pump, Math.max(1, q[0].at - Date.now())); else on = false; };
+  return (at, f) => { q.push({ at, f }); if (!on) { on = true; setTimeout(pump, Math.max(1, at - Date.now())); } };
+}
 function lagSocket(url: string): SocketLike {
   const ws = new WebSocket(url);
   let outAt = 0, inAt = 0;
+  const up = fifo(), down = fifo();
   const delay = (prev: number) => Math.max(prev, Date.now() + ONE_WAY_MS + Math.random() * JITTER_MS);
   const s: SocketLike = {
     get readyState() { return ws.readyState; },
     onopen: null, onmessage: null, onclose: null, onerror: null,
     send(d: string) {
       outAt = delay(outAt);
-      setTimeout(() => { if (ws.readyState === 1) ws.send(d); }, outAt - Date.now());
+      up(outAt, () => { if (ws.readyState === 1) ws.send(d); });
     },
-    close() { setTimeout(() => ws.close(), Math.max(0, outAt - Date.now()) + 1); }, // in order, like a real socket
+    close() { up(outAt, () => ws.close()); }, // in order, like a real socket
   };
   ws.on('open', () => s.onopen?.(undefined as never));
   ws.on('message', (data, isBinary) => {
@@ -42,7 +50,7 @@ function lagSocket(url: string): SocketLike {
     rxBytes += buf.length;
     // binary frames arrive as ArrayBuffer, like in a browser
     const payload: unknown = isBinary ? buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.length) : buf.toString();
-    setTimeout(() => s.onmessage?.({ data: payload }), inAt - Date.now());
+    down(inAt, () => s.onmessage?.({ data: payload }));
   });
   ws.on('close', () => { setTimeout(() => s.onclose?.(undefined as never), Math.max(0, inAt - Date.now()) + 1); });
   ws.on('error', () => s.onerror?.(undefined as never));
@@ -467,6 +475,48 @@ async function main(): Promise<void> {
     await s6.close();
   }
 
+  // ---------- late inputs: a stalled connection's inputs are made up, not guessed at and thrown away ----------
+  {
+    const s7 = await startServer({ port: 0 });
+    const w = new WebSocket(`ws://127.0.0.1:${s7.port}/ws`);
+    await new Promise((done) => w.on('open', done));
+    const code = await new Promise<string>((done) => { w.on('message', (d, bin) => { if (!bin) { const m = JSON.parse(String(d)); if (m.t === 'welcome') done(m.code); } }); w.send('{"t":"create","name":"Raw","bots":0}'); });
+    const room = s7.rooms.get(code)!, p = room.sim.players[0], slot = room.slots[0];
+    await sleep(300); // spawned
+    const c = cellCenter(room.world.grid!, openCell(room.world, 8));
+    p.phys.x = c.x; p.phys.z = c.z; p.phys.vx = p.phys.vz = 0;
+    let seq = 0;
+    const input = () => w.send(JSON.stringify(packInput(++seq, { forward: 1, strafe: 0, yaw: Math.PI, jump: false })));
+    // one input per tick by the clock (timers alone run slow)
+    const steady = async (n: number) => { const t0 = Date.now(); for (let k = 0; k < n; ) { while (k < n && Date.now() - t0 >= k * 1000 / TUNING.tickRate) { input(); k++; } await sleep(4); } };
+    await steady(22);
+    const z0 = p.phys.z, seq0 = slot.ack, st = room.inputStats;
+    Object.assign(st, { held: 0, madeUp: 0, guessed: 0, dropped: 0 });
+    const tStall = Date.now();
+    await sleep(230);                         // the link stalls for about 7 ticks...
+    const zStall = p.phys.z;
+    for (let k = Math.round((Date.now() - tStall) * TUNING.tickRate / 1000); k > 0; k--) input(); // ...and everything it held up lands at once
+    await steady(10);
+    for (let k = 0; k < 20 && slot.ack !== seq; k++) await sleep(20);
+    const ran = slot.ack - seq0, moved = Math.abs(p.phys.z - z0), perTick = moved / ran;
+    expect('late-inputs-made-up', st.held >= 5 && st.madeUp >= st.held - 2 && st.guessed === 0 && st.dropped <= 1 && slot.ack === seq && Math.abs(zStall - z0) < 1.8 && Math.abs(perTick - Math.hypot(p.phys.vx, p.phys.vz) / TUNING.tickRate) < 0.05,
+      `held ${st.held} ticks, made up ${st.madeUp}, guessed ${st.guessed}, dropped ${st.dropped}; every input ran once (${ran} inputs, ${perTick.toFixed(3)} m each)`);
+    // time can't be banked: a stall whose inputs never come gives nothing to spend later
+    Object.assign(st, { held: 0, madeUp: 0, guessed: 0, dropped: 0 });
+    await sleep(240);
+    await steady(TUNING.net.catchUpWindow + 10);
+    const before = st.madeUp;
+    for (let k = 0; k < 8; k++) input();
+    await steady(6);
+    expect('no-time-banking', st.held >= 5 && st.madeUp - before === 0 && st.dropped >= 4, `held ${st.held} ticks, ${TUNING.net.catchUpWindow + 10} ticks later a burst of 8 extra inputs: ${st.madeUp - before} made up, ${st.dropped} dropped`);
+    // past the cap the server guesses on (the sphere doesn't hang in the air for ever)
+    Object.assign(st, { held: 0, madeUp: 0, guessed: 0, dropped: 0 });
+    await sleep(700);
+    expect('long-stall-guessed', st.held === TUNING.net.catchUp && st.guessed >= 5, `held ${st.held} ticks (the cap), then guessed ${st.guessed}`);
+    w.terminate();
+    await s7.close();
+  }
+
   // ---------- bandwidth: full public room (1 human + 9 bots) ----------
   const s4 = await startServer({ port: 0 });
   const W = await connect(`ws://127.0.0.1:${s4.port}/ws`, { t: 'quick', name: 'Watcher' });
@@ -492,6 +542,13 @@ async function main(): Promise<void> {
     const gi = f.d.findIndex((v) => v > 0.5), shown = W.g.field!.d[gi];
     expect('bandwidth-worst-case', heavy < HEAVY_BUDGET && room.sim.turds.length >= 30 && W.g.turds.length >= 30 && Math.abs(shown - f.d[gi]) < 0.35,
       `${heavy.toFixed(1)} KB/s with gas on a third of the floor and ${room.sim.turds.length} turds (client shows ${W.g.turds.length} turds, gas ${shown.toFixed(2)} vs server ${f.d[gi].toFixed(2)})`);
+  }
+  // a hidden tab: snapshots keep coming, no frames run. What waits for the next frame stays bounded.
+  {
+    const g = W.g as unknown as { puffQueue: unknown[]; netEvents: unknown[] };
+    const room = s4.rooms.get(W.g.code)!;
+    for (let k = 0; k < 40; k++) { for (const p of room.sim.players) if (p.alive) for (let j = 0; j < 4; j++) room.sim.puffs.push({ ...room.sim.puffs[0] ?? { x: p.phys.x, y: 0.5, z: p.phys.z, vx: 0, vy: 0, vz: 0, age: 0, life: 2, r0: 0.5, r1: 1, amount: 0.1, contactDmg: 0, mul: 1 }, id: room.sim.nextPuffId++, owner: p.id === W.g.me ? (p.id + 1) % 10 : p.id } as never); await sleep(50); }
+    expect('hidden-tab-bounded', g.puffQueue.length <= 600 && g.netEvents.length <= 600 && g.puffQueue.length > 300, `2 s without a frame, ~1500 puffs sent: ${g.puffQueue.length} puffs and ${g.netEvents.length} events waiting`);
   }
   W.g.dispose();
   await s4.close();
