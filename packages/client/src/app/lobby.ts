@@ -106,7 +106,7 @@ export function renderResults(r: Results): void {
   const teamLine = r.mode === 'tdm' ? `<div class="teams"><span class="red">RED ${r.teamScore[0]}</span> &mdash; <span class="blue">${r.teamScore[1]} BLUE</span></div>` : '';
   const fun = r.fun.map((f) => `<div>${esc(f.label)}: <b>${name(f.id)}</b> (${esc(f.value)})</div>`).join('');
   let buttons: string;
-  if (!net) buttons = '<button class="primary" data-res="again">PLAY AGAIN</button><button data-res="menu">QUIT TO TITLE</button>';
+  if (!net) buttons = '<button class="primary" data-res="again">PLAY AGAIN</button><button data-res="menu">LEAVE</button>';
   else if (net.room.isPublic) buttons = '<span class="dimtext">next arena in <b id="nextin"></b></span><button data-res="leave">LEAVE</button>';
   else {
     const tally = votes > 0 ? ` <small>${votes}/${humans}</small>` : '';

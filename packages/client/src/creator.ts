@@ -1,10 +1,10 @@
 // Character creator: live 3D preview + controls. Saves to this browser.
 import * as THREE from 'three';
-import { drawScene } from './miniStage';
+import { drawScene, portraitLights } from './miniStage';
 import { NAME_MAX } from '../../shared/src/protocol';
 import { PlayerMesh } from './playerMesh';
 import {
-  BODY_COLORS, EYE_STYLES, MOUTH_STYLES, DEFAULT_FACE, BUTT_MIN, BUTT_MAX, SIZE_MIN, SIZE_MAX, sanitizeFace, randomFace, faceColor, type Face,
+  EYE_STYLES, MOUTH_STYLES, DEFAULT_FACE, BUTT_MIN, BUTT_MAX, SIZE_MIN, SIZE_MAX, sanitizeFace, randomFace, shownColor, BODY_SHOWN, type Face,
 } from '../../shared/src/face';
 import { drawThumb } from './faceTexture';
 
@@ -34,10 +34,7 @@ export class Creator {
 
   constructor(private canvas: HTMLCanvasElement, private controls: HTMLElement, private onChange: (f: Face) => void) {
     this.face = loadFace();
-    this.scene.add(new THREE.HemisphereLight(0xa89ed0, 0x3a2a34, 1.15));
-    const sun = new THREE.DirectionalLight(0xe0d8ff, 1.9);
-    sun.position.set(2, 4, 3);
-    this.scene.add(sun);
+    portraitLights(this.scene);
     this.cam.position.set(0, 0.25, 2.6);
     this.cam.lookAt(0, 0, 0);
     this.mesh = new PlayerMesh(this.scene, this.face, undefined, false);
@@ -67,7 +64,7 @@ export class Creator {
   }
 
   private buildControls(): void {
-    const swatches = BODY_COLORS.map((c, i) =>
+    const swatches = BODY_SHOWN.map((c, i) =>
       `<button class="swatch" data-color="${i}" aria-label="color ${i + 1}" style="background:#${c.toString(16).padStart(6, '0')}"></button>`).join('');
     const slider = (k: keyof Face, label: string, min: number, max: number) =>
       `<label class="srow" data-row="${k}"><span>${label}</span><input type="range" data-k="${k}" min="${min}" max="${max}" step="0.01"></label>`;
@@ -144,7 +141,7 @@ export class Creator {
       const k = el.dataset.opt as 'eyes' | 'mouth', i = Number(el.dataset.i);
       el.classList.toggle('on', this.face[k] === i);
       el.setAttribute('aria-pressed', String(this.face[k] === i));
-      if (redraw) el.replaceChildren(drawThumb(k, i, faceColor(this.face)));
+      if (redraw) el.replaceChildren(drawThumb(k, i, shownColor(this.face)));
     }
   }
 

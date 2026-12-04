@@ -39,14 +39,6 @@ function draw(c: HTMLCanvasElement): void {
   g.addColorStop(0.5, '#151826'); g.addColorStop(0.53, '#8a6a3c'); g.addColorStop(0.7, '#f2dfb0'); g.addColorStop(1, '#8a6a3c');
   ctx.fillStyle = g;
   ctx.fillText(TEXT, x, y);
-  // shine streaks, letters only
-  ctx.save();
-  ctx.globalCompositeOperation = 'source-atop';
-  ctx.fillStyle = 'rgba(255,255,255,.4)';
-  ctx.transform(1, 0, -0.5, 1, 0, 0);
-  ctx.fillRect(W * 0.38, 0, 60, H); ctx.fillRect(W * 0.38 + 84, 0, 18, H);
-  ctx.fillRect(W * 0.9, 0, 40, H);
-  ctx.restore();
   ctx.lineWidth = 4; ctx.strokeStyle = '#0d0b12';
   ctx.strokeText(TEXT, x, y);
   // a glint on the last letter
