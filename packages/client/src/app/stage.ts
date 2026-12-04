@@ -17,6 +17,7 @@ import { RETROS, loadSettings, buildSettingsPanel, type Settings } from '../sett
 import { Music } from '../music';
 import { SHADOWS } from '../toon';
 import { st } from './state';
+import { createRes, stepRes } from '../resscale';
 import { $ } from './dom';
 
 export const music = new Music();
@@ -94,6 +95,7 @@ export const settings: Settings = loadSettings();
 
 // render scale: quality sets the ceiling, dynamic resolution backs off when frames run long
 let resScale = 1;
+const res = createRes();
 const basePixelRatio = () => (settings.quality === 'low' ? 0.6 : settings.quality === 'medium' ? 0.85 : 1) * Math.min(2, window.devicePixelRatio);
 
 function applyPixelRatio(): void {
@@ -112,7 +114,7 @@ function applySettings(s: Settings): void {
   gasFog.setQuality(s.quality);
   gasFog.retro = RETROS.indexOf(s.retro);
   SHADOWS.on = sun.castShadow = s.quality !== 'low'; // real shadows; without them spheres get a painted blob
-  resScale = 1;
+  resScale = res.scale = 1;
   applyPixelRatio();
 }
 applySettings(settings);
@@ -121,14 +123,10 @@ buildSettingsPanel($('settings'), settings, applySettings);
 // ---------- character ----------
 export const creator = new Creator($('preview') as HTMLCanvasElement, $('creatorcontrols'), () => { /* saved inside */ });
 export const nameEl = $('name') as HTMLInputElement, codeEl = $('code') as HTMLInputElement;
-let frameAvg = 16;
-let resT = 0;
-
-// dynamic resolution: drop render scale when frames run long, recover when there's headroom
+// dynamic resolution: drop render scale when frames run long, recover when the machine keeps up (see resscale.ts)
 export function adaptResolution(rawDt: number): void {
-  frameAvg += (rawDt * 1000 - frameAvg) * 0.05;
-  resT += rawDt;
-  if (resT < 2) return;
-  if (frameAvg > 24 && resScale > 0.6) { resScale = Math.max(0.6, resScale - 0.1); resT = 0; applyPixelRatio(); }
-  else if (frameAvg < 13 && resScale < 1) { resScale = Math.min(1, resScale + 0.1); resT = 0; applyPixelRatio(); }
+  if (!stepRes(res, rawDt)) return;
+  resScale = res.scale;
+  applyPixelRatio();
 }
+export const renderScale = (): number => resScale;
