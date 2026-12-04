@@ -7,7 +7,7 @@ import { applyDamage } from './packages/shared/src/sim/combat';
 import { generateWorld, validateGrid } from './packages/shared/src/mapgen';
 import { createBrain, botInput, findPath } from './packages/shared/src/bots';
 import { MatchController, defaultConfig, type MatchConfig } from './packages/shared/src/match';
-import { cleanName, cleanChat, cleanCode, unpackInput, wireNum, wireStr } from './packages/shared/src/protocol';
+import { cleanName, cleanChat, cleanCode, unpackInput, unpackPlayer, wireNum, wireStr } from './packages/shared/src/protocol';
 import { sanitizeConfig } from './packages/shared/src/match';
 import { sanitizeFace, DEFAULT_FACE } from './packages/shared/src/face';
 import { SPECIAL_MATCH } from './packages/shared/src/sim';
@@ -1075,6 +1075,23 @@ expect('bot-difficulty', hardK > easyK * 1.05, `hard killed easy ${hardK}x, easy
   const buf = new Uint8Array(hd.length + sh.bytes.length); buf.set(hd); buf.set(sh.bytes, hd.length);
   const snap = decodeSnapshot(buf.buffer, 0)!;
   expect('snapshot-special', snap.p[1][29] === 3 && snap.p[1][19] === 1 && snap.p[0][29] === 0, `remote special ${snap.p[1][29]}, team ${snap.p[1][19]}`);
+  // my own sphere comes through exactly: every field the client replays its inputs against
+  {
+    const me = sp.players[0], ph = me.phys;
+    const vals: Record<string, number> = {};
+    let n = 1;
+    const set = (o: object, k: string) => { const val = 0.5 + 0.125 * n++; (o as Record<string, number>)[k] = val; vals[k] = val; };
+    for (const k of ['x', 'y', 'z', 'vx', 'vy', 'vz', 'yaw', 'hop']) set(ph, k);
+    for (const k of ['hp', 'bar', 'respawnT', 'eggT', 'chiliT', 'stunT', 'megaReqT', 'fartAcc', 'turdCd', 'slipT', 'protT', 'rocketT', 'poopT', 'pruneT', 'freshT', 'corkT']) set(me, k);
+    ph.groundT = 0.375; me.lastDamager = 1; me.special = 2;
+    const sh2 = encodeShared(sp.players, [], '', null), hd2 = encodeHead(sh2.flags, 8, 5, me);
+    const b2 = new Uint8Array(hd2.length + sh2.bytes.length); b2.set(hd2); b2.set(sh2.bytes, hd2.length);
+    const got = decodeSnapshot(b2.buffer, 0)!;
+    const back = addPlayer(createSim(sandbox, 1), sandbox, 'X', 0, false);
+    unpackPlayer(got.p[0], back);
+    const bad = Object.keys(vals).filter((k) => ((k in back.phys ? back.phys : back) as unknown as Record<string, number>)[k] !== vals[k]);
+    expect('snapshot-self-exact', got.ack === 5 && bad.length === 0 && back.phys.groundT === 0.375 && back.lastDamager === 1 && back.special === 2, `${Object.keys(vals).length + 3} fields round-trip${bad.length ? `, wrong: ${bad.join(' ')}` : ''}`);
+  }
 }
 
 expect('name-filter', cleanName('xXfuckXx') === 'Player' && cleanName('Grapes') === 'Grapes' && cleanName('  Jared  ') === 'Jared', 'blocklist on, false positives off');

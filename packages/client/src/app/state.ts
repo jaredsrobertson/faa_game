@@ -21,5 +21,6 @@ export const st = {
   clock: 0,                            // s since page load (render time)
   lockId: -1,                          // the enemy a thrown special will hunt (-1: none)
   lobbyFart: false,                    // holding left click in the lobby: your character farts for everyone
+  deathText: '',                       // how you last died (shown while waiting to respawn)
   dt: 0,                               // this frame's length, s
 };

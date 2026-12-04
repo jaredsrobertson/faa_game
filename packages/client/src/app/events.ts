@@ -41,7 +41,6 @@ function voice(s: GameSource, id: number, kind: 'wee' | 'aaa', force = false): v
   voiceT[id] = st.clock;
   audio.scream(kind, id, atPlayer(s, id, 140));
 }
-export let deathText = '';
 export const rp: RenderPos = { x: 0, y: 0, z: 0, yaw: 0 };
 export const rp2: RenderPos = { x: 0, y: 0, z: 0, yaw: 0 };
 let lastKillT = -9;
@@ -99,7 +98,7 @@ export function handleEvents(s: GameSource, events: SimEvent[]): void {
         if (e.id === s.me) {
           audio.death();
           const t = pun(e.cause, k?.name ?? null, 'you', roll);
-          deathText = t.charAt(0).toUpperCase() + t.slice(1);
+          st.deathText = t.charAt(0).toUpperCase() + t.slice(1);
           stamp(e.cause === 'pit' || e.cause === 'edge' ? 'SPACED' : e.cause === 'fire' ? 'TOASTED' : e.cause === 'mega' ? 'BLASTED' : e.cause === 'turd' ? 'FLATTENED' : 'GASSED');
           if (!s.online) st.hitstopT = Math.max(st.hitstopT, 0.14);
           st.specId = e.by !== e.id ? e.by : -1;

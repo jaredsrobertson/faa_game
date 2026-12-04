@@ -11,7 +11,7 @@ import { TEAM_COLORS, faceColor } from '../../../shared/src/face';
 import { st } from './state';
 import { chatLog, feedEl, seedEl, store } from './dom';
 import { bannerQueue, showReel } from './hud';
-import { refreshMenu } from './menus';
+import { refreshMenu } from './common';
 import { announcer, applyLook, audio, fx, gasFog, input, killcam, popups, scene } from './stage';
 
 // ---------- current match + its meshes ----------

@@ -7,8 +7,7 @@ import { SoloGame } from '../solo';
 import { NetGame, type SocketLike } from '../net';
 import { st } from './state';
 import { $, fmtTime, menuStatus, session, store } from './dom';
-import { KILL_STEPS, ROUND_STEPS, TIME_STEPS, step } from './lobby';
-import { netOf, playerName, refreshMenu } from './menus';
+import { KILL_STEPS, ROUND_STEPS, TIME_STEPS, netOf, playerName, refreshMenu, step } from './common';
 import { setSource, solo, src } from './session';
 import { codeEl, creator, input, nameEl } from './stage';
 
