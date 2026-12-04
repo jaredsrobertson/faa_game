@@ -12,7 +12,7 @@ import { fireMega, stepShots } from './sim/attacks';
 import { applyDamage, kill, pickSpawn, placeAt, scratchSample } from './sim/combat';
 import { dropTurd, insideSolid, spawnPuff, stepPuffs, stepTurds, turdStep } from './sim/gas';
 import { applyPickup, placePickup } from './sim/setup';
-import { SLIP_FALL, SLIP_NONE, SLIP_SLIDE, SPECIAL_NONE, launchMul, puffRadius, sameTeam, type Sim, type SimEvent, type SimPlayer } from './sim/types';
+import { SLIP_FALL, SLIP_NONE, SLIP_SLIDE, SPECIAL_NONE, launchMul, puffRadius, sameTeam, type Sim, type SimEvent, type SimPlayer, SPECIAL_CUSHION } from './sim/types';
 
 const F = TUNING.fart;
 const M = TUNING.mega;
@@ -49,10 +49,18 @@ export function stepOnePlayer(
       const ax = tg.phys.x - p.phys.x, ay = tg.phys.y - p.phys.y + 0.8, az = tg.phys.z - p.phys.z, al = Math.hypot(ax, ay, az) || 1;
       dx = ax / al; dy = ay / al; dz = az / al;
     }
+    let vx = dx * SP.speed, vy = dy * SP.speed, vz = dz * SP.speed;
+    if (p.special === SPECIAL_CUSHION) { // lobbed in an arc: on them if locked, else ~where you look
+      const hl = Math.hypot(dx, dz) || 1, H = 13, G = TUNING.cushion.gravity;
+      const dist = tg && target >= 0 ? Math.hypot(tg.phys.x - p.phys.x, tg.phys.z - p.phys.z) : 9 + Math.max(0, pitch) * 14;
+      const dh = tg && target >= 0 ? tg.phys.y - p.phys.y - 0.25 : 0;
+      const t = Math.max(0.25, dist / H);
+      vx = (dx / hl) * H; vz = (dz / hl) * H; vy = G * t / 2 + dh / t;
+    }
     sim.shots.push({
       id: sim.nextShotId++, owner: p.id, kind: p.special,
       x: p.phys.x + dx * 0.8, y: p.phys.y + 0.25 + dy * 0.8, z: p.phys.z + dz * 0.8,
-      vx: dx * SP.speed, vy: dy * SP.speed, vz: dz * SP.speed,
+      vx, vy, vz,
       travelled: 0, life: SP.life, target,
     });
     events.push({ type: 'special', id: p.id, kind: p.special });
@@ -75,6 +83,7 @@ export function stepOnePlayer(
       }
     }
   }
+  p.pruneT = Math.max(0, p.pruneT - dt); p.freshT = Math.max(0, p.freshT - dt); p.corkT = Math.max(0, p.corkT - dt);
   if (p.slipT > 0) {
     p.slipT = Math.max(0, p.slipT - dt);
     if (p.slipT === 0) p.slipKind = SLIP_NONE;
@@ -101,6 +110,9 @@ export function stepOnePlayer(
     dropTurd(sim, world, p, p.id, false, events);
   }
 
+  // corked: nothing comes out
+  if (p.corkT > 0) raw = { ...raw, fart: false, mega: false };
+
   // mega request + input buffer. Checked BEFORE the fart drains the bar, so holding fart
   // and right-clicking on a full bar always fires the mega.
   let megaNow = false;
@@ -125,7 +137,7 @@ export function stepOnePlayer(
   const wasGrounded = p.phys.grounded;
   const vyBefore = p.phys.vy, vxBefore = p.phys.vx, vzBefore = p.phys.vz;
   if (wasGrounded && inp.jump) events.push({ type: 'jump', id: p.id });
-  const flags = stepPlayer(p.phys, { ...inp, fartThrust: p.farting ? F.thrustBoost * chili * (rocket ? SP.rocketMul : 1) : 0 }, world, dt, sim.gscale);
+  const flags = stepPlayer(p.phys, { ...inp, speed: p.pruneT > 0 ? PK.pruneMul : 1, fartThrust: p.farting ? F.thrustBoost * chili * (rocket ? SP.rocketMul : 1) : 0 }, world, dt, sim.gscale);
   if (flags & STEP_PAD) events.push({ type: 'pad', id: p.id });
   if (!wasGrounded && p.phys.grounded) events.push({ type: 'land', id: p.id, impact: -vyBefore });
   const dvx = Math.abs(vxBefore) - Math.abs(p.phys.vx);

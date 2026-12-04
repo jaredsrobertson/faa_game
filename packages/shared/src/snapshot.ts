@@ -15,7 +15,7 @@ import { TUNING } from './tuning';
 export const SNAP = 1;
 const FLAG_JSON = 1, FLAG_FIELD = 2;
 const HEAD = 10;
-const SELF_FLOATS = 22;
+const SELF_FLOATS = 25;
 const SELF = SELF_FLOATS * 4 + 4; // + lastDamager i8, special u8, pad
 const PL = 16, PF = 16;
 const TWO_PI = Math.PI * 2;
@@ -38,7 +38,7 @@ export function encodeShared(players: SimPlayer[], puffs: Puff[], json: string, 
   for (const p of players) {
     const ph = p.phys;
     v.setUint8(o, (ph.grounded ? 1 : 0) | (p.alive ? 2 : 0) | (p.farting ? 4 : 0) | (p.gone ? 8 : 0) | (p.protT > 0 ? 16 : 0) | ((p.slipKind & 3) << 5));
-    v.setUint8(o + 1, (p.team + 1) | ((p.special & 3) << 2));
+    v.setUint8(o + 1, (p.team + 1) | ((p.special & 7) << 2) | (p.corkT > 0 ? 32 : 0));
     v.setInt16(o + 2, i16(ph.x * 100)); v.setInt16(o + 4, i16(ph.y * 100)); v.setInt16(o + 6, i16(ph.z * 100));
     v.setInt16(o + 8, i16(wrap(ph.yaw) * 10000));
     v.setInt8(o + 10, i8(ph.vx * 4)); v.setInt8(o + 11, i8(ph.vz * 4));
@@ -71,7 +71,7 @@ export function encodeHead(flags: number, tick: number, ack: number, me: SimPlay
     const f = [
       ph.x, ph.y, ph.z, ph.vx, ph.vy, ph.vz, ph.yaw, me.hp, me.bar, me.respawnT,
       me.eggT, me.chiliT, me.stunT, me.megaReqT, me.fartAcc, me.turdCd, me.slipT, me.protT, ph.hop, Math.min(ph.groundT, 1),
-      me.rocketT, me.poopT,
+      me.rocketT, me.poopT, me.pruneT, me.freshT, me.corkT,
     ];
     for (let i = 0; i < SELF_FLOATS; i++) v.setFloat32(HEAD + i * 4, f[i]);
     v.setInt8(HEAD + SELF_FLOATS * 4, me.lastDamager);
@@ -100,7 +100,7 @@ export function decodeSnapshot(buf: ArrayBuffer, me: number): Snapshot | null {
   const n = v.getUint8(o++);
   for (let i = 0; i < n; i++, o += PL) {
     const fl = v.getUint8(o);
-    const a = new Array<number>(30).fill(0);
+    const a = new Array<number>(33).fill(0);
     a[0] = v.getInt16(o + 2) / 100; a[1] = v.getInt16(o + 4) / 100; a[2] = v.getInt16(o + 6) / 100;
     a[3] = v.getInt8(o + 10) / 4; a[5] = v.getInt8(o + 11) / 4;
     a[6] = v.getInt16(o + 8) / 10000;
@@ -109,7 +109,8 @@ export function decodeSnapshot(buf: ArrayBuffer, me: number): Snapshot | null {
     a[14] = v.getUint8(o + 13); a[15] = v.getUint8(o + 14);
     a[16] = -1; a[17] = -1;
     a[19] = (v.getUint8(o + 1) & 3) - 1;
-    a[29] = (v.getUint8(o + 1) >> 2) & 3;
+    a[29] = (v.getUint8(o + 1) >> 2) & 7;
+    a[32] = v.getUint8(o + 1) & 32 ? 1 : 0;
     a[22] = (fl >> 5) & 3;
     a[23] = fl & 16 ? 1 : 0;
     a[24] = v.getUint8(o + 15);
@@ -122,6 +123,7 @@ export function decodeSnapshot(buf: ArrayBuffer, me: number): Snapshot | null {
       a[16] = f(13); a[18] = f(14); a[20] = f(15); a[21] = f(16); a[23] = f(17); a[25] = f(18); a[26] = f(19);
       a[17] = v.getInt8(HEAD + SELF_FLOATS * 4);
       a[27] = f(20); a[28] = f(21); a[29] = v.getUint8(HEAD + SELF_FLOATS * 4 + 1);
+      a[30] = f(22); a[31] = f(23); a[32] = f(24);
     }
     snap.p.push(a);
   }

@@ -3,7 +3,8 @@
 import { TUNING } from '../tuning';
 import { groundHeightAt } from '../physics';
 import { pointInBox, type World } from '../world';
-import { SLIP_FALL, SLIP_NONE, SLIP_SLIDE, sameTeam, type Puff, type Sim, type SimEvent, type SimPlayer, type Turd } from './types';
+import { SLIP_FALL, SLIP_NONE, SLIP_SLIDE, sameTeam, type Puff, type Sim, type SimEvent, type SimPlayer, type Turd, TURD_CUSHION } from './types';
+import { cushionLaunch } from './attacks';
 
 const F = TUNING.fart;
 const PK = TUNING.pickups;
@@ -114,6 +115,7 @@ export function turdStep(sim: Sim, p: SimPlayer, events: SimEvent[], predict: bo
     if (Math.abs(p.phys.y - R - t.y) > 0.6) continue;
     if (sim.consumedTurds) sim.consumedTurds.add(t.id);
     if (!predict || !sim.consumedTurds) list.splice(k, 1);
+    if (t.kind === TURD_CUSHION) { cushionLaunch(sim, p, t.owner, events); return; }
     if (t.kind === SLIP_SLIDE) {
       let dx = p.phys.vx, dz = p.phys.vz;
       let d = Math.hypot(dx, dz);

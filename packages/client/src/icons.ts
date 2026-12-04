@@ -1,5 +1,5 @@
 // Small 2D icons drawn in code: HUD slots, pickup pop-ups, thrown specials.
-export type IconName = 'pill' | 'bean' | 'egg' | 'chili' | 'box' | 'match' | 'poop' | 'rocket' | 'turd';
+export type IconName = 'pill' | 'prune' | 'fresh' | 'egg' | 'chili' | 'box' | 'match' | 'poop' | 'rocket' | 'turd' | 'plunger' | 'cork' | 'cushion';
 
 const S = 128;
 const INK = '#1b1410';
@@ -22,14 +22,23 @@ const DRAW: Record<IconName, (c: CanvasRenderingContext2D) => void> = {
     c.beginPath(); c.roundRect(16, 36, 96, 72, 12); c.fill(); c.stroke();
     c.fillStyle = '#e02a2a'; c.fillRect(54, 48, 20, 48); c.fillRect(40, 62, 48, 20);
   },
-  bean(c) { // kidney bean
-    c.lineWidth = 6; c.strokeStyle = INK; c.fillStyle = '#8c2f22';
-    c.beginPath(); c.moveTo(30, 82);
-    c.bezierCurveTo(4, 50, 30, 14, 62, 26); c.bezierCurveTo(82, 34, 70, 52, 84, 60);
-    c.bezierCurveTo(104, 70, 122, 58, 116, 86); c.bezierCurveTo(108, 118, 54, 112, 30, 82);
+  prune(c) { // juice bottle with a prune label
+    c.lineWidth = 6; c.strokeStyle = INK; c.lineJoin = 'round';
+    c.fillStyle = '#f4f4f0'; c.beginPath(); c.roundRect(50, 8, 28, 16, 4); c.fill(); c.stroke();
+    c.fillStyle = '#5a2a5e';
+    c.beginPath(); c.moveTo(54, 24); c.lineTo(74, 24); c.lineTo(74, 36); c.quadraticCurveTo(98, 44, 98, 66);
+    c.lineTo(98, 112); c.quadraticCurveTo(98, 120, 90, 120); c.lineTo(38, 120); c.quadraticCurveTo(30, 120, 30, 112);
+    c.lineTo(30, 66); c.quadraticCurveTo(30, 44, 54, 36); c.closePath(); c.fill(); c.stroke();
+    c.fillStyle = '#ffd23a'; c.beginPath(); c.roundRect(36, 66, 56, 36, 6); c.fill(); c.stroke();
+    c.fillStyle = '#3a1838'; c.beginPath(); c.ellipse(64, 84, 14, 11, 0.3, 0, Math.PI * 2); c.fill();
+  },
+  fresh(c) { // pine-tree air freshener on a string
+    c.lineWidth = 4; c.strokeStyle = INK; c.beginPath(); c.moveTo(64, 2); c.lineTo(64, 22); c.stroke();
+    c.lineWidth = 6; c.lineJoin = 'round'; c.fillStyle = '#4fd07a';
+    c.beginPath(); c.moveTo(64, 16); c.lineTo(86, 46); c.lineTo(76, 46); c.lineTo(98, 76); c.lineTo(84, 76);
+    c.lineTo(108, 106); c.lineTo(20, 106); c.lineTo(44, 76); c.lineTo(30, 76); c.lineTo(52, 46); c.lineTo(42, 46); c.closePath();
     c.fill(); c.stroke();
-    c.strokeStyle = 'rgba(255,255,255,.55)'; c.lineWidth = 5; c.lineCap = 'round';
-    c.beginPath(); c.moveTo(34, 50); c.quadraticCurveTo(40, 36, 54, 36); c.stroke();
+    c.fillStyle = '#7a4a26'; c.beginPath(); c.rect(56, 106, 16, 16); c.fill(); c.stroke();
   },
   egg(c) {
     c.lineWidth = 6; c.strokeStyle = INK; c.fillStyle = '#fbf3de';
@@ -94,6 +103,29 @@ const DRAW: Record<IconName, (c: CanvasRenderingContext2D) => void> = {
     c.restore();
   },
   turd(c) { turd(c, 64, 70, 1.15); },
+  plunger(c) {
+    c.save(); c.translate(64, 64); c.rotate(-Math.PI / 5);
+    c.lineCap = 'round'; c.strokeStyle = INK; c.lineWidth = 16;
+    c.beginPath(); c.moveTo(0, -58); c.lineTo(0, 20); c.stroke();
+    c.strokeStyle = '#c8945a'; c.lineWidth = 9; c.beginPath(); c.moveTo(0, -58); c.lineTo(0, 20); c.stroke();
+    c.lineWidth = 6; c.strokeStyle = INK; c.fillStyle = '#d0261e';
+    c.beginPath(); c.moveTo(-10, 14); c.bezierCurveTo(-40, 18, -44, 52, -38, 56); c.lineTo(38, 56); c.bezierCurveTo(44, 52, 40, 18, 10, 14); c.closePath(); c.fill(); c.stroke();
+    c.restore();
+  },
+  cork(c) {
+    c.lineWidth = 6; c.strokeStyle = INK; c.fillStyle = '#c9965c';
+    c.beginPath(); c.moveTo(34, 28); c.lineTo(94, 28); c.lineTo(84, 108); c.lineTo(44, 108); c.closePath(); c.fill(); c.stroke();
+    c.beginPath(); c.ellipse(64, 28, 30, 10, 0, 0, Math.PI * 2); c.fillStyle = '#ddb07a'; c.fill(); c.stroke();
+    c.fillStyle = '#8a5e34';
+    for (const [x, y] of [[52, 58], [74, 72], [58, 90], [70, 48]]) { c.beginPath(); c.arc(x, y, 4, 0, Math.PI * 2); c.fill(); }
+  },
+  cushion(c) { // whoopee cushion
+    c.lineWidth = 6; c.strokeStyle = INK; c.lineJoin = 'round'; c.fillStyle = '#ff5fa2';
+    c.beginPath(); c.ellipse(58, 70, 46, 38, 0, 0, Math.PI * 2); c.fill(); c.stroke();
+    c.beginPath(); c.moveTo(96, 58); c.lineTo(120, 50); c.lineTo(122, 74); c.lineTo(98, 80); c.closePath(); c.fill(); c.stroke();
+    c.strokeStyle = 'rgba(255,255,255,.6)'; c.lineWidth = 5; c.lineCap = 'round';
+    c.beginPath(); c.moveTo(30, 56); c.quadraticCurveTo(38, 42, 54, 40); c.stroke();
+  },
 };
 
 export function icon(name: IconName): HTMLCanvasElement {
@@ -113,4 +145,4 @@ export function iconUrl(name: IconName): string {
   return u;
 }
 
-export const SPECIAL_ICON: IconName[] = ['box', 'match', 'poop', 'rocket'];
+export const SPECIAL_ICON: IconName[] = ['box', 'match', 'poop', 'rocket', 'plunger', 'cork', 'cushion'];

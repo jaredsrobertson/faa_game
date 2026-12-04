@@ -7,7 +7,7 @@ import { mulberry32 } from '../rng';
 import { depositDisc } from '../gasfield';
 import { applyDamage } from './combat';
 import { spawnPuff } from './gas';
-import { SPECIAL_MATCH, SPECIAL_POOP, launchMul, sameTeam, type Sim, type SimEvent, type SimPlayer } from './types';
+import { SPECIAL_CORK, SPECIAL_CUSHION, SPECIAL_MATCH, SPECIAL_PLUNGER, SPECIAL_POOP, TURD_CUSHION, launchMul, sameTeam, type Sim, type SimEvent, type SimPlayer } from './types';
 
 const M = TUNING.mega;
 const PK = TUNING.pickups;
@@ -73,7 +73,9 @@ export function stepShots(sim: Sim, world: World, dt: number, events: SimEvent[]
     s.life -= dt;
     const locked = sim.players[s.target];
     const lockedOn = !!locked && locked.alive;
-    if (lockedOn || s.travelled >= SP.seekAfter) {
+    const lobbed = s.kind === SPECIAL_CUSHION; // a cushion is lobbed: it falls, it doesn't hunt
+    if (lobbed) s.vy -= TUNING.cushion.gravity * dt;
+    else if (lockedOn || s.travelled >= SP.seekAfter) {
       let best: SimPlayer | null = null, bd: number = SP.seekRange;
       if (lockedOn) { best = locked; bd = Math.hypot(locked.phys.x - s.x, locked.phys.y - s.y, locked.phys.z - s.z) || 1; }
       else for (const t of sim.players) {
@@ -93,7 +95,11 @@ export function stepShots(sim: Sim, world: World, dt: number, events: SimEvent[]
     s.x += s.vx * dt; s.y += s.vy * dt; s.z += s.vz * dt;
     s.travelled += SP.speed * dt;
     const g = groundHeightAt(world, s.x, s.z, s.y + 1);
-    if (Number.isFinite(g) && s.y < g + 0.3) { s.y = g + 0.3; if (s.vy < 0) s.vy = 0; } // skims the floor
+    let landed = false;
+    if (Number.isFinite(g) && s.y < g + 0.3) {
+      s.y = g + 0.3;
+      if (lobbed) landed = true; else if (s.vy < 0) s.vy = 0; // skims the floor
+    }
 
     let hit: SimPlayer | null = null;
     for (const t of sim.players) {
@@ -107,19 +113,48 @@ export function stepShots(sim: Sim, world: World, dt: number, events: SimEvent[]
         if (pointInBox(b, s.x, s.y, s.z)) { blocked = true; break; }
       }
     }
-    if (!hit && !blocked && s.life > 0 && s.y > -8) continue;
+    if (!hit && !blocked && !landed && s.life > 0 && s.y > -8) continue;
 
     sim.shots.splice(k, 1);
     if (s.kind === SPECIAL_MATCH) {
       if (hit) applyDamage(sim, hit, s.owner, SP.matchHit, 'fire', events);
       ignite(sim, s.owner, s.x, s.y, s.z, events); // a match lights wherever it ends up
+    } else if (s.kind === SPECIAL_CUSHION && !hit) {
+      // missed (or landed): it lies there for the next enemy to roll over
+      if (s.y > -6 && Number.isFinite(g)) sim.turds.push({
+        id: sim.nextTurdId++, owner: s.owner, x: s.x, y: g, z: s.z, vx: 0, vy: 0, vz: 0,
+        landed: true, bounced: true, kind: TURD_CUSHION, life: TUNING.cushion.life, free: true,
+      });
     } else if (hit && hit.protT <= 0) {
       hit.curseBy = s.owner;
+      hit.lastDamager = s.owner; hit.lastDamageT = sim.time;
       if (s.kind === SPECIAL_POOP) { hit.poopT = SP.poopTime; hit.poopAcc = 0; }
+      else if (s.kind === SPECIAL_PLUNGER) {
+        // yanked toward whoever threw it (into their mega range, if they planned it)
+        const o = owner ?? hit;
+        const dx = o.phys.x - hit.phys.x, dz = o.phys.z - hit.phys.z, d = Math.hypot(dx, dz) || 1;
+        const pull = Math.min(TUNING.plunger.pull, 4 + d * 2.2);
+        hit.phys.vx = (dx / d) * pull; hit.phys.vz = (dz / d) * pull;
+        hit.phys.vy = Math.max(hit.phys.vy, TUNING.plunger.up); hit.phys.grounded = false;
+        hit.stunT = Math.max(hit.stunT, TUNING.plunger.stun);
+      } else if (s.kind === SPECIAL_CORK) hit.corkT = TUNING.cork.time;
+      else if (s.kind === SPECIAL_CUSHION) cushionLaunch(sim, hit, s.owner, events);
       else hit.rocketT = SP.rocketTime;
       events.push({ type: 'curse', id: hit.id, by: s.owner, kind: s.kind });
     }
   }
+}
+
+// sat on a whoopee cushion: launched straight up with a tremendous noise
+export function cushionLaunch(sim: Sim, p: SimPlayer, by: number, events: SimEvent[]): void {
+  const C = TUNING.cushion;
+  const a = (p.id * 2.39996 + sim.time * 7) % (Math.PI * 2);
+  p.phys.vy = C.up * launchMul(p); p.phys.grounded = false;
+  p.phys.vx = p.phys.vx * 0.3 + Math.cos(a) * C.push; p.phys.vz = p.phys.vz * 0.3 + Math.sin(a) * C.push;
+  p.stunT = Math.max(p.stunT, C.stun);
+  if (by !== p.id) { p.lastDamager = by; p.lastDamageT = sim.time; }
+  events.push({ type: 'cushion', id: p.id, by });
+  events.push({ type: 'launch', id: p.id, by });
 }
 
 export function fireMega(sim: Sim, p: SimPlayer, world: World, events: SimEvent[], predict: boolean): void {

@@ -85,6 +85,9 @@ export class GameAudio {
     }
   }
 
+  // forget lines still waiting their turn (the match just ended: nothing before the result is worth saying now)
+  clearClips(): void { this.clipQueue.length = 0; }
+
   // play a recorded line; lines never talk over each other: they queue, and stale ones are dropped
   clip(name: string, maxLate = 2.5): void {
     if (!this.ctx) return;
@@ -362,6 +365,31 @@ export class GameAudio {
   }
 
   // mega: sub drop + crack + rumble tail
+  // whoopee cushion: a long, loud, wobbling raspberry
+  whoopee(pos: Pos): void {
+    const ctx = this.ctx;
+    const g = this.out(pos, 0.75);
+    if (!ctx || !g) return;
+    const t = ctx.currentTime, d = 0.9;
+    const o = ctx.createOscillator();
+    o.type = 'sawtooth';
+    o.frequency.setValueAtTime(150, t);
+    o.frequency.linearRampToValueAtTime(95, t + d * 0.6);
+    o.frequency.linearRampToValueAtTime(70, t + d);
+    const lfo = ctx.createOscillator(); // the flutter
+    lfo.frequency.setValueAtTime(34, t); lfo.frequency.linearRampToValueAtTime(18, t + d);
+    const lg = ctx.createGain(); lg.gain.value = 0.5;
+    const am = ctx.createGain(); am.gain.value = 0.5;
+    lfo.connect(lg).connect(am.gain);
+    const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 900; f.Q.value = 4;
+    g.gain.setValueAtTime(g.gain.value, t);
+    g.gain.setValueAtTime(g.gain.value, t + d * 0.75);
+    g.gain.exponentialRampToValueAtTime(0.001, t + d);
+    o.connect(am).connect(f).connect(g);
+    o.start(t); lfo.start(t); o.stop(t + d + 0.05); lfo.stop(t + d + 0.05);
+    this.noiseBurst(pos, 0.25, 'bandpass', 700, 300, 0.6);
+  }
+
   mega(pos: Pos): void {
     const ctx = this.ctx;
     const g = this.out(pos, 0.6);

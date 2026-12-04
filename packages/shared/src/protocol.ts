@@ -65,6 +65,7 @@ export function unpackPlayer(a: number[], p: SimPlayer): void {
   p.protT = a[23]; p.streak = a[24];
   ph.hop = a[25] ?? 0; ph.groundT = a[26] ?? 1;
   p.rocketT = a[27] ?? 0; p.poopT = a[28] ?? 0; p.special = a[29] ?? 0;
+  p.pruneT = a[30] ?? 0; p.freshT = a[31] ?? 0; p.corkT = a[32] ?? 0;
 }
 
 export function packTurd(t: Turd): number[] {

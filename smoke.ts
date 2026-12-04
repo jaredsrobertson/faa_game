@@ -276,6 +276,46 @@ const inCrate = (x: number, y: number, z: number) => x > 8.75 && x < 11.25 && z 
   const cur = lev.find((e) => e.type === 'curse');
   expect('special-lock-on', !!cur && cur.type === 'curse' && cur.id === far.id, `cursed ${cur && cur.type === 'curse' ? (cur.id === far.id ? 'the locked target' : 'the nearest one') : 'nobody'}`);
 
+  // items: plunger pulls, cork plugs, whoopee cushion traps, prune speeds, freshener protects
+  const itemSim = () => {
+    const is = createSim(arenaW, 6);
+    const a = addPlayer(is, arenaW, 'A', 0, false), b = addPlayer(is, arenaW, 'B', 0, false);
+    a.protT = b.protT = 0;
+    place(a, L[0].x, 0.5, L[1].z, 0); place(b, L[0].x, 0.5, L[5].z);
+    return { is, a, b };
+  };
+  const throwAt = (x: ReturnType<typeof itemSim>, kind: number) => {
+    x.a.special = kind;
+    const ev: SimEvent[] = [];
+    simStep(x.is, [{ ...still(0), special: true, target: x.b.id }, still()], arenaW, DT, ev);
+    for (let i = 0; i < 150 && !ev.some((e) => e.type === 'curse' || e.type === 'cushion'); i++) simStep(x.is, [still(0), still()], arenaW, DT, ev);
+    return ev;
+  };
+  { const x = itemSim(); const d0 = Math.abs(x.a.phys.z - x.b.phys.z); throwAt(x, 4);
+    for (let i = 0; i < 15; i++) simStep(x.is, [still(0), still()], arenaW, DT, []);
+    const d1 = Math.abs(x.a.phys.z - x.b.phys.z);
+    expect('plunger', d1 < d0 - 3, `gap ${d0.toFixed(1)}m -> ${d1.toFixed(1)}m`); }
+  { const x = itemSim(); throwAt(x, 5); x.b.bar = 100;
+    simStep(x.is, [still(0), { ...still(), fart: true, mega: true }], arenaW, DT, []);
+    expect('cork', x.b.corkT > 0 && !x.b.farting && x.b.bar >= 99, `corked ${x.b.corkT.toFixed(1)}s, farting=${x.b.farting}`); }
+  { const x = itemSim(); const ev = throwAt(x, 6);
+    expect('cushion-hit', ev.some((e) => e.type === 'cushion' && e.id === x.b.id) && x.b.phys.vy > 10, `vy ${x.b.phys.vy.toFixed(1)}`); }
+  { const x = itemSim(); x.a.special = 6; // lobbed at the floor ahead: becomes a trap, then the enemy rolls over it
+    simStep(x.is, [{ ...still(0), special: true, pitch: 0 }, still()], arenaW, DT, []);
+    for (let i = 0; i < 90 && x.is.shots.length; i++) simStep(x.is, [still(0), still()], arenaW, DT, []);
+    const trap = x.is.turds.find((t) => t.kind === 3);
+    const ev: SimEvent[] = [];
+    if (trap) { place(x.b, trap.x, 0.5, trap.z + 1.2); for (let i = 0; i < 40 && !ev.some((e) => e.type === 'cushion'); i++) simStep(x.is, [still(0), { ...still(0), forward: 1 }], arenaW, DT, ev); }
+    expect('cushion-trap', !!trap && ev.some((e) => e.type === 'cushion' && e.id === x.b.id && e.by === x.a.id), trap ? 'trap sprung' : 'no trap landed'); }
+  { const x = itemSim(); place(x.a, L[0].x, 0.5, L[5].z, 0); x.a.pruneT = 6;
+    for (let i = 0; i < 60; i++) simStep(x.is, [{ ...still(0), forward: 1 }, { ...still(0), forward: 1 }], arenaW, DT, []);
+    const va = Math.hypot(x.a.phys.vx, x.a.phys.vz), vb = Math.hypot(x.b.phys.vx, x.b.phys.vz);
+    expect('prune-juice', va > vb * 1.25, `${va.toFixed(1)} vs ${vb.toFixed(1)} m/s`); }
+  { const x = itemSim(); x.b.freshT = 4; const hp = x.b.hp; const ev: SimEvent[] = [];
+    applyDamage(x.is, x.b, x.a.id, 20, 'gas', ev); applyDamage(x.is, x.b, x.a.id, 20, 'fire', ev);
+    const gasProof = x.b.hp === hp; applyDamage(x.is, x.b, x.a.id, 20, 'mega', ev);
+    expect('air-freshener', gasProof && x.b.hp < hp, `hp ${hp} -> ${x.b.hp}`); }
+
   // AIR MAIL: a mega on someone already flying from a launch
   const cs = createSim(arenaW, 7);
   const m1 = addPlayer(cs, arenaW, 'M', 0, false), fl = addPlayer(cs, arenaW, 'F', 0, false);
@@ -395,7 +435,7 @@ for (let i = 0; i < 10; i++) addPlayer(sim, arena, `P${i}`, 0, false);
 initPickups(sim, arena);
 const counts: Record<string, number> = {};
 for (const pk of sim.pickups) counts[pk.kind] = (counts[pk.kind] ?? 0) + 1;
-expect('pickup-counts', counts.pill === 2 && counts.bean === 4 && counts.egg === 2 && counts.chili === 2, JSON.stringify(counts));
+expect('pickup-counts', counts.pill === 2 && counts.egg === 2 && counts.chili === 2 && counts.prune === 2 && counts.fresh === 2, JSON.stringify(counts));
 const leftRight = sim.pickups.filter((pk) => pk.x < 0).length;
 expect('pickup-sides', Math.abs(leftRight - sim.pickups.length / 2) <= 1, `${leftRight} left / ${sim.pickups.length - leftRight} right`);
 const onWalkable = sim.pickups.every((pk) => {

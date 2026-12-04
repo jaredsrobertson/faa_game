@@ -36,11 +36,12 @@ const SOLO: Record<DeathCause, string[]> = {
 };
 
 export const PICKUP_POP: Record<PickupKind, [IconName, string, string]> = {
-  pill: ['pill', '+HP', '#c6f25a'], bean: ['bean', '+GAS', '#ff7a2e'], egg: ['egg', '+DMG', '#ff7a2e'],
-  chili: ['chili', '+PWR', '#ff7a2e'], box: ['box', '?', '#fff1c4'],
+  pill: ['pill', '+HP', '#c6f25a'], egg: ['egg', '+DMG', '#ff7a2e'], chili: ['chili', '+PWR', '#ff7a2e'],
+  prune: ['prune', '+SPEED', '#c07aff'], fresh: ['fresh', 'GAS-PROOF', '#7affb0'], box: ['box', '?', '#fff1c4'],
 };
 
-export const SPECIAL_HELP = ['', 'MATCH — E to throw: ignites gas', 'POOP STORM — E to throw: they poop everywhere', 'ROCKET BUTT — E to throw: they fart out of control'];
+export const SPECIAL_HELP = ['', 'MATCH — E to throw: ignites gas', 'POOP STORM — E to throw: they poop everywhere', 'ROCKET BUTT — E to throw: they fart out of control',
+  'PLUNGER — E to throw: yanks them to you', 'CORK — E to throw: plugs their butt', 'WHOOPEE CUSHION — E to lob: a trap that launches'];
 
 export const pun = (cause: DeathCause, k: string | null, v: string, roll: number) => {
   const list = k ? PUNS[cause] : SOLO[cause];
@@ -194,10 +195,13 @@ export function updateHud(s: GameSource, dt: number): void {
     if (me.special > 0) specIcon.src = iconUrl(SPECIAL_ICON[me.special]);
   }
 
-  put(buffsEl, (me.rocketT > 0 ? `<span class="buff chili">ROCKET BUTT ${me.rocketT.toFixed(0)}s</span>` : '')
-    + (me.poopT > 0 ? `<span class="buff poop">POOP STORM ${me.poopT.toFixed(0)}s</span>` : '')
-    + (me.eggT > 0 ? `<span class="buff egg">+DMG ${me.eggT.toFixed(0)}s</span>` : '')
-    + (me.chiliT > 0 ? `<span class="buff chili">+PWR ${me.chiliT.toFixed(0)}s</span>` : ''), true);
+  put(buffsEl, (me.rocketT > 0 ? `<span class="buff chili">ROCKET BUTT ${Math.ceil(me.rocketT)}s</span>` : '')
+    + (me.poopT > 0 ? `<span class="buff poop">POOP STORM ${Math.ceil(me.poopT)}s</span>` : '')
+    + (me.eggT > 0 ? `<span class="buff egg">+DMG ${Math.ceil(me.eggT)}s</span>` : '')
+    + (me.chiliT > 0 ? `<span class="buff chili">+PWR ${Math.ceil(me.chiliT)}s</span>` : '')
+    + (me.pruneT > 0 ? `<span class="buff prune">+SPEED ${Math.ceil(me.pruneT)}s</span>` : '')
+    + (me.freshT > 0 ? `<span class="buff fresh">GAS-PROOF ${Math.ceil(me.freshT)}s</span>` : '')
+    + (me.corkT > 0 ? `<span class="buff poop">CORKED ${Math.ceil(me.corkT)}s</span>` : ''), true);
 
   const spectating = !me.alive && cfg.mode === 'lss' && m.phase !== 'warmup' && m.phase !== 'results';
   if (!me.alive && !spectating && m.phase !== 'results' && !me.gone) {

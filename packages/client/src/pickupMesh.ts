@@ -5,7 +5,7 @@ import type { Pickup, PickupKind } from '../../shared/src/sim';
 const SCALE = 2.4;
 
 const GLOW: Record<PickupKind, number> = {
-  pill: 0x7dff8a, egg: 0xfff2b0, chili: 0xff4a2a, bean: 0xff8a5c, box: 0xff5050,
+  pill: 0x7dff8a, egg: 0xfff2b0, chili: 0xff4a2a, prune: 0xc07aff, fresh: 0x7affb0, box: 0xff5050,
 };
 
 let haloTex: THREE.Texture | null = null;
@@ -97,16 +97,25 @@ function makeMesh(kind: PickupKind): THREE.Object3D {
       g.add(all);
       break;
     }
-    case 'bean': { // kidney bean: a fat bent tube with round ends
-      const curve = new THREE.QuadraticBezierCurve3(new THREE.Vector3(-0.17, 0.05, 0), new THREE.Vector3(0, -0.12, 0), new THREE.Vector3(0.17, 0.05, 0));
-      const mat = lit(0x8c2f22);
-      g.add(new THREE.Mesh(new THREE.TubeGeometry(curve, 12, 0.105, 10), mat));
-      for (const x of [-0.17, 0.17]) {
-        const end = new THREE.Mesh(new THREE.SphereGeometry(0.105, 10, 8), mat);
-        end.position.set(x, 0.05, 0);
-        g.add(end);
-      }
-      g.scale.z = 0.8;
+    case 'prune': { // juice bottle: purple body, yellow label, white cap
+      const pts: THREE.Vector2[] = [[0, -0.26], [0.15, -0.26], [0.16, -0.22], [0.16, 0.06], [0.07, 0.16], [0.06, 0.22], [0, 0.22]].map(([x, y]) => new THREE.Vector2(x, y));
+      g.add(new THREE.Mesh(new THREE.LatheGeometry(pts, 16), lit(0x5a2a5e)));
+      const label = new THREE.Mesh(new THREE.CylinderGeometry(0.165, 0.165, 0.14, 16), lit(0xffd23a));
+      label.position.y = -0.08;
+      const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, 0.07, 12), lit(0xf4f4f0));
+      cap.position.y = 0.25;
+      g.add(label, cap);
+      break;
+    }
+    case 'fresh': { // flat pine-tree freshener
+      const sh = new THREE.Shape();
+      sh.moveTo(0, 0.3); sh.lineTo(0.12, 0.14); sh.lineTo(0.07, 0.14); sh.lineTo(0.18, -0.02); sh.lineTo(0.1, -0.02);
+      sh.lineTo(0.22, -0.2); sh.lineTo(-0.22, -0.2); sh.lineTo(-0.1, -0.02); sh.lineTo(-0.18, -0.02); sh.lineTo(-0.07, 0.14); sh.lineTo(-0.12, 0.14); sh.closePath();
+      const tree = new THREE.Mesh(new THREE.ExtrudeGeometry(sh, { depth: 0.03, bevelEnabled: false }), lit(0x4fd07a));
+      tree.position.z = -0.015;
+      const trunk = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.07, 0.03), lit(0x7a4a26));
+      trunk.position.y = -0.235;
+      g.add(tree, trunk);
       break;
     }
     case 'box': {

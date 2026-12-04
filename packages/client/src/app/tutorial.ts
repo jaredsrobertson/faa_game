@@ -2,7 +2,7 @@
 // which stands still as a practice dummy until the last step, then fights back.
 import { TUNING } from '../../../shared/src/tuning';
 import { C, H, cellAt } from '../../../shared/src/world';
-import { SPECIAL_MATCH, SPECIAL_NONE, SPECIAL_POOP, SPECIAL_ROCKET, type PickupKind, type SimEvent, type SimPlayer } from '../../../shared/src/sim';
+import { SPECIAL_CORK, SPECIAL_CUSHION, SPECIAL_MATCH, SPECIAL_NONE, SPECIAL_PLUNGER, SPECIAL_POOP, SPECIAL_ROCKET, type PickupKind, type SimEvent, type SimPlayer } from '../../../shared/src/sim';
 import { iconUrl, type IconName } from '../icons';
 import type { GameSource } from '../game';
 import { SoloGame } from '../solo';
@@ -78,8 +78,8 @@ const card = (icon: IconName, name: string, what: string, got = false) =>
 const cards = (html: string) => `<span class="tcards">${html}</span>`;
 
 const GOODS: [PickupKind, string, string][] = [
-  ['pill', 'FIRST AID', 'heals you'], ['bean', 'BEAN', 'refills your fart bar'],
-  ['egg', 'EGG', 'your gas hurts more'], ['chili', 'CHILI', 'your farts push harder'],
+  ['pill', 'FIRST AID', 'heals you'], ['egg', 'EGG', 'your gas hurts more'], ['chili', 'CHILI', 'your farts push harder'],
+  ['prune', 'PRUNE JUICE', 'you run faster'], ['fresh', 'AIR FRESHENER', 'gas and fire can\'t hurt you'],
 ];
 const got = new Set<PickupKind>();
 // one special per step, thrown at the dummy. The step is done when it lands (so you see what it does), then lingers
@@ -88,7 +88,7 @@ const special = (kind: number, icon: IconName, name: string, what: string, sub: 
   enter: (c) => { c.me.special = kind; placeDummy(c); },
   done: (c) => {
     const mine = c.g.me;
-    if (c.ev.some((e) => (e.type === 'ignite' && e.id === mine) || (e.type === 'curse' && e.by === mine))) return true;
+    if (c.ev.some((e) => (e.type === 'ignite' && e.id === mine) || ((e.type === 'curse' || e.type === 'cushion') && e.by === mine))) return true;
     if (c.ev.some((e) => e.type === 'respawn' && (e.id === mine || e.id === DUMMY))) placeDummy(c);
     // thrown and missed, or lost by dying: here's another
     if (c.me.alive && c.me.special !== kind && !c.g.sim.shots.some((sh) => sh.owner === mine)) c.me.special = kind;
@@ -137,13 +137,12 @@ const STEPS: Step[] = [
     },
   },
   {
-    text: () => `Roll over all four pickups${cards(GOODS.map(([k, n, w]) => card(k, n, w, got.has(k))).join(''))}`,
-    enter: (c) => { got.clear(); c.me.hp = 50; c.me.bar = 20; layPickups(c, GOODS.map((g) => g[0])); },
+    text: () => `Roll over all five pickups${cards(GOODS.map(([k, n, w]) => card(k, n, w, got.has(k))).join(''))}`,
+    enter: (c) => { got.clear(); c.me.hp = 50; layPickups(c, GOODS.map((g) => g[0])); },
     done: (c) => {
       for (const e of c.ev) if (e.type === 'pickup' && e.id === c.g.me) got.add(e.kind);
-      // the kit and the bean only work on someone who needs them: stay hurt and empty until they're taken
+      // the kit only works on someone who needs it: stay hurt until it's taken
       if (!got.has('pill') && c.me.alive) c.me.hp = Math.min(c.me.hp, 50);
-      if (!got.has('bean')) c.me.bar = Math.min(c.me.bar, 20);
       if (respawned(c)) { layPickups(c, GOODS.map((g) => g[0]).filter((k) => !got.has(k))); }
       return GOODS.every(([k]) => got.has(k));
     },
@@ -163,6 +162,9 @@ const STEPS: Step[] = [
   special(SPECIAL_MATCH, 'match', 'MATCH', 'sets gas on fire', 'gas the dummy first: the fire spreads through the whole cloud'),
   special(SPECIAL_POOP, 'poop', 'POOP STORM', 'they poop everywhere', 'out of control, and their turds are yours'),
   special(SPECIAL_ROCKET, 'rocket', 'ROCKET BUTT', 'they blast off', 'full thrust, no brakes: usually over the fence'),
+  special(SPECIAL_PLUNGER, 'plunger', 'PLUNGER', 'yanks them to you', 'then MEGA them while they\'re close'),
+  special(SPECIAL_CORK, 'cork', 'CORK', 'plugs their butt', 'no farts, no mega for a few seconds'),
+  special(SPECIAL_CUSHION, 'cushion', 'WHOOPEE CUSHION', 'a trap that launches', 'it\'s lobbed: miss and it waits on the floor'),
   {
     text: () => `Now it fights back. Beat it: ${wins}/${WINS}`, sub: 'gas it, then MEGA it over the fence',
     enter: (c) => { wins = 0; c.g.frozenBots = false; c.bot.hp = TUNING.hp.max; },

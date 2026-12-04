@@ -62,8 +62,8 @@ export class Announcer {
     let over = false; // the match ended on these events: the result is the only thing worth saying
     for (const e of events) {
       if (e.type === 'announce') { // match calls: the banner is shown elsewhere
+        if (e.key === 'win' || e.key === 'teamwin' || e.key === 'draw') { over = true; this.audio.clearClips(); } // e.g. a SUDDEN DEATH still queued
         this.matchCall(e.key, e.n ?? -1, me, e.order);
-        if (e.key === 'win' || e.key === 'teamwin' || e.key === 'draw') over = true;
         continue;
       }
       if (e.type !== 'death') continue;

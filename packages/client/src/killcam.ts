@@ -23,7 +23,7 @@ export interface PoseFrame {
   t: number;
   p: Float32Array;            // per player: x y z yaw visible slip
   f: Float32Array;            // per puff: x y z r strength owner
-  turds: Float32Array;        // x y z
+  turds: Float32Array;        // x y z kind
   shots: Float32Array;        // x y z kind
   gas: Uint8Array | null;     // packField bytes (every GAS_EVERY frames)
 }
@@ -100,8 +100,8 @@ export class KillCam {
         f[o] = pf.x; f[o + 1] = pf.y; f[o + 2] = pf.z; f[o + 3] = puffR(pf); f[o + 4] = puffS(pf); f[o + 5] = pf.owner;
       }
       const tn = Math.min(turds.length, 60);
-      const td = new Float32Array(tn * 3);
-      for (let k = 0; k < tn; k++) { td[k * 3] = turds[k].x; td[k * 3 + 1] = turds[k].y; td[k * 3 + 2] = turds[k].z; }
+      const td = new Float32Array(tn * 4);
+      for (let k = 0; k < tn; k++) { td[k * 4] = turds[k].x; td[k * 4 + 1] = turds[k].y; td[k * 4 + 2] = turds[k].z; td[k * 4 + 3] = turds[k].kind; }
       const sh = new Float32Array(shots.length * 4);
       shots.forEach((s, k) => { sh[k * 4] = s.x; sh[k * 4 + 1] = s.y; sh[k * 4 + 2] = s.z; sh[k * 4 + 3] = s.kind; });
       const gas = field && this.frameNo++ % GAS_EVERY === 0 ? packField(field) : null;
@@ -267,12 +267,12 @@ export class KillCam {
     return out;
   }
   turds(v: ReelView): Turd[] {
-    const d = v.a.turds, m = d.length / 3;
+    const d = v.a.turds, m = d.length / 4;
     while (this.turdPool.length < m) {
       this.turdPool.push({ id: this.turdPool.length, owner: -1, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, landed: true, bounced: true, kind: 1, life: 99 });
     }
     const out = this.turdPool.slice(0, m);
-    for (let k = 0; k < m; k++) { out[k].x = d[k * 3]; out[k].y = d[k * 3 + 1]; out[k].z = d[k * 3 + 2]; }
+    for (let k = 0; k < m; k++) { out[k].x = d[k * 4]; out[k].y = d[k * 4 + 1]; out[k].z = d[k * 4 + 2]; out[k].kind = d[k * 4 + 3]; }
     return out;
   }
   shots(v: ReelView): ShotView[] {

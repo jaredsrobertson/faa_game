@@ -17,6 +17,7 @@ export interface PlayerInput {
   special?: boolean;    // throw the held special this tick (edge)
   pitch?: number;       // look pitch (radians), for aiming specials
   target?: number;      // with special: the player id locked on (-1 / missing: none)
+  speed?: number;       // run speed multiplier (prune juice)
   lobby?: boolean;      // online lobby only: farting for show (the sim ignores it; the server shows it to the room)
 }
 
@@ -162,9 +163,10 @@ export function stepPlayer(s: PlayerState, inp: PlayerInput, world: World, dt: n
   if (jumping && s.groundT <= P.hopWindow && Math.hypot(s.vx, s.vz) > P.runSpeed * 0.7) {
     s.hop = Math.min(P.hopMax, s.hop + P.hopStep);
   }
-  const run = P.runSpeed + (f > 0 ? s.hop : 0);
-  let tx = fx * (f * run + boost) + rx * st * P.runSpeed;
-  let tz = fz * (f * run + boost) + rz * st * P.runSpeed;
+  const spd = P.runSpeed * (inp.speed ?? 1);
+  const run = spd + (f > 0 ? s.hop : 0);
+  let tx = fx * (f * run + boost) + rx * st * spd;
+  let tz = fz * (f * run + boost) + rz * st * spd;
   // fan lane: the air itself is moving, so it carries you (run against it and you barely hold your ground)
   const windy = haz === H.Wind && s.y - P.radius < surf + HZ.fanHeight;
   if (windy) { tx += hdx * HZ.fanWind; tz += hdz * HZ.fanWind; }

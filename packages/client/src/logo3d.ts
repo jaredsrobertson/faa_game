@@ -1,31 +1,11 @@
 // The title logo, drawn inside the 3D picture (so the CRT glass curves and scanlines it like everything else).
-// Metal-album treatment: chrome face, toxic rim, steel extrusion, flames and lightning.
+// Metal-album treatment: chrome face, toxic rim, steel extrusion.
 import * as THREE from 'three';
 
 const TEXT = 'FART ATTACK';
-const W = 2048, H = 560, DEPTH = 26;
+const W = 2048, H = 440, DEPTH = 26;
 
-// a jagged bolt from (x0,y0) to (x1,y1)
-function bolt(ctx: CanvasRenderingContext2D, x0: number, y0: number, x1: number, y1: number, seed: number): void {
-  const pts: [number, number][] = [[x0, y0]];
-  let r = seed;
-  const rnd = () => { r = (r * 9301 + 49297) % 233280; return r / 233280; };
-  for (let k = 1; k < 7; k++) {
-    const t = k / 7;
-    pts.push([x0 + (x1 - x0) * t + (rnd() - 0.5) * 90, y0 + (y1 - y0) * t + (rnd() - 0.5) * 30]);
-  }
-  pts.push([x1, y1]);
-  for (const [w, col, blur] of [[34, 'rgba(143,214,40,.6)', 30], [15, '#d8ff8a', 12], [6, '#ffffff', 0]] as const) {
-    ctx.save();
-    ctx.shadowColor = '#8fd628'; ctx.shadowBlur = blur;
-    ctx.strokeStyle = col; ctx.lineWidth = w; ctx.lineJoin = 'miter'; ctx.lineCap = 'round';
-    ctx.beginPath(); pts.forEach(([x, y], k) => (k ? ctx.lineTo(x, y) : ctx.moveTo(x, y))); ctx.stroke();
-    ctx.restore();
-  }
-}
-
-// 90s metal-album treatment: chrome letters with a toxic-green rim, a steel extrusion, flames licking up from
-// behind and lightning cracking either side.
+// 90s metal-album treatment: chrome letters with a toxic-green rim and a steel extrusion.
 function draw(c: HTMLCanvasElement): void {
   const ctx = c.getContext('2d')!;
   ctx.clearRect(0, 0, W, H);
@@ -38,29 +18,8 @@ function draw(c: HTMLCanvasElement): void {
   size = Math.floor(size * Math.min(1, (W - 240) / tw0));
   ctx.font = `400 ${size}px Bungee, Impact, sans-serif`;
   const tw = ctx.measureText(TEXT).width;
-  const x = W / 2 - DEPTH / 2, y = H * 0.56 - DEPTH / 2;
-  const left = x - tw / 2, right = x + tw / 2, base = y + size * 0.42;
-
-  // lightning either side
-  bolt(ctx, left - 40, 40, left + 60, base + 10, 7);
-  bolt(ctx, right + 50, 30, right - 70, base + 20, 19);
-
-  // flames: tongues rising from behind the letters' baseline
-  let r = 3;
-  const rnd = () => { r = (r * 9301 + 49297) % 233280; return r / 233280; };
-  for (let k = 0; k < 46; k++) {
-    const fx = left + 20 + (k / 45) * (tw - 40) + (rnd() - 0.5) * 30;
-    const h = size * (0.95 + rnd() * 0.8), w = 40 + rnd() * 46;
-    const g = ctx.createLinearGradient(0, base, 0, base - h);
-    g.addColorStop(0, '#ffe680'); g.addColorStop(0.35, '#ff8a1e'); g.addColorStop(0.75, '#d0300c'); g.addColorStop(1, 'rgba(120,20,8,0)');
-    ctx.fillStyle = g;
-    const lean = (rnd() - 0.5) * 40;
-    ctx.beginPath();
-    ctx.moveTo(fx - w / 2, base);
-    ctx.bezierCurveTo(fx - w / 2, base - h * 0.45, fx + lean - w * 0.2, base - h * 0.7, fx + lean, base - h);
-    ctx.bezierCurveTo(fx + lean + w * 0.15, base - h * 0.65, fx + w / 2, base - h * 0.45, fx + w / 2, base);
-    ctx.fill();
-  }
+  const x = W / 2 - DEPTH / 2, y = H / 2 - DEPTH / 2;
+  const right = x + tw / 2;
 
   // extrusion: dark steel going down-right, wrapped in ink
   ctx.lineWidth = 30; ctx.strokeStyle = '#0d0b12';

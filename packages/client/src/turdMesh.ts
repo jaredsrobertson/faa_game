@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { toon } from './toon';
-import type { Turd } from '../../shared/src/sim';
+import { TURD_CUSHION, type Turd } from '../../shared/src/sim';
 
 // Soft-serve swirl from three squashed spheres + a tip. Pooled.
 const brown = toon({ color: 0x6b3f1d });
@@ -19,6 +19,18 @@ function makeTurd(): THREE.Group {
   tip.position.set(0.02, 0.28, 0);
   tip.rotation.z = -0.4;
   g.add(tip);
+  return g;
+}
+
+// whoopee cushion: a flat pink bladder with a nozzle, lying in wait
+const pink = toon({ color: 0xff5fa2 });
+function makeCushion(): THREE.Group {
+  const g = new THREE.Group();
+  const body = new THREE.Mesh(new THREE.SphereGeometry(0.26, 14, 8), pink);
+  body.scale.set(1, 0.32, 1); body.position.y = 0.07;
+  const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.09, 0.16, 8), pink);
+  neck.rotation.z = Math.PI / 2; neck.position.set(0.3, 0.05, 0);
+  g.add(body, neck);
   return g;
 }
 
@@ -52,7 +64,8 @@ export class TurdMeshes {
 
   update(turds: Turd[], time: number): void {
     while (this.pool.length < turds.length) {
-      const m = makeTurd();
+      const m = new THREE.Group();
+      m.add(makeTurd(), makeCushion());
       this.pool.push(m);
       this.group.add(m);
       const st = new THREE.Sprite(stinkMat.clone());
@@ -66,6 +79,16 @@ export class TurdMeshes {
       m.visible = !!t;
       st.visible = !!t && t.landed;
       if (!t) continue;
+      const cushion = t.kind === TURD_CUSHION;
+      m.children[0].visible = !cushion; m.children[1].visible = cushion;
+      if (cushion) {
+        st.visible = false;
+        m.position.set(t.x, t.y, t.z);
+        m.rotation.set(0, t.id * 2.4, 0);
+        const w = 1 + Math.sin(time * 3 + t.id) * 0.06; // breathing, slightly
+        m.scale.set(1.7 * w, 1.7, 1.7 * w);
+        continue;
+      }
       if (t.landed) {
         const ph = (time * 0.7 + t.id * 0.37) % 1;
         st.position.set(t.x, t.y + 0.45 + ph * 0.35, t.z);

@@ -5,7 +5,7 @@ import { createPlayer } from '../physics';
 import { C, H, CELL, cellCenter, type World } from '../world';
 import { mulberry32 } from '../rng';
 import { createField, clearField } from '../gasfield';
-import { PICKUP_KINDS, SLIP_NONE, SPECIAL_NONE, type Pickup, type PickupKind, type Sim, type SimPlayer } from './types';
+import { PICKUP_KINDS, SLIP_NONE, SPECIAL_NONE, type Pickup, type PickupKind, type Sim, type SimPlayer, SPECIAL_COUNT } from './types';
 
 const F = TUNING.fart;
 const HP = TUNING.hp;
@@ -44,7 +44,7 @@ export function blankPlayer(id: number, name: string, color: number, isBot: bool
     farting: false, fartAcc: F.puffInterval,
     megaReqT: -1, stunT: 0,
     contactTokens: F.contactBurst,
-    eggT: 0, chiliT: 0,
+    eggT: 0, chiliT: 0, pruneT: 0, freshT: 0, corkT: 0,
     lastDamager: -1, lastDamageT: -1e9, lastCause: 'gas',
     kills: 0, deaths: 0, dmgDealt: 0, streak: 0, bestStreak: 0, pitKills: 0,
     turdCd: 0, slipT: 0, slipKind: SLIP_NONE, lastSlipT: -1e9, hitEvT: -1e9, hitAcc: 0,
@@ -176,13 +176,15 @@ export function applyPickup(sim: Sim, p: SimPlayer, kind: PickupKind): boolean {
       if (p.hp >= HP.max) return false;
       p.hp = Math.min(HP.max, p.hp + PK.pillHeal);
       return true;
-    case 'bean':
-      if (p.bar >= 100) return false;
-      p.bar = Math.min(100, p.bar + PK.beanBar);
+    case 'prune':
+      p.pruneT = PK.pruneTime;
+      return true;
+    case 'fresh':
+      p.freshT = PK.freshTime;
       return true;
     case 'box': // one special at a time
       if (p.special !== SPECIAL_NONE) return false;
-      p.special = 1 + Math.floor(sim.rng() * 3);
+      p.special = 1 + Math.floor(sim.rng() * SPECIAL_COUNT);
       return true;
     case 'egg':
       p.eggT = PK.buffTime;

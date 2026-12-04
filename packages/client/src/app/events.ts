@@ -4,7 +4,7 @@ import { TUNING } from '../../../shared/src/tuning';
 import type { SimEvent } from '../../../shared/src/sim';
 import type { Callout } from '../announcer';
 import { SPECIAL_ICON } from '../icons';
-import { SPECIAL_NAMES, SPECIAL_ROCKET } from '../../../shared/src/sim';
+import { SPECIAL_CUSHION, SPECIAL_NAMES, SPECIAL_ROCKET } from '../../../shared/src/sim';
 import type { Pos } from '../audio';
 import type { GameSource, RenderPos } from '../game';
 import { st } from './state';
@@ -159,12 +159,21 @@ export function handleEvents(s: GameSource, events: SimEvent[]): void {
         if (e.id === s.me) st.shakeT = Math.max(st.shakeT, 0.4);
         break;
       case 'curse': {
+        if (e.kind === SPECIAL_CUSHION) break; // its 'cushion' event says it
         audio.curse(atPlayer(s, e.id));
         if (e.kind === SPECIAL_ROCKET) voice(s, e.id, 'aaa', true);
         popups.pop(e.id, SPECIAL_ICON[e.kind], SPECIAL_NAMES[e.kind] + '!', '#ff7a2e');
         const by = s.players[e.by]?.name ?? 'someone';
         if (e.id === s.me) { feed(`${by} hit you with ${SPECIAL_NAMES[e.kind]}`, true); st.shakeT = Math.max(st.shakeT, 0.2); }
         else if (e.by === s.me) { feed(`${SPECIAL_NAMES[e.kind]} landed on ${s.players[e.id].name}`, true); hitMarker(false); }
+        break;
+      }
+      case 'cushion': {
+        audio.whoopee(atPlayer(s, e.id));
+        popups.pop(e.id, 'cushion', 'PFFFRRT!', '#ff5fa2');
+        const by = s.players[e.by]?.name ?? 'someone';
+        if (e.id === s.me) feed(`You sat on ${by}'s whoopee cushion`, true);
+        else if (e.by === s.me) { feed(`${s.players[e.id].name} sat on your whoopee cushion`, true); hitMarker(false); }
         break;
       }
       case 'turd':

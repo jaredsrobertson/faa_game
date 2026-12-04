@@ -91,10 +91,12 @@ export const TUNING = {
     minPlayerDist: 3,     // m: new spot must be this far from players
     minApart: 10,         // m: pickups try to keep this far from each other
     // count on map at 10 players; scales down, min 1 each
-    counts: { pill: 2, egg: 1, chili: 1, bean: 3, box: 4 },
+    counts: { pill: 2, egg: 1, chili: 1, prune: 1, fresh: 1, box: 4 },
     zones: 3,             // the arena is cut into zones x zones areas; pickups fill the emptiest area first
     pillHeal: 40,
-    beanBar: 50,
+    pruneTime: 6,         // s of running faster
+    pruneMul: 1.35,       // run speed multiplier
+    freshTime: 4,         // s immune to gas and fire
     eggMul: 1.75,         // gas damage multiplier
     chiliMul: 1.6,        // thrust + puff launch multiplier
     buffTime: 12,         // s
@@ -116,6 +118,9 @@ export const TUNING = {
     flipHop: 5.5,         // m/s up when your feet fly out (the backflip's hang time)
     pitCredit: 3,         // s after slipping a pit death counts as a turd kill
   },
+  plunger: { pull: 21, up: 5, stun: 0.45 },  // m/s yank toward the thrower
+  cork: { time: 4 },                           // s unable to fart or mega
+  cushion: { up: 24, push: 5, stun: 0.6, life: 30, gravity: 24 }, // launch from rolling on one; lies 30 s
   combo: {                // style moves: a callout and a harder hit
     dmgMul: 1.5,          // AIR MAIL / SLIP 'N BLAST: damage multiplier
     launchMul: 1.4,       // ...and launch multiplier

@@ -17,7 +17,7 @@ export function kill(sim: Sim, t: SimPlayer, cause: DeathCause, events: SimEvent
   t.alive = false;
   t.respawnT = HP.respawnTime;
   t.farting = false;
-  t.eggT = 0; t.chiliT = 0;
+  t.eggT = 0; t.chiliT = 0; t.pruneT = 0; t.freshT = 0; t.corkT = 0;
   t.special = SPECIAL_NONE; t.rocketT = 0; t.poopT = 0;
   t.streak = 0;
   const recent = sim.time - t.lastDamageT <= HP.killCreditWindow;
@@ -39,6 +39,7 @@ export function applyDamage(
   cause: DamageCause, events: SimEvent[], dot = false,
 ): void {
   if (!target.alive || dmg <= 0 || target.protT > 0) return;
+  if (target.freshT > 0 && (cause === 'gas' || cause === 'fire')) return; // air freshener
   const src = by >= 0 ? sim.players[by] : undefined;
   if (src && src !== target) {
     if (sameTeam(src, target)) return; // no friendly fire
@@ -90,7 +91,7 @@ export function placeAt(p: SimPlayer, sp: V3, events: SimEvent[]): void {
   p.stunT = 0;
   p.megaReqT = -1;
   p.fartAcc = F.puffInterval;
-  p.eggT = 0; p.chiliT = 0;
+  p.eggT = 0; p.chiliT = 0; p.pruneT = 0; p.freshT = 0; p.corkT = 0;
   p.farting = false;
   p.lastDamager = -1;
   p.slipT = 0; p.slipKind = SLIP_NONE;

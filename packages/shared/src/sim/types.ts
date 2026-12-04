@@ -33,13 +33,14 @@ export interface Turd {
   free?: boolean;     // from a poop curse: doesn't count toward the owner's turd limit (server only)
 }
 
-export type PickupKind = 'pill' | 'egg' | 'chili' | 'bean' | 'box';
+export type PickupKind = 'pill' | 'egg' | 'chili' | 'prune' | 'fresh' | 'box';
 
-export const PICKUP_KINDS: PickupKind[] = ['pill', 'egg', 'chili', 'bean', 'box'];
+export const PICKUP_KINDS: PickupKind[] = ['pill', 'egg', 'chili', 'prune', 'fresh', 'box'];
 
 // special attacks (from the ? box)
-export const SPECIAL_NONE = 0, SPECIAL_MATCH = 1, SPECIAL_POOP = 2, SPECIAL_ROCKET = 3;
-export const SPECIAL_NAMES = ['', 'MATCH', 'POOP STORM', 'ROCKET BUTT'];
+export const SPECIAL_NONE = 0, SPECIAL_MATCH = 1, SPECIAL_POOP = 2, SPECIAL_ROCKET = 3, SPECIAL_PLUNGER = 4, SPECIAL_CORK = 5, SPECIAL_CUSHION = 6;
+export const SPECIAL_COUNT = 6;
+export const SPECIAL_NAMES = ['', 'MATCH', 'POOP STORM', 'ROCKET BUTT', 'PLUNGER', 'CORK', 'WHOOPEE CUSHION'];
 
 // a thrown special: flies straight, then homes on the nearest enemy
 export interface Shot {
@@ -66,6 +67,7 @@ export type DamageCause = 'gas' | 'mega' | 'fire';
 export type DeathCause = DamageCause | 'pit' | 'edge' | 'ring' | 'turd';
 
 export const SLIP_NONE = 0, SLIP_SLIDE = 1, SLIP_FALL = 2;
+export const TURD_CUSHION = 3; // a turd-slot entity that isn't a turd: a whoopee cushion lying in wait
 
 export interface SimPlayer {
   id: number;
@@ -87,6 +89,9 @@ export interface SimPlayer {
   contactTokens: number;
   eggT: number;       // buff time left
   chiliT: number;
+  pruneT: number;     // prune juice: running faster
+  freshT: number;     // air freshener: gas and fire can't touch you
+  corkT: number;      // corked: can't fart or mega
   lastDamager: number;
   lastDamageT: number;
   lastCause: DamageCause;
@@ -118,6 +123,7 @@ export type SimEvent =
   | { type: 'respawn'; id: number }
   | { type: 'jump'; id: number }
   | { type: 'land'; id: number; impact: number }
+  | { type: 'cushion'; id: number; by: number }                                     // id rolled onto a whoopee cushion
   | { type: 'combo'; id: number; victim: number; kind: 'airmail' | 'slipnblast' | 'flambe' } // id = who pulled it off
   | { type: 'bump'; id: number; axis: 'x' | 'z'; strength: number }
   | { type: 'check'; id: number; by: number; strength: number }
