@@ -24,7 +24,10 @@ for (let i = 0; i < 50; i++) { try { if ((await fetch(base + 'health')).ok) brea
 // software WebGL, so this runs the same on a laptop and on a CI machine with no GPU
 const browser = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
 try {
-  const page = await (await browser.newContext({ viewport: { width: 1280, height: 720 } })).newPage();
+  // a small window: software rendering cost goes with the pixel count, and a starved page is slow to answer
+  const page = await (await browser.newContext({ viewport: { width: 800, height: 450 } })).newPage();
+  page.setDefaultTimeout(90_000);
+  const ready = () => page.waitForFunction(() => !!window.__faa && !document.body.classList.contains('boot'), null, { timeout: 90_000 }).then(() => page.waitForTimeout(800));
   const errors = [];
   page.on('pageerror', (e) => errors.push(String(e).slice(0, 200)));
   page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text().slice(0, 200)); });
@@ -44,8 +47,8 @@ try {
   const me = () => page.evaluate(() => { const f = window.__faa, s = f?.src; if (!s) return null; const p = s.players[s.me]; return { x: p.phys.x, z: p.phys.z, phase: s.match.phase, online: s.online, players: s.players.length, active: f.input.active, pad: f.input.padMode }; });
 
   // ---------- the page loads, under its content policy ----------
-  const res = await page.goto(base, { waitUntil: 'load' });
-  await page.waitForTimeout(1200);
+  const res = await page.goto(base, { waitUntil: 'domcontentloaded', timeout: 90_000 });
+  await ready();
   const csp = res.headers()['content-security-policy'] ?? '';
   expect('e2e-page-loads', res.status() === 200 && /script-src 'sha256-/.test(csp) && !!(await page.$('canvas')) && (await page.evaluate(() => !!window.__faa)),
     `status ${res.status()}, policy names the script by hash, canvas up`);
@@ -64,7 +67,7 @@ try {
   await click('#titlemenu [data-go="options"]');
   await click('[data-bind="turd"]', 100);
   await page.keyboard.press('KeyF'); await page.waitForTimeout(200);
-  await page.reload({ waitUntil: 'load' }); await page.waitForTimeout(1200);
+  await page.reload({ waitUntil: 'domcontentloaded', timeout: 90_000 }); await ready();
   await click('#playbtn'); await click('#titlemenu [data-go="options"]');
   const turdKey = await page.evaluate(() => document.querySelector('[data-bind="turd"]')?.textContent ?? '');
   expect('e2e-settings-persist', /F\s*$/.test(turdKey.trim()), `drop turd shows "${turdKey.replace(/\s+/g, ' ').trim()}" after a reload`);
