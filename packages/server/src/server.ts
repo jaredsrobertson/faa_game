@@ -14,7 +14,7 @@ import {
   createSim, addPlayer, initPickups, resetWorld, simStep, resetSlot, removeFromPlay, clearOwned,
   type Sim, type SimEvent,
 } from '../../shared/src/sim';
-import { packField } from '../../shared/src/gasfield';
+import { packField, packFieldSync, createFieldSent, type FieldSent } from '../../shared/src/gasfield';
 import { encodeShared, encodeHead } from '../../shared/src/snapshot';
 import { createBrain, botInput, type Brain } from '../../shared/src/bots';
 import type { PlayerInput } from '../../shared/src/physics';
@@ -77,6 +77,7 @@ export class Room {
   private lastSentPuff = 1;
   private lastPickups = '';
   private lastTurds = '';
+  private fieldSent: FieldSent | null = null; // the gas field as clients have it (null: send it whole next)
   private hadShots = false;
   private hazards = true;
   private arena: ArenaPick = 'random';
@@ -245,8 +246,9 @@ export class Room {
   sendInfo(): void { this.broadcast(JSON.stringify({ t: 'room', room: this.info() })); }
 
   welcome(id: number): unknown {
-    this.lastPickups = ''; // make sure the newcomer gets full pickup + turd state next snapshot
+    this.lastPickups = ''; // make sure the newcomer gets full pickup + turd + gas state next snapshot
     this.lastTurds = '';
+    this.fieldSent = null;
     return {
       t: 'welcome', code: this.code, you: id, token: this.slots[id].token,
       seed: this.seed, hz: this.hazards, ar: this.arena, tick: this.tick,
@@ -274,6 +276,7 @@ export class Room {
     resetWorld(this.sim, this.world);
     this.lastPickups = '';
     this.lastTurds = '';
+    this.fieldSent = null;
     this.broadcast(JSON.stringify({ t: 'map', seed, hz: this.hazards, ar: this.arena }));
   }
 
@@ -400,15 +403,22 @@ export class Room {
     }
     const uStr = u.join(',');
     if (uStr !== this.lastPickups) { add('u', u); this.lastPickups = uStr; }
-    const d = sim.turds.map(packTurd);
-    const dStr = JSON.stringify(d);
-    if (dStr !== this.lastTurds) { add('d', d); this.lastTurds = dStr; }
+    // turds: the list goes out when one appears, lands or goes. Clients fly them themselves and the
+    // server says when one is gone, so positions in flight and seconds left are no reason to resend it.
+    const dStr = sim.turds.map((t) => t.id * 4 + (t.landed ? 1 : 0) + (t.bounced ? 2 : 0)).join(',');
+    if (dStr !== this.lastTurds) { add('d', sim.turds.map(packTurd)); this.lastTurds = dStr; }
     // thrown specials: positions every tick while any are flying (and once more when the last one lands)
     if (sim.shots.length || this.hadShots) add('h', sim.shots.map((sh) => [sh.id, sh.kind, Math.round(sh.x * 100) / 100, Math.round(sh.y * 100) / 100, Math.round(sh.z * 100) / 100]));
     this.hadShots = sim.shots.length > 0;
-    const field = sim.field && this.tick % NET.fieldEvery === 0 ? packField(sim.field) : null;
+    let field: Uint8Array | null = null, delta = false;
+    if (sim.field && this.tick % NET.fieldEvery === 0) {
+      const sent = this.fieldSent && this.fieldSent.q.length === sim.field.d.length ? this.fieldSent : null;
+      delta = !!sent && this.tick % NET.fieldKeyEvery !== 0;
+      field = packFieldSync(sim.field, this.fieldSent = sent ?? createFieldSent(sim.field), !delta, NET.fieldMaxCells);
+      if (delta && field.length === 0) field = null;
+    }
 
-    const shared = encodeShared(sim.players, newPuffs, extra ? JSON.stringify(extra) : '', field);
+    const shared = encodeShared(sim.players, newPuffs, extra ? JSON.stringify(extra) : '', field, delta);
     for (let i = 0; i < this.slots.length; i++) {
       const s = this.slots[i], c = s.client;
       if (!c || c.ws.readyState !== WebSocket.OPEN) continue;

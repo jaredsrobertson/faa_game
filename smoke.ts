@@ -1,6 +1,6 @@
 // Headless tests: physics, combat, mapgen, pickups, pits, bots.
 import { sandboxWorld, C, H, CELL, SAND_H, DECK_H, ARENAS, sandHeight, cellCenter, isWalkable, navNode, nodeCenter, type World } from './packages/shared/src/world';
-import { deposit, stepField, sampleField, clearField, fieldCenter, fieldIndex } from './packages/shared/src/gasfield';
+import { deposit, stepField, sampleField, clearField, fieldCenter, fieldIndex, packField, packFieldSync, createFieldSent, unpackField, unpackFieldDelta } from './packages/shared/src/gasfield';
 import { createPlayer, stepPlayer, type PlayerInput } from './packages/shared/src/physics';
 import { createSim, addPlayer, clearOwned, initPickups, simStep, type SimEvent, type SimPlayer, type Sim } from './packages/shared/src/sim';
 import { applyDamage } from './packages/shared/src/sim/combat';
@@ -1228,6 +1228,43 @@ expect('name-filter', cleanName('xXfuckXx') === 'Player' && cleanName('Grapes') 
   };
   const near = throwAt(TUNING.special.seekRange - 1), far = throwAt(TUNING.special.seekRange * TUNING.special.lockSlack + 5);
   expect('lock-on-range', near === 1 && far === -1, `inside range: locked on ${near}; ${Math.round(TUNING.special.seekRange * TUNING.special.lockSlack + 5)} m away: ${far === -1 ? 'no lock (homes on the nearest instead)' : 'LOCKED'}`);
+}
+
+// gas over the wire as changes only: a receiver that applies every delta shows what the sender has
+{
+  const w = generateWorld(31, true, true, 'split');
+  const f = createSim(w, 1).field!, sent = createFieldSent(f);
+  const d = new Float32Array(f.d.length), owner = new Int8Array(f.d.length).fill(-1);
+  const rng = mulberry32(3);
+  const open = Array.from(f.solid, (s, i) => (s ? -1 : i)).filter((i) => i >= 0);
+  const worst = (): number => { let m = 0; for (let i = 0; i < d.length; i++) { const sv = f.d[i] < TUNING.gas.minDensity ? 0 : Math.min(255 / 48, f.d[i]); m = Math.max(m, Math.abs(sv - d[i])); if (sv > 0 && owner[i] !== f.owner[i]) m = 9; } return m; };
+  unpackField(packFieldSync(f, sent, true), d, owner);
+  let bytes = 0, fullBytes = 0, err = 0;
+  for (let t = 0; t < 300; t++) {
+    if (t < 200 && t % 5 === 0) { const c = fieldCenter(f, open[Math.floor(rng() * open.length)]); deposit(f, c.x, 0.5, c.z, 2, t % 7); }
+    stepField(f, DT);
+    if (t % 4) continue;
+    const b = packFieldSync(f, sent, false);
+    unpackFieldDelta(b, d, owner);
+    bytes += b.length; fullBytes += packField(f).length;
+    err = Math.max(err, worst());
+  }
+  const slack = (TUNING.gas.syncStep + 0.5) / 48;
+  expect('gas-delta-sync', err <= slack && bytes < fullBytes * 0.6, `receiver never off by more than ${err.toFixed(3)} (allowed ${slack.toFixed(3)}); ${bytes} bytes as changes vs ${fullBytes} as full fields`);
+  // capped: no message over the cap, the biggest changes first, and it still catches up
+  for (const i of open) { f.d[i] = 0.5 + rng(); f.owner[i] = i % 8; }
+  let biggest = 0, rounds = 0;
+  for (; rounds < 400; rounds++) {
+    const b = packFieldSync(f, sent, false, 200);
+    biggest = Math.max(biggest, b.length / 4);
+    if (!b.length) break;
+    unpackFieldDelta(b, d, owner);
+  }
+  expect('gas-delta-capped', biggest === 200 && rounds < 400 && worst() <= slack, `${open.length} cells changed at once: at most ${biggest} per message, caught up after ${rounds} messages`);
+  // a keyframe puts right a receiver that missed messages
+  d.fill(0.7); owner.fill(3);
+  unpackField(packFieldSync(f, sent, true), d, owner);
+  expect('gas-keyframe-heals', worst() <= 0.5 / 48 + 1e-6, `off by ${worst().toFixed(4)} after a full field`);
 }
 
 console.log('ALL PASS');
