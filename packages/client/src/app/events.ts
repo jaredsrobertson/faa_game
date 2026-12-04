@@ -9,7 +9,8 @@ import type { Pos } from '../audio';
 import type { GameSource, RenderPos } from '../game';
 import { st } from './state';
 
-import { PICKUP_POP, SPECIAL_HELP, banner, feed, hitMarker, pop, pun, showDamageDir } from './hud';
+import { DECAL } from '../fx';
+import { DEATH_ICON, PICKUP_POP, SPECIAL_HELP, banner, feed, hitMarker, pop, pun, showDamageDir, stamp } from './hud';
 import { bodyColor, meshes } from './session';
 import { announcer, audio, cam, fx, input, killcam, popups } from './stage';
 
@@ -66,6 +67,7 @@ export function handleEvents(s: GameSource, events: SimEvent[]): void {
       }
       case 'hit':
         mesh.flash(e.cause === 'gas');
+        if (e.cause === 'fire') fx.burning(e.id);
         if (e.id === s.me) { audio.hit(); showDamageDir(s); }
         else if (e.by === s.me) {
           audio.tick(e.cause === 'mega' ? 1 : 0.4);
@@ -84,7 +86,7 @@ export function handleEvents(s: GameSource, events: SimEvent[]): void {
           fx.gibs(v.phys.x, v.phys.y, v.phys.z, bodyColor(s, e.id));
           killcam.death(e.id, v.phys.x, v.phys.y, v.phys.z);
         }
-        feed(line, e.id === s.me || e.by === s.me);
+        feed(line, e.id === s.me || e.by === s.me, DEATH_ICON[e.cause]);
         // highlight reel: every credited kill is a candidate clip, the juicy ones score higher
         if (k && e.by !== e.id && e.cause !== 'ring') {
           const chain = st.clock - (lastKillBy[e.by] ?? -9) < 4;
@@ -97,6 +99,8 @@ export function handleEvents(s: GameSource, events: SimEvent[]): void {
           audio.death();
           const t = pun(e.cause, k?.name ?? null, 'you', roll);
           deathText = t.charAt(0).toUpperCase() + t.slice(1);
+          stamp(e.cause === 'pit' || e.cause === 'edge' ? 'SPACED' : e.cause === 'fire' ? 'TOASTED' : e.cause === 'mega' ? 'BLASTED' : e.cause === 'turd' ? 'FLATTENED' : 'GASSED');
+          if (!s.online) st.hitstopT = Math.max(st.hitstopT, 0.14);
           st.specId = e.by !== e.id ? e.by : -1;
         } else if (e.by === s.me) {
           audio.kill();
@@ -112,8 +116,17 @@ export function handleEvents(s: GameSource, events: SimEvent[]): void {
         if (e.id === s.me) { input.yaw = s.players[e.id].phys.yaw; input.pitch = -0.15; }
         break;
       case 'jump': if (e.id === s.me) audio.jump(); break;
-      case 'land': mesh.land(e.impact); break;
-      case 'bump': mesh.bump(e.axis, e.strength); break;
+      case 'land': {
+        mesh.land(e.impact);
+        const ph = s.players[e.id].phys;
+        fx.landHard(ph.x, ph.y - TUNING.player.radius, ph.z, e.impact);
+        break;
+      }
+      case 'bump': {
+        mesh.bump(e.axis, e.strength);
+        if (Math.abs(e.strength) > 9) { const ph = s.players[e.id].phys; fx.dust(ph.x, ph.y - TUNING.player.radius, ph.z, Math.abs(e.strength) * 0.6); }
+        break;
+      }
       case 'check': {
         audio.check(atPlayer(s, e.id), e.strength);
         mesh.bump('x', e.strength * 0.6);
@@ -139,6 +152,7 @@ export function handleEvents(s: GameSource, events: SimEvent[]): void {
         mesh.bump('z', 6);
         break;
       case 'launch': // sent flying by someone
+        fx.launched(e.id);
         voice(s, e.id, 'aaa', true);
         if (e.by === s.me) { st.shakeT = Math.max(st.shakeT, 0.2); st.fovKick = Math.max(st.fovKick, 6); pop('LAUNCHED!', true); }
         if (e.id === s.me) st.shakeT = Math.max(st.shakeT, 0.4);
@@ -181,6 +195,7 @@ export function igniteFx(s: GameSource, x: number, y: number, z: number, cells: 
     for (const i of cells) {
       const cx = f.origin + ((i % f.n) + 0.5) * f.cell, cz = f.origin + (((i / f.n) | 0) + 0.5) * f.cell;
       fx.fire(cx, f.surf[i] + 0.3, cz, f.cell * 1.3, Math.hypot(cx - x, cz - z) * 0.03, per);
+      if (!inReplay && Math.random() < 0.35) fx.decal(cx, f.surf[i], cz, f.cell * 1.6, DECAL.burn); // it leaves burn marks
     }
   }
   if (inReplay) return;

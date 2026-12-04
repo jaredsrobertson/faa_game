@@ -193,6 +193,7 @@ function frame(now: number): void {
     if (!replay) popups.follow(i, rp.x, rp.y, rp.z, cam.position);
     popups.held(i, visible && !replay && i !== s.me ? p.special : 0, rp.x, rp.y, rp.z, clock);
     // sliding on a turd leaves a brown skid mark
+    if (!replay) fx.track(i, rp.x, rp.y, rp.z, p.phys.grounded, p.alive, adt); // contrail while flying, flames while burning
     if (!replay && p.alive && p.slipKind === 1 && p.phys.grounded) fx.skid(i, rp.x, rp.y - TUNING.player.radius, rp.z);
     else fx.endSkid(i);
     mesh.update(rp.x, rp.y, rp.z, yaw, p.phys.vx, p.phys.vz, p.phys.grounded, adt, s.world, cam.position, slip);

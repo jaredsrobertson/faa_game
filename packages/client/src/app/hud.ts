@@ -47,14 +47,40 @@ export const pun = (cause: DeathCause, k: string | null, v: string, roll: number
   return list[Math.floor(roll * list.length)].replace('{k}', k ?? '').replace('{v}', v);
 };
 
-export function feed(text: string, mine: boolean): void {
+// kill feed icons: a skull and what did it
+const svg = (body: string) => `<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">${body}</svg>`;
+const SKULL = svg('<path d="M12 2C6.5 2 3 5.6 3 10.3c0 2.7 1.3 4.6 3 5.7V20h3v-2h2v2h2v-2h2v2h3v-4c1.7-1.1 3-3 3-5.7C21 5.6 17.5 2 12 2z" fill="#fff1c4" stroke="#1a1026" stroke-width="1.6"/><circle cx="8.6" cy="10.5" r="2.3" fill="#1a1026"/><circle cx="15.4" cy="10.5" r="2.3" fill="#1a1026"/><path d="M12 13l-1.3 2.4h2.6z" fill="#1a1026"/>');
+export const DEATH_ICON: Record<string, string> = {
+  gas: SKULL + svg('<circle cx="8" cy="14" r="5" fill="#8fd628"/><circle cx="14" cy="10" r="6" fill="#a8e63c"/><circle cx="17" cy="16" r="4.5" fill="#8fd628"/>'),
+  mega: SKULL + svg('<path d="M12 1l2.6 6.4L21 5l-3 6 5 3-6.6 1.4L17 22l-5-4.5L7 22l.6-6.6L1 14l5-3-3-6 6.4 2.4z" fill="#ff7a2e" stroke="#1a1026" stroke-width="1.2"/>'),
+  fire: SKULL + svg('<path d="M12 2c1 4 6 6 6 12a6 6 0 01-12 0c0-3 2-5 2-5 0 2 1 3 2 3 0-4 2-7 2-10z" fill="#ff5a2e" stroke="#1a1026" stroke-width="1.2"/>'),
+  turd: SKULL + svg('<path d="M5 20h14c2 0 2-3 0-3h-1c1.5 0 1.5-3 0-3h-1c1 0 1-3-1-3h-1c1-2 0-5-3-6 1 2-1 3-2 3H8c-2 0-2 3 0 3H7c-1.5 0-1.5 3 0 3H5c-2 0-2 3 0 3z" fill="#8a5a2a" stroke="#1a1026" stroke-width="1.2"/>'),
+  pit: SKULL + svg('<path d="M12 22l-7-8h4V3h6v11h4z" fill="#7fb4ff" stroke="#1a1026" stroke-width="1.2"/>'),
+  edge: SKULL + svg('<path d="M12 22l-7-8h4V3h6v11h4z" fill="#7fb4ff" stroke="#1a1026" stroke-width="1.2"/>'),
+  ring: SKULL + svg('<circle cx="12" cy="12" r="8" fill="none" stroke="#8fd628" stroke-width="3"/>'),
+};
+
+export function feed(text: string, mine: boolean, icon = ''): void {
   const el = document.createElement('div');
   el.className = mine ? 'entry mine' : 'entry';
-  el.textContent = text;
+  if (icon) { el.innerHTML = `<span class="ico">${icon}</span>`; el.append(text); }
+  else el.textContent = text;
   feedEl.prepend(el);
   while (feedEl.children.length > 6) feedEl.lastChild!.remove();
   setTimeout(() => el.classList.add('fade'), 4500);
   setTimeout(() => el.remove(), 5200);
+}
+
+// the big slammed word when you die (GASSED, SPACED, TOASTED...)
+const stampEl = document.getElementById('stamp')!;
+let stampTimer = 0;
+export function stamp(text: string): void {
+  stampEl.textContent = text;
+  stampEl.classList.remove('on');
+  void stampEl.offsetWidth; // restart the animation
+  stampEl.classList.add('on');
+  clearTimeout(stampTimer);
+  stampTimer = window.setTimeout(() => stampEl.classList.remove('on'), 1700);
 }
 
 // banners queue up so multi-callouts (FIRST WHIFF + DOUBLE DUTCH) each get their moment
