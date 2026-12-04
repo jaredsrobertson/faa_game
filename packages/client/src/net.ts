@@ -69,6 +69,7 @@ export class NetGame implements GameSource {
   shots: ShotView[] = [];
   private turdQueue: { time: number; turd: Turd }[] = [];
   private consumed = new Set<number>(); // server turds I've (predictively) stepped on
+  private turdWire = new Map<number, number[]>(); // the server's turd list as last told, by id
   field: GasField | null = null;        // shown gas (eased toward fieldTarget)
   private fieldTarget = new Float32Array(0);
   gscale = 1;
@@ -209,6 +210,7 @@ export class NetGame implements GameSource {
     this.serverTurds.length = 0;
     this.turdQueue.length = 0;
     this.consumed.clear();
+    this.turdWire.clear();
     this.shots = [];
     const f = createField(this.world);
     this.field = f;
@@ -318,9 +320,12 @@ export class NetGame implements GameSource {
 
     // turds (sent only when changed): mine replace my predicted copies at once; others' appear
     // on the remote timeline like their puffs
-    const d = m.d as number[][] | undefined;
-    if (d) {
-      const list = d.map(unpackTurd);
+    // (the whole list after joining or a new arena, otherwise only the turds that changed and the ids that went)
+    const whole = m.d as number[][] | undefined, part = m.dd as { c: number[][]; x: number[] } | undefined;
+    if (whole) { this.turdWire.clear(); for (const a of whole) this.turdWire.set(a[0], a); }
+    if (part) { for (const id of part.x) this.turdWire.delete(id); for (const a of part.c) this.turdWire.set(a[0], a); }
+    if (whole || part) {
+      const list = [...this.turdWire.values()].map(unpackTurd);
       const ids = new Set(list.map((t) => t.id));
       for (let k = this.serverTurds.length - 1; k >= 0; k--) if (!ids.has(this.serverTurds[k].id)) this.serverTurds.splice(k, 1);
       for (const t of list) {

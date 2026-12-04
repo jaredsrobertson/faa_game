@@ -68,7 +68,8 @@ export class Room {
   private snapEvents: SimEvent[] = [];
   private lastSentPuff = 1;
   private lastPickups = '';
-  private lastTurds = '';
+  private lastTurds = '';                        // '' = everyone needs the whole list next
+  private sentTurds = new Map<number, number>();  // id -> state flags, as last sent
   private fieldSent: FieldSent | null = null; // the gas field as clients have it (null: send it whole next)
   private hadShots = false;
   private hazards = true;
@@ -418,7 +419,23 @@ export class Room {
     // turds: the list goes out when one appears, lands or goes. Clients fly them themselves and the
     // server says when one is gone, so positions in flight and seconds left are no reason to resend it.
     const dStr = sim.turds.map((t) => t.id * 4 + (t.landed ? 1 : 0) + (t.bounced ? 2 : 0)).join(',');
-    if (dStr !== this.lastTurds) { add('d', sim.turds.map(packTurd)); this.lastTurds = dStr; }
+    const dSig = dStr || ' '; // (an empty list is still a list: '' means "send everything")
+    if (dSig !== this.lastTurds) {
+      const flags = (t: { landed: boolean; bounced: boolean }) => (t.landed ? 1 : 0) + (t.bounced ? 2 : 0);
+      if (this.lastTurds === '') add('d', sim.turds.map(packTurd));
+      else {
+        // only what changed: with 50 turds lying about, the whole list for every drop, bounce and landing was
+        // most of a busy room's traffic
+        const now = new Set<number>();
+        const c: number[][] = [], x: number[] = [];
+        for (const t of sim.turds) { now.add(t.id); if (this.sentTurds.get(t.id) !== flags(t)) c.push(packTurd(t)); }
+        for (const id of this.sentTurds.keys()) if (!now.has(id)) x.push(id);
+        add('dd', { c, x });
+      }
+      this.sentTurds.clear();
+      for (const t of sim.turds) this.sentTurds.set(t.id, flags(t));
+      this.lastTurds = dSig;
+    }
     // thrown specials: positions every tick while any are flying (and once more when the last one lands)
     if (sim.shots.length || this.hadShots) add('h', sim.shots.map((sh) => [sh.id, sh.kind, Math.round(sh.x * 100) / 100, Math.round(sh.y * 100) / 100, Math.round(sh.z * 100) / 100]));
     this.hadShots = sim.shots.length > 0;
