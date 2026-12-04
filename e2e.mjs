@@ -76,22 +76,33 @@ try {
   let m = await me();
   for (let i = 0; i < 30 && m && m.phase === 'countdown'; i++) { await page.waitForTimeout(500); m = await me(); }
   if (m && !m.active) { await page.evaluate(() => window.__faa.input.start()); await page.waitForTimeout(200); }
+  // (a CI machine draws this in software at a few frames a second: wait for the effect, not for a fixed time)
+  const dist = (p, q) => (p && q ? Math.hypot(q.x - p.x, q.z - p.z) : 0);
+  const waitFor = async (cond, maxMs = 8000) => { const t0 = Date.now(); let v = await me(); while (!cond(v) && Date.now() - t0 < maxMs) { await page.waitForTimeout(100); v = await me(); } return v; };
   const a = await me();
-  await page.keyboard.down('KeyW'); await page.waitForTimeout(900); await page.keyboard.up('KeyW');
-  const b = await me();
-  const movedKeys = a && b ? Math.hypot(b.x - a.x, b.z - a.z) : 0;
-  expect('e2e-solo-match', !!b && b.phase === 'playing' && b.players >= 2 && !b.online && movedKeys > 0.5, `phase ${b?.phase}, ${b?.players} players, W for 0.9 s moved ${movedKeys.toFixed(1)} m`);
+  await page.keyboard.down('KeyW');
+  const b = await waitFor((v) => dist(a, v) > 1);
+  await page.keyboard.up('KeyW');
+  const movedKeys = dist(a, b);
+  expect('e2e-solo-match', !!b && b.phase === 'playing' && b.players >= 2 && !b.online && movedKeys > 1, `phase ${b?.phase}, ${b?.players} players, holding W moved ${movedKeys.toFixed(1)} m`);
 
   // ---------- controller: stick moves, Start pauses, B resumes ----------
   await page.evaluate(() => { window.__padOn = true; window.__pad.axes = [0, -1, 0, 0]; });
-  await page.waitForTimeout(900);
+  const c = await waitFor((v) => dist(b, v) > 1);
   await page.evaluate(() => { window.__pad.axes = [0, 0, 0, 0]; });
-  const c = await me();
-  const movedPad = b && c ? Math.hypot(c.x - b.x, c.z - b.z) : 0;
-  const press = async (i) => { await page.evaluate((n) => { window.__pad.buttons[n] = { pressed: true, value: 1 }; }, i); await page.waitForTimeout(120); await page.evaluate((n) => { window.__pad.buttons[n] = { pressed: false, value: 0 }; }, i); await page.waitForTimeout(300); };
-  await press(9); const paused = await me();
-  await press(1); const resumed = await me();
-  expect('e2e-controller', !!c && c.pad && movedPad > 0.5 && paused && !paused.active && resumed && resumed.active, `stick for 0.9 s moved ${movedPad.toFixed(1)} m, Start paused, B resumed`);
+  const movedPad = dist(b, c);
+  // hold the button until the game has seen it, then let go and give it a frame to see that too
+  const press = async (i, seen) => {
+    await page.evaluate((n) => { window.__pad.buttons[n] = { pressed: true, value: 1 }; }, i);
+    const v = await waitFor(seen, 5000);
+    await page.evaluate((n) => { window.__pad.buttons[n] = { pressed: false, value: 0 }; }, i);
+    await page.waitForTimeout(600);
+    return v;
+  };
+  const paused = await press(9, (v) => !!v && !v.active);
+  const resumed = await press(1, (v) => !!v && v.active);
+  expect('e2e-controller', !!c && c.pad && movedPad > 1 && !!paused && !paused.active && !!resumed && resumed.active,
+    `pad mode ${c?.pad}, stick moved ${movedPad.toFixed(1)} m, Start ${paused && !paused.active ? 'paused' : 'did NOT pause'}, B ${resumed?.active ? 'resumed' : 'did NOT resume'}`);
   await page.evaluate(() => { window.__padOn = false; });
 
   // ---------- online: create a private room ----------
