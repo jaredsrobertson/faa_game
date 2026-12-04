@@ -290,4 +290,4 @@ requestAnimationFrame(frame);
 }
 
 // debug hook for automated browser tests
-(window as unknown as Record<string, unknown>).__faa = { get src() { return src; }, input, cam, creator, killcam };
+(window as unknown as Record<string, unknown>).__faa = { get src() { return src; }, input, cam, creator, killcam, scene };

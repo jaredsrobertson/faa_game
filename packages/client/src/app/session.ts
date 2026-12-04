@@ -1,6 +1,5 @@
 // The current match (solo or online) and the meshes built for it.
 
-import * as THREE from 'three';
 import type { World } from '../../../shared/src/world';
 import { defaultConfig, type MatchConfig } from '../../../shared/src/match';
 import { buildWorldMeshes, disposeGroup, type WorldView } from '../worldMesh';
@@ -13,7 +12,7 @@ import { st } from './state';
 import { chatLog, feedEl, seedEl, store } from './dom';
 import { bannerQueue, showReel } from './hud';
 import { refreshMenu } from './menus';
-import { announcer, audio, fx, gasFog, input, killcam, popups, scene } from './stage';
+import { announcer, applyLook, audio, fx, gasFog, input, killcam, popups, scene } from './stage';
 
 // ---------- current match + its meshes ----------
 export let src: GameSource | null = null;
@@ -67,8 +66,7 @@ export function ensureBuilt(s: GameSource): boolean {
     scene.add(built.group);
     killcam.reset();
     fx.clear();
-    (scene.background as THREE.Color).setHex(built.sky);
-    (scene.fog as THREE.Fog).color.setHex(built.sky);
+    applyLook(built.sky, built.keyDir);
     pickupMeshes = new PickupMeshes(scene, s.pickups);
     builtWorld = s.world;
     const me = s.players[s.me];

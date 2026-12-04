@@ -27,10 +27,11 @@ export const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
 renderer.setPixelRatio(Math.min(2, window.devicePixelRatio));
 
 export const scene = new THREE.Scene();
-scene.background = new THREE.Color(0x9ec7e8);
-scene.fog = new THREE.Fog(0x9ec7e8, 70, 160);
+scene.background = new THREE.Color(0x1a0f2c);
+scene.fog = new THREE.Fog(0x1a0f2c, 45, 175);
 
-const sun = new THREE.DirectionalLight(0xffffff, 2.2);
+// key light: the planet in the sky (cold); floodlights are part of each arena. Low, purple ambient: a night on the moon
+export const sun = new THREE.DirectionalLight(0xc9c0ff, 1.7);
 sun.position.set(30, 60, 15);
 // one shadow map over the whole arena (70 m across)
 renderer.shadowMap.enabled = true;
@@ -39,7 +40,16 @@ sun.shadow.mapSize.set(2048, 2048);
 Object.assign(sun.shadow.camera, { left: -52, right: 52, top: 52, bottom: -52, near: 5, far: 150 });
 sun.shadow.bias = -0.0002;
 sun.shadow.normalBias = 0.015;
-scene.add(sun, new THREE.AmbientLight(0xcfd8e6, 1.1));
+const ambient = new THREE.HemisphereLight(0x8a7fc0, 0x3a2a30, 0.9);
+scene.add(sun, ambient);
+
+// a new arena: key light from its planet, fog in its sky colour
+export function applyLook(fog: number, keyDir: THREE.Vector3): void {
+  (scene.background as THREE.Color).setHex(fog);
+  (scene.fog as THREE.Fog).color.setHex(fog);
+  sun.position.copy(keyDir).normalize().multiplyScalar(70);
+  if (sun.position.y < 30) sun.position.y = 30; // never so low the shadows stretch across the whole arena
+}
 
 export const cam = new THREE.PerspectiveCamera(85, 1, 0.1, 300);
 
@@ -66,7 +76,7 @@ export const input = new Input(canvas);
 export const announcer = new Announcer(audio);
 audio.preload([...VO_CLIPS, 'wee', 'aaa']);
 export const killcam = new KillCam();
-export const title = new TitleScene(scene);
+export const title = new TitleScene(scene, applyLook);
 export const popups = new Popups(scene);
 export const NOBODY: SimPlayer[] = [];
 

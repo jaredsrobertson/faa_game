@@ -183,6 +183,8 @@ uniform sampler2D tFog;
 uniform sampler2D tDepth;
 uniform float uRetro;  // 0 off, 1 light, 2 full
 uniform float uOutH;   // output height, px
+uniform float uGlow;   // gas halo reach (0 = off)
+uniform float uAspect;
 vec3 shade(vec2 uv) {
   vec4 s = texture2D(tScene, uv);
   if (uRetro > 0.5 && texture2D(tDepth, uv).x >= 1.0) { // open sky: banded
@@ -190,7 +192,17 @@ vec3 shade(vec2 uv) {
     s.rgb = pow(floor(c * 26.0 + 0.5) / 26.0, vec3(2.2));
   }
   vec4 f = texture2D(tFog, uv);
-  return s.rgb * (1.0 - f.a) + f.rgb;
+  // the gas glows: a soft halo of its own colour spills past its edges (cheap blur of the half-res gas layer)
+  vec3 halo = vec3(0.0);
+  if (uGlow > 0.0) {
+    for (int k = 0; k < 8; k++) {
+      float a = float(k) * 0.785398;
+      vec2 o = vec2(cos(a), sin(a)) * vec2(uGlow / uAspect, uGlow);
+      halo += texture2D(tFog, uv + o).rgb + texture2D(tFog, uv + o * 2.2).rgb * 0.6;
+    }
+    halo *= 0.055;
+  }
+  return s.rgb * (1.0 - f.a) + f.rgb + halo;
 }
 void main() {
   if (uRetro < 0.5) {
@@ -305,7 +317,7 @@ export class GasFog {
       vertexShader: FULLSCREEN_VS, fragmentShader: COMPOSITE_FS, depthTest: false, depthWrite: false,
       uniforms: {
         tScene: { value: null }, tFog: { value: null }, tDepth: { value: null },
-        uRetro: { value: 0 }, uOutH: { value: 1 },
+        uRetro: { value: 0 }, uOutH: { value: 1 }, uGlow: { value: 0.012 }, uAspect: { value: 1 },
       },
     });
     this.quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.fogMat);
@@ -380,6 +392,7 @@ export class GasFog {
     const size = this.renderer.getDrawingBufferSize(new THREE.Vector2());
     const w = Math.max(1, size.x), h = Math.max(1, size.y);
     this.compMat.uniforms.uOutH.value = h;
+    this.compMat.uniforms.uAspect.value = w / h;
     const fogScale = 0.5; // half resolution: soft gas hides it, and the raymarch costs a quarter
     const fw = Math.max(1, Math.round(w * fogScale)), fh = Math.max(1, Math.round(h * fogScale));
     if (!this.sceneRT || this.sceneRT.width !== w || this.sceneRT.height !== h) {
@@ -426,6 +439,7 @@ export class GasFog {
     const cu = this.compMat.uniforms;
     cu.tDepth.value = sceneRT.depthTexture;
     cu.uRetro.value = this.retro;
+    cu.uGlow.value = this.hasGas && this.quality !== 'low' ? 0.012 : 0;
     this.quad.material = this.compMat;
     r.setRenderTarget(null);
     r.render(this.quadScene, this.quadCam);

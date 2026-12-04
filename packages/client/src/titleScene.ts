@@ -65,7 +65,8 @@ export class TitleScene {
   private puffId = 1;
   private shownT = 0;
 
-  constructor(private scene: THREE.Scene) {}
+  // look: sets fog colour + key light for a new arena (the stage owns those)
+  constructor(private scene: THREE.Scene, private look: (fog: number, keyDir: THREE.Vector3) => void) {}
 
   show(): void {
     if (this.active) return;
@@ -80,8 +81,7 @@ export class TitleScene {
     this.view = buildWorldMeshes(this.world);
     this.group.add(this.view.group);
     this.scene.add(this.group, this.logo.mesh, this.clouds.group);
-    (this.scene.background as THREE.Color).setHex(this.view.sky);
-    (this.scene.fog as THREE.Fog).color.setHex(this.view.sky);
+    this.look(this.view.sky, this.view.keyDir);
     this.shownT = 0;
     // four clearly different characters: no shared color, eyes or mouth
     const shuffled = (a: number[]) => [...a].sort(() => Math.random() - 0.5);
