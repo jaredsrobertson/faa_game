@@ -224,6 +224,67 @@ export function packField(f: GasField): Uint8Array {
   return out;
 }
 
+// ---- deltas: the same 4-byte cells, but only those that changed since they were last sent (density 0 = gone).
+// `sent` is what the receivers hold. A full field (keyframe) every so often mops up the small drift the
+// change threshold allows, and anything a receiver missed.
+export interface FieldSent { q: Uint8Array; owner: Int8Array; turn: number; }
+export const createFieldSent = (f: GasField): FieldSent => ({ q: new Uint8Array(f.d.length), owner: new Int8Array(f.d.length).fill(-1), turn: 0 });
+const quant = (v: number): number => (v < G.minDensity ? 0 : Math.max(1, Math.min(255, Math.round(v * 48))));
+
+export function packFieldSync(f: GasField, sent: FieldSent, full: boolean, maxCells = Infinity): Uint8Array {
+  if (full) {
+    const out = packField(f);
+    sent.q.fill(0); sent.owner.fill(-1);
+    for (let k = 0; k + 3 < out.length; k += 4) { const i = (out[k] << 8) | out[k + 1]; sent.q[i] = out[k + 2]; sent.owner[i] = out[k + 3] - 1; }
+    return out;
+  }
+  // what changed, and by how much: appearing, vanishing and changing hands always count in full;
+  // a level change only once it's visible
+  let idx: number[] = [];
+  const score: number[] = [];
+  for (let i = 0; i < f.d.length; i++) {
+    const q = quant(f.d[i]), was = sent.q[i];
+    if (q === was && (q === 0 || f.owner[i] === sent.owner[i])) continue;
+    const level = q !== 0 && was !== 0 && f.owner[i] === sent.owner[i];
+    if (level && Math.abs(q - was) < G.syncStep) continue;
+    idx.push(i); score.push(level ? Math.abs(q - was) : 255);
+  }
+  // more than fits in one message: the biggest changes go now, the rest next time (they keep their turn:
+  // a cell that waits only grows more out of date, and ties are taken from a start point that moves on)
+  if (idx.length > maxCells) {
+    const hist = new Uint32Array(256);
+    for (const sc of score) hist[sc]++;
+    let cut = 255, above = 0;
+    while (cut > 0 && above + hist[cut] <= maxCells) above += hist[cut--];
+    const pick: number[] = [];
+    let ties = maxCells - above;
+    const start = sent.turn++ % idx.length;
+    for (let k = 0; k < idx.length; k++) {
+      const m = (start + k) % idx.length;
+      if (score[m] > cut) pick.push(idx[m]);
+      else if (score[m] === cut && ties > 0) { ties--; pick.push(idx[m]); }
+    }
+    idx = pick.sort((a, b) => a - b);
+  }
+  const out = new Uint8Array(idx.length * 4);
+  let k = 0;
+  for (const i of idx) {
+    const q = quant(f.d[i]);
+    out[k++] = i >> 8; out[k++] = i & 255; out[k++] = q; out[k++] = q ? f.owner[i] + 1 : 0;
+    sent.q[i] = q; sent.owner[i] = q ? f.owner[i] : -1;
+  }
+  return out;
+}
+
+export function unpackFieldDelta(bytes: Uint8Array, d: Float32Array, owner: Int8Array): void {
+  for (let k = 0; k + 3 < bytes.length; k += 4) {
+    const i = (bytes[k] << 8) | bytes[k + 1];
+    if (i >= d.length) continue;
+    d[i] = bytes[k + 2] / 48;
+    owner[i] = bytes[k + 2] ? bytes[k + 3] - 1 : -1;
+  }
+}
+
 export function unpackField(bytes: Uint8Array, d: Float32Array, owner: Int8Array): void {
   d.fill(0);
   owner.fill(-1);

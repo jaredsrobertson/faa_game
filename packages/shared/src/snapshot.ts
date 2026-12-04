@@ -5,7 +5,7 @@
 //   shared : u8 n | n x 16-byte compact players
 //            u16 nPuffs | nPuffs x 16-byte new puffs
 //            [u16 len | JSON]   when FLAG_JSON: rare stuff {m, e, u, d}
-//            [rest: gas field]  when FLAG_FIELD: packField bytes
+//            [rest: gas field]  when FLAG_FIELD: packField bytes (with FLAG_DELTA: changed cells only)
 //
 // Other players only need what you can see (position to the centimeter, facing, a few flags);
 // your own sphere needs exact state to replay unacknowledged inputs against.
@@ -13,7 +13,7 @@ import type { SimPlayer, Puff } from './sim';
 import { TUNING } from './tuning';
 
 export const SNAP = 1;
-const FLAG_JSON = 1, FLAG_FIELD = 2;
+const FLAG_JSON = 1, FLAG_FIELD = 2, FLAG_DELTA = 4; // FLAG_DELTA: the field bytes are changed cells only
 const HEAD = 10;
 const SELF_FLOATS = 25;
 const SELF = SELF_FLOATS * 4 + 4; // + lastDamager i8, special u8, pad
@@ -28,7 +28,7 @@ const wrap = (a: number) => a - TWO_PI * Math.floor((a + Math.PI) / TWO_PI);
 // ---- server ----
 
 // everything that is the same for every client this tick
-export function encodeShared(players: SimPlayer[], puffs: Puff[], json: string, field: Uint8Array | null): { bytes: Uint8Array; flags: number } {
+export function encodeShared(players: SimPlayer[], puffs: Puff[], json: string, field: Uint8Array | null, delta = false): { bytes: Uint8Array; flags: number } {
   const jb = json ? new TextEncoder().encode(json) : null;
   const size = 1 + players.length * PL + 2 + puffs.length * PF + (jb ? 2 + jb.length : 0) + (field ? field.length : 0);
   const bytes = new Uint8Array(size);
@@ -58,7 +58,7 @@ export function encodeShared(players: SimPlayer[], puffs: Puff[], json: string, 
   }
   if (jb) { v.setUint16(o, jb.length); o += 2; bytes.set(jb, o); o += jb.length; }
   if (field) bytes.set(field, o);
-  return { bytes, flags: (jb ? FLAG_JSON : 0) | (field ? FLAG_FIELD : 0) };
+  return { bytes, flags: (jb ? FLAG_JSON : 0) | (field ? FLAG_FIELD | (delta ? FLAG_DELTA : 0) : 0) };
 }
 
 // the per-client front: header + that client's own exact state
@@ -89,13 +89,14 @@ export interface Snapshot {
   puffs: Puff[];             // new since the last snapshot
   extra: Record<string, unknown> | null; // {m, e, u, d} when present
   field: Uint8Array | null;  // packField bytes when present
+  fieldDelta: boolean;       // ...and they are changed cells only (unpackFieldDelta)
 }
 
 export function decodeSnapshot(buf: ArrayBuffer, me: number): Snapshot | null {
   const v = new DataView(buf);
   if (buf.byteLength < HEAD + SELF + 3 || v.getUint8(0) !== SNAP) return null;
   const flags = v.getUint8(1);
-  const snap: Snapshot = { tick: v.getUint32(2), ack: v.getUint32(6), p: [], puffs: [], extra: null, field: null };
+  const snap: Snapshot = { tick: v.getUint32(2), ack: v.getUint32(6), p: [], puffs: [], extra: null, field: null, fieldDelta: false };
   let o = HEAD + SELF;
   const n = v.getUint8(o++);
   for (let i = 0; i < n; i++, o += PL) {
@@ -144,6 +145,6 @@ export function decodeSnapshot(buf: ArrayBuffer, me: number): Snapshot | null {
     try { snap.extra = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, o, len))); } catch { /* skip */ }
     o += len;
   }
-  if (flags & FLAG_FIELD) snap.field = new Uint8Array(buf, o);
+  if (flags & FLAG_FIELD) { snap.field = new Uint8Array(buf, o); snap.fieldDelta = (flags & FLAG_DELTA) !== 0; }
   return snap;
 }

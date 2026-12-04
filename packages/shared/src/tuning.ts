@@ -64,6 +64,7 @@ export const TUNING = {
     fanPush: 1.6,         // 1/s fraction of density fans blow onward
     dps: 18,              // damage/s at density 1 (capped at 1.5x)
     minDensity: 0.04,     // below this a cell is clear
+    syncStep: 3,          // net: a cell's level is resent once it moved this many 1/48ths (fresh, gone and new owner always are)
     pitFloor: -1.4,       // gas pools this deep in pits
   },
   mega: {
@@ -184,7 +185,9 @@ export const TUNING = {
     maxConnsPerAddr: 16,  // sockets one address may hold open (a full room of friends on one home connection, plus reconnects)
     maxMsgsPerSec: 120,   // messages/s per socket before it is dropped
     heartbeat: 15,        // s between pings; no pong by the next one = dead socket
-    fieldEvery: 4,        // ticks between gas field syncs (7.5 Hz, raw bytes)
+    fieldEvery: 4,        // ticks between gas field syncs (7.5 Hz, changed cells only)
+    fieldKeyEvery: 300,   // ticks between full gas fields (10 s; also sent when someone joins)
+    fieldMaxCells: 384,   // most changed cells in one sync: bounds gas traffic at ~12 KB/s however much is burning
     roomCreateBurst: 5,   // rooms one address may create per roomCreateWindow
     roomCreateWindow: 60, // s
     maxRooms: 100,        // rooms alive at once on this server (beyond that: "server is full")

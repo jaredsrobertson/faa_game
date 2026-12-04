@@ -8,7 +8,7 @@ import { TUNING } from '../../shared/src/tuning';
 import { generateWorld } from '../../shared/src/mapgen';
 import type { ArenaPick, World } from '../../shared/src/world';
 import { decodeSnapshot, type Snapshot } from '../../shared/src/snapshot';
-import { createField, deposit, unpackField, type GasField } from '../../shared/src/gasfield';
+import { createField, deposit, unpackField, unpackFieldDelta, type GasField } from '../../shared/src/gasfield';
 import {
   blankPlayer, stepOnePlayer, stepPuffs, stepTurds,
   type Sim, type SimPlayer, type Puff, type Pickup, type PickupKind, type SimEvent, type Turd,
@@ -337,7 +337,10 @@ export class NetGame implements GameSource {
       if (this.seenTurds.size > 200) this.seenTurds = new Set(list.map((t) => t.id));
     }
 
-    if (snap.field) this.applyField(snap.field);
+    if (snap.field && this.field) {
+      if (snap.fieldDelta) unpackFieldDelta(snap.field, this.fieldTarget, this.field.owner);
+      else this.applyField(snap.field);
+    }
     if (m.h) this.shots = (m.h as number[][]).map((a) => ({ id: a[0], kind: a[1], x: a[2], y: a[3], z: a[4] }));
 
     for (const e of (m.e as SimEvent[] | undefined) ?? []) {

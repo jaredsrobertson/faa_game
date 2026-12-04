@@ -1,4 +1,5 @@
 // Multiplayer integration test: real server + real sockets with simulated latency.
+import { fieldCenter } from './packages/shared/src/gasfield';
 import WebSocket from 'ws';
 import { startServer, type GameServer } from './packages/server/src/server';
 import { NetGame, type SocketLike } from './packages/client/src/net';
@@ -93,6 +94,7 @@ async function until(clients: Bot[], cond: () => boolean, maxS: number): Promise
   return cond();
 }
 
+const HEAVY_BUDGET = 40; // KB/s, worst case (it was 186 before gas went out as changes only)
 async function main(): Promise<void> {
   const server: GameServer = await startServer({ port: 0 });
   const url = `ws://127.0.0.1:${server.port}/ws`;
@@ -473,7 +475,24 @@ async function main(): Promise<void> {
   rxBytes = 0;
   await run([W], 4);
   const kbps = rxBytes / 4 / 1024;
-  expect('bandwidth', kbps < 48, `${kbps.toFixed(1)} KB/s downstream in a 10-sphere fight`);
+  expect('bandwidth', kbps < 15, `${kbps.toFixed(1)} KB/s downstream in a 10-sphere fight`);
+  // worst case: gas over a third of the floor (topped up as it decays) and 40 turds lying about
+  {
+    const room = s4.rooms.get(W.g.code)!, f = room.sim.field!;
+    for (let k = 0; k < 40; k++) {
+      const c = fieldCenter(f, f.solid.findIndex((sd, i) => !sd && i > k * 37));
+      room.sim.turds.push({ id: room.sim.nextTurdId++, owner: 1 + (k % 9), x: c.x, y: 0.2, z: c.z, vx: 0, vy: 0, vz: 0, landed: true, bounced: true, kind: 1, life: 80 - k * 0.37 });
+    }
+    const gasUp = () => { for (let i = 0; i < f.n * f.n; i += 3) if (!f.solid[i]) { f.d[i] = Math.max(f.d[i], 1.2); if (f.owner[i] < 0) f.owner[i] = i % 10; } };
+    gasUp();
+    await run([W], 1);
+    rxBytes = 0;
+    for (let k = 0; k < 8; k++) { gasUp(); await run([W], 0.5); }
+    const heavy = rxBytes / 4 / 1024;
+    const gi = f.d.findIndex((v) => v > 0.5), shown = W.g.field!.d[gi];
+    expect('bandwidth-worst-case', heavy < HEAVY_BUDGET && room.sim.turds.length >= 30 && W.g.turds.length >= 30 && Math.abs(shown - f.d[gi]) < 0.35,
+      `${heavy.toFixed(1)} KB/s with gas on a third of the floor and ${room.sim.turds.length} turds (client shows ${W.g.turds.length} turds, gas ${shown.toFixed(2)} vs server ${f.d[gi].toFixed(2)})`);
+  }
   W.g.dispose();
   await s4.close();
 
