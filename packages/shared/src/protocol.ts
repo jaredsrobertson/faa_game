@@ -40,6 +40,11 @@ export type ClientMsg =
 
 export interface InputMsg { t: 'in'; s: number; f: number; st: number; y: number; b: number; p?: number; tg?: number; }
 
+// Anything off the wire is untrusted JSON. String() / Number() on an object can THROW (e.g. {"toString":1}),
+// so only strings and numbers are ever coerced; everything else reads as empty / NaN.
+export const wireStr = (v: unknown): string => (typeof v === 'string' ? v : typeof v === 'number' && Number.isFinite(v) ? String(v) : '');
+export const wireNum = (v: unknown): number => (typeof v === 'number' ? v : typeof v === 'string' && v.trim() !== '' ? Number(v) : NaN);
+
 const r = (v: number) => Math.round(v * 1000) / 1000;
 
 const r2 = (v: number) => Math.round(v * 100) / 100;
@@ -118,14 +123,14 @@ export function packInput(seq: number, inp: PlayerInput): InputMsg {
 const clampAxis = (v: number) => Math.max(-1, Math.min(1, Math.round(v)));
 
 export function unpackInput(m: Record<string, unknown>): { seq: number; inp: PlayerInput } | null {
-  const s = Number(m.s), f = Number(m.f), st = Number(m.st), y = Number(m.y), b = Number(m.b) | 0;
-  if (![s, f, st, y].every(Number.isFinite)) return null;
+  const s = wireNum(m.s), f = wireNum(m.f), st = wireNum(m.st), y = wireNum(m.y), b = wireNum(m.b) | 0;
+  if (![f, st, y].every(Number.isFinite) || !Number.isSafeInteger(s) || s < 1) return null; // (sequence numbers count up from 1)
   return {
     seq: s,
     inp: {
       forward: clampAxis(f), strafe: clampAxis(st), yaw: Math.max(-1e4, Math.min(1e4, y)),
       jump: !!(b & 1), fart: !!(b & 2), mega: !!(b & 4), turd: !!(b & 8), special: !!(b & 16), lobby: !!(b & 32),
-      pitch: Math.max(-1.5, Math.min(1.5, Number(m.p) || 0)),
+      pitch: Math.max(-1.5, Math.min(1.5, wireNum(m.p) || 0)),
       target: Number.isInteger(m.tg) ? Number(m.tg) : -1,
     },
   };
@@ -135,7 +140,7 @@ export function unpackInput(m: Record<string, unknown>): { seq: number; inp: Pla
 const BLOCKED = ['fuck', 'shit', 'cunt', 'bitch', 'nigg', 'fag', 'retard', 'whore', 'slut', 'nazi', 'hitler'];
 
 export function cleanName(raw: unknown): string {
-  const n = String(raw ?? '')
+  const n = wireStr(raw)
     .replace(/[^\p{L}\p{N} _\-.!?']/gu, '')
     .replace(/\s+/g, ' ')
     .trim()
@@ -146,9 +151,9 @@ export function cleanName(raw: unknown): string {
 }
 
 export function cleanChat(raw: unknown, max: number): string {
-  return String(raw ?? '').replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, max);
+  return wireStr(raw).replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, max);
 }
 
 export function cleanCode(raw: unknown): string {
-  return String(raw ?? '').toUpperCase().replace(/[^A-Z]/g, '').slice(0, 5);
+  return wireStr(raw).toUpperCase().replace(/[^A-Z]/g, '').slice(0, 5);
 }

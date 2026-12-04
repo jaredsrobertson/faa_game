@@ -131,6 +131,7 @@ export const TUNING = {
     speed: 16,            // m/s projectile
     seekAfter: 3,         // m flown straight before it homes on the nearest enemy
     seekRange: 45,        // m
+    lockSlack: 1.1,       // the server honours a lock-on out to seekRange x this (the thrower saw them a moment ago)
     turn: 7,              // 1/s how hard it steers
     life: 4,              // s before it fizzles (a match ignites where it ends)
     hitR: 0.45,           // m beyond the sphere's radius
@@ -186,6 +187,9 @@ export const TUNING = {
     fieldEvery: 4,        // ticks between gas field syncs (7.5 Hz, raw bytes)
     roomCreateBurst: 5,   // rooms one address may create per roomCreateWindow
     roomCreateWindow: 60, // s
+    maxRooms: 100,        // rooms alive at once on this server (beyond that: "server is full")
+    joinMissBurst: 10,    // wrong room codes / dead rejoin tokens one address may send per joinMissWindow (code guessing)
+    joinMissWindow: 60,   // s
     chatMax: 120,         // chars
     chatBurst: 3,         // messages per chatWindow
     chatWindow: 5,        // s

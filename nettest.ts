@@ -8,6 +8,7 @@ import type { PlayerInput } from './packages/shared/src/physics';
 import type { SimEvent } from './packages/shared/src/sim';
 import { C, cellCenter, type World } from './packages/shared/src/world';
 import { createPlayer } from './packages/shared/src/physics';
+import { TUNING } from './packages/shared/src/tuning';
 
 const ONE_WAY_MS = 60;
 const JITTER_MS = 12;
@@ -383,6 +384,78 @@ async function main(): Promise<void> {
     P.g.dispose();
     await s5.close();
     fs.unlinkSync(html);
+  }
+
+  // ---------- hostile clients: malformed messages, a crashing room, a full server, code guessing ----------
+  {
+    const s6 = await startServer({ port: 0 });
+    const url6 = `ws://127.0.0.1:${s6.port}/ws`;
+    const raw = () => new Promise<WebSocket>((done, fail) => { const w = new WebSocket(url6); w.on('open', () => done(w)); w.on('error', fail); });
+    const reply = (w: WebSocket, msg: string, ms = 400) => new Promise<Record<string, unknown> | null>((done) => {
+      const on = (d: WebSocket.RawData, bin: boolean) => { if (bin) return; w.off('message', on); done(JSON.parse(String(d))); };
+      w.on('message', on); w.send(msg); setTimeout(() => { w.off('message', on); done(null); }, ms);
+    });
+    // values that throw when coerced with String() / Number(): each of these used to end the server process
+    const T = '{"toString":1,"valueOf":1}';
+    const lobbyless = [`{"t":"ping","n":${T}}`, `{"t":"join","name":"x","code":${T}}`, `{"t":"join","name":${T},"code":"ABCDE"}`, `{"t":"create","name":${T},"bots":${T}}`,
+      `{"t":"quick","name":${T},"face":${T}}`, `{"t":"rejoin","code":${T},"token":${T}}`, `{"t":${T}}`, '[1,2]', 'null', '"in"', '{', `{"t":"create","name":"x","face":{"color":${T},"eyes":${T}},"bots":0}`];
+    const inRoom = [`{"t":"in","s":${T},"f":${T},"st":${T},"y":${T},"b":${T},"p":${T},"tg":${T}}`, `{"t":"in","s":1,"f":0,"st":0,"y":0,"b":${T},"p":${T},"tg":${T}}`, `{"t":"chat","text":${T}}`,
+      `{"t":"config","config":{"mode":${T},"killLimit":${T},"timeLimit":${T},"rounds":${T},"bots":${T},"difficulty":${T},"maxPlayers":${T},"arena":${T}}}`, `{"t":"config","config":${T}}`, `{"t":"ready","v":${T}}`];
+    let sent = 0;
+    for (const m of lobbyless) { const w = await raw(); w.send(m); sent++; await sleep(30); w.terminate(); }
+    const host = await raw();
+    const welcome = await reply(host, '{"t":"create","name":"Host","bots":2}');
+    for (const m of inRoom) { host.send(m); sent++; await sleep(30); }
+    const pong = await reply(host, '{"t":"ping","n":77}');
+    const probe = await connect(url6, { t: 'join', name: 'Probe', code: String(welcome?.code) });
+    expect('malformed-messages', welcome?.t === 'welcome' && pong?.t === 'pong' && pong.n === 77 && probe.g.status === 'live',
+      `${sent} hostile messages sent; server still answers, the room still takes players`);
+    probe.g.dispose(); host.terminate();
+    await s6.close();
+  }
+  {
+    const s6 = await startServer({ port: 0 }); // (fresh server: room creation is rate-limited per address)
+    const url6 = `ws://127.0.0.1:${s6.port}/ws`;
+    const raw = () => new Promise<WebSocket>((done, fail) => { const w = new WebSocket(url6); w.on('open', () => done(w)); w.on('error', fail); });
+    const reply = (w: WebSocket, msg: string, ms = 400) => new Promise<Record<string, unknown> | null>((done) => {
+      const on = (d: WebSocket.RawData, bin: boolean) => { if (bin) return; w.off('message', on); done(JSON.parse(String(d))); };
+      w.on('message', on); w.send(msg); setTimeout(() => { w.off('message', on); done(null); }, ms);
+    });
+
+    // one room throws mid-step: that room closes with a message, every other room plays on
+    const X = await connect(url6, { t: 'create', name: 'Unlucky', bots: 0 });
+    const Y = await connect(url6, { t: 'create', name: 'Lucky', bots: 0 });
+    await run([X, Y], 0.3);
+    const ry = s6.rooms.get(Y.g.code)!, tickY = ry.tick;
+    const quiet = console.error; console.error = () => {}; // (the server logs the crash: expected here)
+    s6.rooms.get(X.g.code)!.step = () => { throw new Error('test: sim bug'); };
+    await until([X, Y], () => X.g.status === 'closed', 3);
+    await run([Y], 0.4);
+    console.error = quiet;
+    expect('room-crash-isolated', X.g.status === 'closed' && /server error/.test(X.g.statusText) && !s6.rooms.has(X.g.code) && Y.g.status === 'live' && ry.tick > tickY + 5,
+      `crashed room closed ("${X.g.statusText.slice(0, 34)}…"), the other room ran ${ry.tick - tickY} more ticks`);
+
+    // server full: no new rooms past the cap (existing rooms can still be joined)
+    const net = TUNING.net as { maxRooms: number };
+    const cap = net.maxRooms;
+    net.maxRooms = s6.rooms.size;
+    const Z = await connect(url6, { t: 'create', name: 'Late', bots: 0 });
+    const Q = await connect(url6, { t: 'quick', name: 'Late2' });
+    const J = await connect(url6, { t: 'join', name: 'Friend', code: Y.g.code });
+    net.maxRooms = cap;
+    expect('room-cap', Z.g.status === 'error' && /full/.test(Z.g.statusText) && Q.g.status === 'error' && J.g.status === 'live', `create: "${Z.g.statusText}"; joining an existing room still works`);
+    for (const c of [Y, Z, Q, J]) c.g.dispose();
+
+    // guessing room codes: a few wrong codes are typos, more than that locks joining for a minute
+    const G = await connect(url6, { t: 'create', name: 'Target', bots: 0 });
+    const g = await raw();
+    const answers: string[] = [];
+    for (let i = 0; i < TUNING.net.joinMissBurst + 2; i++) answers.push(String((await reply(g, '{"t":"join","name":"g","code":"QQQQQ"}'))?.msg));
+    const right = await reply(g, JSON.stringify({ t: 'join', name: 'g', code: G.g.code }));
+    expect('code-guessing-throttled', answers[0] === 'no room with that code' && /too many wrong/.test(answers[answers.length - 1]) && right?.t === 'err' && /too many wrong/.test(String(right.msg)),
+      `${answers.filter((a) => a === 'no room with that code').length} misses answered, then: "${answers[answers.length - 1]}" (even for the right code)`);
+    g.terminate(); G.g.dispose();
+    await s6.close();
   }
 
   // ---------- bandwidth: full public room (1 human + 9 bots) ----------

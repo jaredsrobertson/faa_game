@@ -42,7 +42,7 @@ export function defaultConfig(mode: Mode = 'ffa', bots = 5): MatchConfig {
 }
 
 const clampInt = (v: unknown, lo: number, hi: number, d: number) => {
-  const n = Math.round(Number(v));
+  const n = Math.round(typeof v === 'number' ? v : typeof v === 'string' && v.trim() !== '' ? Number(v) : NaN); // (never coerce objects: that can throw)
   return Number.isFinite(n) ? Math.max(lo, Math.min(hi, n)) : d;
 };
 

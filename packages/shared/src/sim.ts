@@ -44,7 +44,8 @@ export function stepOnePlayer(
     let dx = -Math.sin(p.phys.yaw) * cp, dy = Math.sin(pitch), dz = -Math.cos(p.phys.yaw) * cp;
     // locked on: thrown at them (a little lob), and it hunts only them
     const tg = sim.players[raw.target ?? -1];
-    const target = tg && tg.alive && tg.id !== p.id && !sameTeam(tg, p) ? tg.id : -1;
+    const inReach = !!tg && Math.hypot(tg.phys.x - p.phys.x, tg.phys.y - p.phys.y, tg.phys.z - p.phys.z) <= SP.seekRange * SP.lockSlack; // (a client can name anyone: only those it could have locked)
+    const target = tg && tg.alive && tg.id !== p.id && !sameTeam(tg, p) && inReach ? tg.id : -1;
     if (tg && target >= 0) {
       const ax = tg.phys.x - p.phys.x, ay = tg.phys.y - p.phys.y + 0.8, az = tg.phys.z - p.phys.z, al = Math.hypot(ax, ay, az) || 1;
       dx = ax / al; dy = ay / al; dz = az / al;
