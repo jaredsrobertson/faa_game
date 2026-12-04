@@ -1,7 +1,7 @@
 // Seeded, mirrored arena generator. Same seed (+ arena pick) -> identical World on every machine.
 // Four arena types share one recipe: lay out the type's structure (decks, rings, towers + pipes),
 // then fill the rest of the floor with cover, pits and hazards.
-import { mulberry32 } from './rng';
+import { mulberry32, shuffle } from './rng';
 import {
   ARENAS, C, H, FLOOR, CELL, DECK_H, DECK_T, PIPE_WALL, FAN_HEIGHT, cellCenter, isWalkable, makeBox, fenceBoxes, navStep,
   type ArenaKind, type ArenaPick, type Box, type Fan, type Grid, type Ramp, type Rect, type V3, type World,
@@ -364,7 +364,7 @@ const DIRS = [[1, 0], [-1, 0], [0, 1], [0, -1]] as const;
 function paintFloors(g: Grid, seed: number): void {
   const rng = mulberry32((seed ^ 0xf100d) >>> 0);
   const n = g.n, mid = (n - 1) / 2;
-  const all = [FLOOR.Concrete, FLOOR.Grass, FLOOR.Sand].sort(() => rng() - 0.5);
+  const all = shuffle([FLOOR.Concrete, FLOOR.Grass, FLOOR.Sand], rng);
   const mats = rng() < 0.45 ? all : all.slice(0, 2);
   // Voronoi patches in the folded quadrant (|x|, |z|): symmetric on every map type
   const sites = Array.from({ length: mats.length + 2 + Math.floor(rng() * 2) }, (_, k) => ({ x: rng() * mid, z: rng() * mid, m: mats[k % mats.length] }));
@@ -544,7 +544,7 @@ function buildWorld(g: Grid, seed: number, rng: () => number, arena: ArenaKind):
   };
   const gaps = new Array<boolean>(n).fill(false);
   const lo = 2, hi = Math.floor((n - GAP * 2) / 2) - 1; // the mirrored span never overlaps
-  const order = Array.from({ length: Math.max(0, hi - lo + 1) }, (_, j) => lo + j).sort(() => rng() - 0.5);
+  const order = shuffle(Array.from({ length: Math.max(0, hi - lo + 1) }, (_, j) => lo + j), rng);
   const mirror = (k: number) => n - GAP - k;
   const pick = order.find((k) => spanOk(k, true) && spanOk(mirror(k), true)) ?? order.find((k) => spanOk(k, false) && spanOk(mirror(k), false));
   if (pick !== undefined) for (let j = 0; j < GAP; j++) { gaps[pick + j] = true; gaps[mirror(pick) + j] = true; }

@@ -208,7 +208,14 @@ async function main(): Promise<void> {
   H.g.send({ t: 'start' });
   await until([H], () => H.g.match.phase === 'countdown', 2);
   expect('bots-wait-for-start', lobbySeats === 1 && full.sim.players.filter((p) => !p.gone).length === 10, `${lobbySeats} seated in the lobby, ${full.sim.players.filter((p) => !p.gone).length} once started`);
+  // every bot seat has round wins and gas on the floor: the human who takes one must inherit neither
+  for (const p of full.sim.players) if (p.isBot && !p.gone) {
+    full.match.roundWins[p.id] = 2;
+    const f = full.sim.field!; let i = f.solid.findIndex((s, k) => !s && f.d[k] === 0); f.d[i] = 1; f.owner[i] = p.id;
+  }
   const J = await connect(url, { t: 'join', name: 'Late', code: H.g.code });
+  expect('seat-reuse-clean', full.sim.players[J.g.me].isBot === false && full.match.roundWins[J.g.me] === 0 && !full.sim.field!.owner.includes(J.g.me),
+    `seat ${J.g.me} taken from a bot: round wins ${full.match.roundWins[J.g.me]}, no gas owned`);
   const live = full.sim.players.filter((p) => !p.gone);
   expect('bots-yield', J.g.status === 'live' && live.length === 10 && full.humans() === 2, `10 seats, 2 humans, ${live.filter((p) => p.isBot).length} bots`);
 

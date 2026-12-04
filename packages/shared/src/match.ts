@@ -228,8 +228,11 @@ export class MatchController implements MatchView {
         if (this.phase === 'sudden') {
           const decisive = deaths.find((e) => e.by >= 0);
           if (decisive) {
-            const k = this.sim.players[decisive.by];
-            return this.end(events, cfg.mode === 'tdm' ? { kind: 'team', id: k.team } : { kind: 'player', id: k.id });
+            if (cfg.mode === 'tdm') return this.end(events, { kind: 'team', id: this.sim.players[decisive.by].team });
+            // free-for-all: a kill only decides it once it leaves one player ahead (a kill by someone
+            // who was behind doesn't hand them the match)
+            const top = this.leaders((p) => p.kills);
+            if (top.length === 1 || (top.length > 1 && top[0].kills > top[1].kills)) return this.end(events, { kind: 'player', id: top[0].id });
           }
           if (this.t <= 0) return this.end(events, { kind: 'draw', id: -1 });
           return;
@@ -261,7 +264,7 @@ export class MatchController implements MatchView {
           if (tied) {
             this.phase = 'sudden';
             this.t = MT.sudden;
-            this.say(events, 'SUDDEN DEATH — next kill wins', 'sudden');
+            this.say(events, cfg.mode === 'tdm' ? 'SUDDEN DEATH — next kill wins' : 'SUDDEN DEATH — first to take the lead wins', 'sudden');
             return;
           }
           if (cfg.mode === 'tdm') return this.end(events, { kind: 'team', id: this.teamScore[0] > this.teamScore[1] ? 0 : 1 });
@@ -288,6 +291,11 @@ export class MatchController implements MatchView {
         this.t = Math.max(0, this.t - dt);
         return;
     }
+  }
+
+  // a seat changed hands (a player left, someone else took the slot): the newcomer starts from nothing
+  seatReset(id: number): void {
+    if (id < this.roundWins.length) this.roundWins[id] = 0;
   }
 
   private updateRing(events: SimEvent[]): void {

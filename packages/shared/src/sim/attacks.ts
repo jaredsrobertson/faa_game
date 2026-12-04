@@ -2,9 +2,9 @@
 
 import { TUNING } from '../tuning';
 import { groundHeightAt } from '../physics';
-import { pointInBox, segmentBlocked, type World } from '../world';
+import { pointInBox, segmentBlocked, wallBit, type World } from '../world';
 import { mulberry32 } from '../rng';
-import { depositDisc } from '../gasfield';
+import { depositDisc, fieldIndexAt } from '../gasfield';
 import { applyDamage } from './combat';
 import { spawnPuff } from './gas';
 import { SPECIAL_CORK, SPECIAL_CUSHION, SPECIAL_MATCH, SPECIAL_PLUNGER, SPECIAL_POOP, TURD_CUSHION, launchMul, sameTeam, type Sim, type SimEvent, type SimPlayer } from './types';
@@ -15,34 +15,46 @@ const GAS = TUNING.gas;
 const PL = TUNING.player;
 const R = PL.radius;
 const SP = TUNING.special;
+const FIRE_NB = [[1, 0], [-1, 0], [0, 1], [0, -1]] as const;
 
 // Burn gas: everything within igniteR of the point catches, and fire spreads through touching gas.
 // Burning gas is consumed. Hurts anyone standing in it — the thrower too (teammates are safe).
-function ignite(sim: Sim, by: number, x: number, y: number, z: number, events: SimEvent[]): void {
+export function ignite(sim: Sim, by: number, x: number, y: number, z: number, events: SimEvent[]): void {
   const f = sim.field;
   const cells: number[] = [];
   if (f) {
     const seen = new Uint8Array(f.d.length);
-    const r = SP.igniteR, n = f.n;
-    for (let i = 0; i < f.d.length; i++) {
-      if (f.d[i] < GAS.minDensity) continue;
-      const cx = f.origin + ((i % n) + 0.5) * f.cell, cz = f.origin + (((i / n) | 0) + 0.5) * f.cell;
-      if ((cx - x) * (cx - x) + (cz - z) * (cz - z) <= r * r) { seen[i] = 1; cells.push(i); }
+    const r = SP.igniteR, n = f.n, N = n * n, two = f.layers > 1;
+    const lit = (j: number): void => { if (!seen[j] && f.d[j] >= GAS.minDensity) { seen[j] = 1; cells.push(j); } };
+    // the spark: the layer the point is on (the deck's where it is at deck level, like deposits)
+    for (let c = 0; c < N; c++) {
+      const cx = f.origin + ((c % n) + 0.5) * f.cell, cz = f.origin + (((c / n) | 0) + 0.5) * f.cell;
+      if ((cx - x) * (cx - x) + (cz - z) * (cz - z) > r * r) continue;
+      lit(two && f.deckH[c] > 0 && y > f.deckH[c] - 0.6 ? N + c : c);
     }
+    // spread: the same neighbours gas flows between (along a deck, off its open edges, tower top onto a pipe)
     for (let q = 0; q < cells.length && cells.length < SP.maxCells; q++) {
-      const i = cells[q], cx = i % n, cz = (i / n) | 0;
-      for (const j of [cx > 0 ? i - 1 : -1, cx < n - 1 ? i + 1 : -1, cz > 0 ? i - n : -1, cz < n - 1 ? i + n : -1]) {
-        if (j < 0 || seen[j] || f.d[j] < GAS.minDensity) continue;
-        seen[j] = 1; cells.push(j);
+      const i = cells[q], up = i >= N, c = up ? i - N : i, cx = c % n, cz = (c / n) | 0;
+      for (const [dx, dz] of FIRE_NB) {
+        const nx = cx + dx, nz = cz + dz;
+        if (nx < 0 || nz < 0 || nx >= n || nz >= n) continue;
+        const cj = nz * n + nx;
+        if (up) {
+          if (f.walls[c] & wallBit(dx, dz)) continue;
+          if (f.deckH[cj] > 0) { if (!(f.walls[cj] & wallBit(-dx, -dz))) lit(N + cj); }
+          else lit(cj); // off the edge, down onto the ground
+          continue;
+        }
+        lit(cj);
+        if (!two || f.deckH[cj] <= 0 || f.walls[cj] & wallBit(-dx, -dz)) continue;
+        if (f.deckH[c] <= 0 || Math.abs(f.deckH[cj] - f.surf[i]) < 0.5) lit(N + cj); // up an open deck edge
       }
     }
     const caught: { p: SimPlayer; i: number }[] = [];
     for (const p of sim.players) {
       if (!p.alive) continue;
-      const cx = Math.floor((p.phys.x - f.origin) / f.cell), cz = Math.floor((p.phys.z - f.origin) / f.cell);
-      if (cx < 0 || cz < 0 || cx >= n || cz >= n) continue;
-      const i = cz * n + cx;
-      if (!seen[i] || p.phys.y - R > f.surf[i] + f.d[i] * GAS.thickness + 0.8) continue;
+      const i = fieldIndexAt(f, p.phys.x, p.phys.y, p.phys.z);
+      if (i < 0 || !seen[i] || p.phys.y - R > f.surf[i] + f.d[i] * GAS.thickness + 0.8) continue;
       caught.push({ p, i });
     }
     // FLAMBÉ: lighting up a crowd
@@ -57,8 +69,8 @@ function ignite(sim: Sim, by: number, x: number, y: number, z: number, events: S
     }
     for (let k = sim.puffs.length - 1; k >= 0; k--) {
       const pf = sim.puffs[k];
-      const cx = Math.floor((pf.x - f.origin) / f.cell), cz = Math.floor((pf.z - f.origin) / f.cell);
-      if (cx >= 0 && cz >= 0 && cx < n && cz < n && seen[cz * n + cx]) sim.puffs.splice(k, 1);
+      const i = fieldIndexAt(f, pf.x, pf.y, pf.z);
+      if (i >= 0 && seen[i]) sim.puffs.splice(k, 1);
     }
     for (const i of cells) { f.d[i] = 0; f.owner[i] = -1; }
   }
