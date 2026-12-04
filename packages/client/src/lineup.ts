@@ -5,7 +5,7 @@ import { TUNING } from '../../shared/src/tuning';
 import type { Face } from '../../shared/src/face';
 import { stepPuffs, type Puff } from '../../shared/src/sim';
 import { GasMesh } from './gasMesh';
-import { drawScene } from './miniStage';
+import { drawScene, portraitLights } from './miniStage';
 import { PlayerMesh } from './playerMesh';
 
 const F = TUNING.fart;
@@ -25,10 +25,7 @@ export class Lineup {
   private puffId = 1;
 
   constructor() {
-    this.scene.add(new THREE.HemisphereLight(0xa89ed0, 0x3a2a34, 1.15));
-    const sun = new THREE.DirectionalLight(0xe0d8ff, 1.9);
-    sun.position.set(2, 4, 3);
-    this.scene.add(sun);
+    portraitLights(this.scene);
     this.cam.position.set(0, 0, 60);
   }
 
@@ -54,19 +51,21 @@ export class Lineup {
       c.seen = true;
       // the card's centre, in metres from the canvas's top-left corner (y up)
       const x = (r.left + r.width / 2 - box.left) * mPerPx, y = -(r.top + r.height / 2 - box.top) * mPerPx;
-      const want = FRONT + Math.sin(t * (p.farting ? 2.2 : 0.7) + c.sway) * (p.farting ? 0.12 : 0.22); // always facing you; a little wiggle while farting
-      c.yaw += (want - c.yaw) * Math.min(1, dt * (p.farting ? 12 : 5));
+      // farting: spin round (180 degrees) and let rip at the viewer, with a little wiggle; otherwise face front, looking about
+      const want = p.farting ? FRONT + Math.PI + Math.sin(t * 9 + c.sway) * 0.1 : FRONT + Math.sin(t * 0.7 + c.sway) * 0.22;
+      c.yaw += (want - c.yaw) * Math.min(1, dt * (p.farting ? 14 : 7));
+      const turned = Math.abs(c.yaw - (FRONT + Math.PI)) < 0.6; // butt toward the viewer
       c.hopT -= dt;
       if (c.hopT <= 0) { c.hopT = 3 + Math.random() * 6; c.mesh.land(5 + Math.random() * 4); } // an idle squish now and then
-      if (p.farting) {
+      if (p.farting && turned) {
         c.puffAcc += dt;
         while (c.puffAcc >= F.puffInterval) {
           c.puffAcc -= F.puffInterval;
-          // out the back (away from you), billowing up and out round the sides so you see it
-          const side = (Math.random() < 0.5 ? -1 : 1) * (0.6 + Math.random());
+          // out of the butt, toward the viewer, spreading as it comes
+          const bx = Math.sin(c.yaw), bz = Math.cos(c.yaw);
           this.puffs.push({
-            id: this.puffId++, owner: -1, x: x + side * 0.25, y: y - 0.15, z: -F.buttOffset,
-            vx: side * F.puffSpeed * 0.5, vy: Math.random() * F.puffRise + 0.9, vz: -F.puffSpeed * 0.2,
+            id: this.puffId++, owner: -1, x: x + bx * F.buttOffset, y: y - 0.12, z: bz * F.buttOffset,
+            vx: bx * F.puffSpeed * 0.3 + (Math.random() - 0.5) * F.puffSpread, vy: Math.random() * F.puffRise + 0.5, vz: bz * F.puffSpeed * 0.35,
             age: 0, life: F.puffLife * 1.6, r0: F.puffR0, r1: F.puffR1 * 1.3, contactDmg: 1, mul: 1, amount: 0, hitMask: 0,
           });
           c.mesh.kickButt(0.6);

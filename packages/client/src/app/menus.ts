@@ -34,6 +34,7 @@ export function currentPanel(): Panel {
   if (st.sub) return st.sub;
   const net = netOf(src);
   if (!src || (net && !netAlive(net))) return st.screen;
+  if (net && !src.ready) return st.screen; // still connecting: stay on the menu we came from (not a flash of the in-match menu)
   const phase = src.ready ? src.match.phase : null;
   if (src.ready && phase === 'results' && src.results) return 'results';
   if (net) return !net.room.isPublic && phase === 'warmup' ? 'lobby' : 'netmenu';
@@ -158,10 +159,22 @@ overlay.addEventListener('click', (e) => {
 });
 // lobby: holding left click anywhere that isn't a control makes your character fart (everyone sees and hears it)
 overlay.addEventListener('mousedown', (e) => {
-  if (e.button === 0 && shownPanel === 'lobby' && !(e.target as HTMLElement).closest('button, input, select, a')) st.lobbyFart = true;
+  if (e.button !== 0 || shownPanel !== 'lobby' || (e.target as HTMLElement).closest('button, input, select, a, label')) return;
+  st.lobbyFart = true; fartHeld = true; fartSince = performance.now();
 });
-window.addEventListener('mouseup', () => { st.lobbyFart = false; });
-window.addEventListener('blur', () => { st.lobbyFart = false; });
+// a quick click still gets the whole move: the turn takes a moment, then a proper toot
+let fartHeld = false, fartSince = 0, fartTimer = 0;
+const FART_MIN_MS = 650;
+function endLobbyFart(now: boolean): void {
+  if (!fartHeld && !now) return;
+  fartHeld = false;
+  clearTimeout(fartTimer);
+  const left = now ? 0 : FART_MIN_MS - (performance.now() - fartSince);
+  if (left <= 0) st.lobbyFart = false;
+  else fartTimer = window.setTimeout(() => { if (!fartHeld) st.lobbyFart = false; }, left);
+}
+window.addEventListener('mouseup', () => endLobbyFart(false));
+window.addEventListener('blur', () => endLobbyFart(true));
 // ESC walks back through the title screens
 window.addEventListener('keydown', (e) => {
   if (e.key !== 'Escape' || input.active || e.target === chatInput) return;

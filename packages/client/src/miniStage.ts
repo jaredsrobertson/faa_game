@@ -25,3 +25,12 @@ export function drawScene(target: HTMLCanvasElement, scene: THREE.Scene, cam: TH
   ctx.drawImage(src, 0, 0);
   return true;
 }
+
+// Light for character portraits (creator preview, lobby line-up), set so a character shows the same colors here
+// as in a match, where the picture also goes through the arena lamps and the final screen pass.
+export function portraitLights(scene: THREE.Scene): void {
+  scene.add(new THREE.HemisphereLight(0xa89ed0, 0x3a2a34, 1.15));
+  const sun = new THREE.DirectionalLight(0xffcdc7, 4.38);
+  sun.position.set(2, 4, 3);
+  scene.add(sun);
+}

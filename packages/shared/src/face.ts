@@ -79,3 +79,8 @@ export function randomFace(rng: () => number): Face {
 }
 
 export const faceColor = (f: Face): number => BODY_COLORS[f.color] ?? BODY_COLORS[0];
+// What each body color looks like on a character in a match (lit side, measured from the game: cel shading takes
+// a step of saturation off and the arena light is not white). Swatches and thumbnails use these, so what you
+// pick is what you get. Re-measure if BODY_COLORS, the character shader or the arena lights change.
+export const BODY_SHOWN = [0xff7f56, 0xfa534f, 0xff79a8, 0xbf6bd1, 0x5c7bda, 0x5daea4, 0xffbb68];
+export const shownColor = (f: Face): number => BODY_SHOWN[f.color] ?? BODY_SHOWN[0];

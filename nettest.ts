@@ -533,9 +533,11 @@ async function main(): Promise<void> {
   const W = await connect(`ws://127.0.0.1:${s4.port}/ws`, { t: 'quick', name: 'Watcher' });
   await until([W], () => s4.rooms.get(W.g.code)!.match.phase === 'playing', 8);
   await run([W], 2);
+  // (per second of real time: on a slow machine "run 4 s" takes longer than 4 s, and the server keeps sending)
   rxBytes = 0;
+  let t0 = Date.now();
   await run([W], 4);
-  const kbps = rxBytes / 4 / 1024;
+  const kbps = rxBytes / ((Date.now() - t0) / 1000) / 1024;
   expect('bandwidth', kbps < 15, `${kbps.toFixed(1)} KB/s downstream in a 10-sphere fight`);
   // worst case: gas over a third of the floor (topped up as it decays) and 40 turds lying about
   {
@@ -548,11 +550,20 @@ async function main(): Promise<void> {
     gasUp();
     await run([W], 1);
     rxBytes = 0;
-    for (let k = 0; k < 8; k++) { gasUp(); await run([W], 0.5); }
-    const heavy = rxBytes / 4 / 1024;
+    t0 = Date.now();
+    // ...and turds flying the whole time: two dropped every half second (each one appears, bounces, lands)
+    const drop = (k: number) => { const c = fieldCenter(f, f.solid.findIndex((sd, i) => !sd && i > 500 + k * 53)); room.sim.turds.push({ id: room.sim.nextTurdId++, owner: 1 + (k % 9), x: c.x, y: 2.5, z: c.z, vx: 1, vy: 3, vz: 1, landed: false, bounced: false, kind: 1, life: 80 }); };
+    for (let k = 0; k < 8; k++) { gasUp(); drop(2 * k); drop(2 * k + 1); await run([W], 0.5); }
+    const heavy = rxBytes / ((Date.now() - t0) / 1000) / 1024;
     const gi = f.d.findIndex((v) => v > 0.5), shown = W.g.field!.d[gi];
     expect('bandwidth-worst-case', heavy < HEAVY_BUDGET && room.sim.turds.length >= 30 && W.g.turds.length >= 30 && Math.abs(shown - f.d[gi]) < 0.35,
-      `${heavy.toFixed(1)} KB/s with gas on a third of the floor and ${room.sim.turds.length} turds (client shows ${W.g.turds.length} turds, gas ${shown.toFixed(2)} vs server ${f.d[gi].toFixed(2)})`);
+      `${heavy.toFixed(1)} KB/s with gas on a third of the floor and ${room.sim.turds.length} turds, 16 more dropped meanwhile (client shows ${W.g.turds.length} turds, gas ${shown.toFixed(2)} vs server ${f.d[gi].toFixed(2)})`);
+    // the turd list goes out as changes: after all that coming and going the client holds exactly the server's list
+    await run([W], 1.5);
+    const wire = (W.g as unknown as { turdWire: Map<number, number[]> }).turdWire;
+    const mine = [...wire.keys()].sort((a, b) => a - b).join(','), theirs = room.sim.turds.map((t) => t.id).sort((a, b) => a - b).join(',');
+    const landedSame = room.sim.turds.every((t) => ((wire.get(t.id)?.[8] ?? -1) & 1) === (t.landed ? 1 : 0));
+    expect('turd-list-in-step', mine === theirs && landedSame && wire.size >= 30, `${wire.size} turds known to the client, ${room.sim.turds.length} on the server, same ids and landed state`);
   }
   // a hidden tab: snapshots keep coming, no frames run. What waits for the next frame stays bounded.
   {
