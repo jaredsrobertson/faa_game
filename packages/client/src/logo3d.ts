@@ -59,6 +59,37 @@ function draw(c: HTMLCanvasElement): void {
   ctx.restore();
 }
 
+// A wall of fire behind the letters: procedural noise scrolled upward (after osublake's pixi flame pen, simplified).
+const FLAME_VS = `varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`;
+const FLAME_FS = `
+precision highp float;
+varying vec2 vUv;
+uniform float uTime;
+uniform float uAspect; // plane width / height
+float hash(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+float noise(vec2 p) {
+  vec2 i = floor(p), f = fract(p);
+  f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x), mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x), f.y);
+}
+float fbm(vec2 p) { float v = 0.0, a = 0.5; for (int i = 0; i < 3; i++) { v += a * noise(p); p *= 2.03; a *= 0.5; } return v; }
+void main() {
+  vec2 uv = vUv;
+  vec2 q = vec2(uv.x * uAspect * 3.6, uv.y * 2.4);
+  float n = fbm(q - vec2(0.0, uTime * 1.6));
+  float n2 = fbm(q * 1.9 + n * 1.6 - vec2(0.0, uTime * 2.8)); // turbulence: noise bending noise
+  float tall = 0.5 + 0.45 * fbm(vec2(uv.x * uAspect * 1.3, uTime * 0.45)); // the wall's height wanders along it
+  float heat = 1.0 - uv.y / tall + (n2 - 0.5) * 1.5;  // hot at the base, broken into tongues higher up
+  heat *= smoothstep(0.0, 0.12, uv.x) * smoothstep(1.0, 0.88, uv.x); // burns out at the ends
+  heat *= smoothstep(1.0, 0.8, uv.y);                                // tips never reach the plane's top
+  float f = clamp(heat, 0.0, 1.0);
+  vec3 col = mix(vec3(0.55, 0.05, 0.02), vec3(1.0, 0.45, 0.05), smoothstep(0.25, 0.55, f)); // red edges -> orange body
+  col = mix(col, vec3(1.0, 0.9, 0.55), smoothstep(0.65, 0.95, f));                          // -> yellow core
+  float a = smoothstep(0.18, 0.42, f) * smoothstep(0.0, 0.25, uv.y); // crisp tongue edges; base fades in behind the letters
+  gl_FragColor = vec4(col * a, a);
+}`;
+const FW = 1.06, FH = 0.36, FY = 0.15; // flame plane in logo units (the logo is 1 wide)
+
 export class Logo3D {
   readonly mesh: THREE.Mesh;
   private tex: THREE.CanvasTexture;
@@ -66,6 +97,7 @@ export class Logo3D {
   private up = new THREE.Vector3();
   private tilt = new THREE.Quaternion();
   private static AXIS = new THREE.Vector3(0, 0, 1);
+  private flame: THREE.Mesh<THREE.PlaneGeometry, THREE.ShaderMaterial>;
 
   constructor() {
     const c = document.createElement('canvas');
@@ -79,6 +111,19 @@ export class Logo3D {
     );
     this.mesh.renderOrder = 50;
     this.mesh.frustumCulled = false;
+    // the fire: a child of the logo (moves, tilts and hides with it), drawn just before it, added on top of the sky
+    this.flame = new THREE.Mesh(
+      new THREE.PlaneGeometry(FW, FH),
+      new THREE.ShaderMaterial({
+        vertexShader: FLAME_VS, fragmentShader: FLAME_FS,
+        uniforms: { uTime: { value: 0 }, uAspect: { value: FW / FH } },
+        transparent: true, depthTest: false, depthWrite: false, blending: THREE.AdditiveBlending, fog: false, toneMapped: false,
+      }),
+    );
+    this.flame.position.set(0, FY, -0.001);
+    this.flame.renderOrder = 49;
+    this.flame.frustumCulled = false;
+    this.mesh.add(this.flame);
     const paint = () => { draw(c); this.tex.needsUpdate = true; };
     paint(); // fallback font now, the real one as soon as it's ready
     document.fonts?.load('400 100px Bungee').then(paint).catch(() => { /* keeps the fallback */ });
@@ -97,11 +142,14 @@ export class Logo3D {
     this.mesh.position.copy(cam.position).addScaledVector(this.fwd, d).addScaledVector(this.up, ndcY * viewH / 2);
     this.mesh.quaternion.copy(cam.quaternion).multiply(this.tilt.setFromAxisAngle(Logo3D.AXIS, -0.035 + Math.sin(t * 1.9) * 0.012));
     this.mesh.scale.setScalar(w * (1 + 0.012 * Math.sin(t * 1.9 + 1)));
+    this.flame.material.uniforms.uTime.value = t;
   }
 
   dispose(): void {
     this.tex.dispose();
     this.mesh.geometry.dispose();
     (this.mesh.material as THREE.Material).dispose();
+    this.flame.geometry.dispose();
+    this.flame.material.dispose();
   }
 }
