@@ -34,8 +34,8 @@ export class Creator {
 
   constructor(private canvas: HTMLCanvasElement, private controls: HTMLElement, private onChange: (f: Face) => void) {
     this.face = loadFace();
-    this.scene.add(new THREE.AmbientLight(0xcfd8e6, 1.2));
-    const sun = new THREE.DirectionalLight(0xffffff, 2.2);
+    this.scene.add(new THREE.HemisphereLight(0xa89ed0, 0x3a2a34, 1.15));
+    const sun = new THREE.DirectionalLight(0xe0d8ff, 1.9);
     sun.position.set(2, 4, 3);
     this.scene.add(sun);
     this.cam.position.set(0, 0.25, 2.6);
