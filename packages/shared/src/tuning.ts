@@ -33,6 +33,7 @@ export const TUNING = {
     chargeTime: 4,        // s empty -> full
     killRefund: 50,       // Fart Bar a kill gives back (kills chain)
     drainTime: 3,         // s full -> empty while farting
+    minStart: 15,         // Fart Bar needed to START a fart (one already going runs to 0). The bar only refills with the button up.
     puffInterval: 0.1,    // s between puffs
     puffSpeed: 6,         // m/s backward launch
     puffInherit: 0.4,     // fraction of farter velocity puffs inherit (trail stays where laid)
@@ -94,12 +95,13 @@ export const TUNING = {
     // count on map at 10 players; scales down, min 1 each
     counts: { pill: 2, egg: 1, chili: 1, prune: 1, fresh: 1, box: 4 },
     zones: 3,             // the arena is cut into zones x zones areas; pickups fill the emptiest area first
-    pillHeal: 40,
-    pruneTime: 6,         // s of running faster
+    pillHeal: 50,
+    pruneTime: 10,        // s of running faster
     pruneMul: 1.35,       // run speed multiplier
-    freshTime: 4,         // s immune to gas and fire
-    eggMul: 1.75,         // gas damage multiplier
+    freshTime: 8,         // s immune to gas and fire
+    eggMul: 1.5,          // gas damage multiplier
     chiliMul: 1.6,        // thrust + puff launch multiplier
+    chiliMegaMul: 1.25,   // ...and how much farther your megas throw people
     buffTime: 12,         // s
   },
   turd: {

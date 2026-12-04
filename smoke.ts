@@ -4,6 +4,7 @@ import { deposit, stepField, sampleField, clearField, fieldCenter, fieldIndex, p
 import { createPlayer, stepPlayer, type PlayerInput } from './packages/shared/src/physics';
 import { createSim, addPlayer, clearOwned, initPickups, simStep, type SimEvent, type SimPlayer, type Sim } from './packages/shared/src/sim';
 import { applyDamage } from './packages/shared/src/sim/combat';
+import { applyPickup } from './packages/shared/src/sim/setup';
 import { generateWorld, validateGrid } from './packages/shared/src/mapgen';
 import { createBrain, botInput, findPath } from './packages/shared/src/bots';
 import { MatchController, defaultConfig, type MatchConfig } from './packages/shared/src/match';
@@ -1377,6 +1378,66 @@ expect('name-filter', cleanName('xXfuckXx') === 'Player' && cleanName('Grapes') 
   const swapped = rebind(c, 'jump', 'KeyQ'), refused = !rebind(c, 'jump', 'Escape');
   expect('key-bindings', ok1 && swapped && refused && c.jump === 'KeyQ' && c.turd === 'Space' && JSON.stringify(cleanBinds(null)) === JSON.stringify(DEFAULT_BINDS) && keyName('KeyW') === 'W' && keyName('ShiftLeft') === 'L Shift' && keyName('ArrowUp') === 'Up',
     `bad saves fall back (special on ${b.special}); binding a key in use swaps the two; Escape can't be bound`);
+}
+
+// ---------- fart bar: no endless boost from holding the button ----------
+{
+  const fs = createSim(arenaW, 1);
+  const p = addPlayer(fs, arenaW, 'F', 0, false);
+  place(p, L[2].x, 1, L[2].z);
+  p.bar = 100;
+  const hold = { ...still(), fart: true };
+  ticks(fs, arenaW, [hold], TUNING.fart.drainTime + 0.2);
+  let fartTicks = 0;
+  for (let i = 0; i < 90; i++) { simStep(fs, [hold], arenaW, DT, []); if (p.farting) fartTicks++; }
+  expect('fart-hold-runs-dry', p.bar === 0 && fartTicks === 0, `held 3 s past empty: bar ${p.bar.toFixed(1)}, farting on ${fartTicks} of 90 ticks (it was every other tick)`);
+  // let go: it refills. A short breath is not enough to start again; a longer one is, and that fart runs to empty
+  const need = TUNING.fart.minStart / (100 / TUNING.fart.chargeTime);
+  ticks(fs, arenaW, [still()], need * 0.5);
+  simStep(fs, [hold], arenaW, DT, []);
+  const early = p.farting, barEarly = p.bar;
+  ticks(fs, arenaW, [still()], need * 0.6);
+  simStep(fs, [hold], arenaW, DT, []);
+  const later = p.farting;
+  let ran = 0;
+  while (p.farting && ran < 200) { simStep(fs, [hold], arenaW, DT, []); ran++; }
+  expect('fart-needs-a-breath', !early && later && p.bar === 0 && ran > 5,
+    `after ${(need * 0.5).toFixed(2)} s off (bar ${barEarly.toFixed(0)}): no fart; after ${(need * 1.1).toFixed(2)} s: farts, for ${ran} ticks down to empty`);
+  // rapid tapping gets no more out of the bar than its charge rate allows, and every burst starts above the line
+  p.bar = 0; (p as { farting: boolean }).farting = false;
+  let tapTicks = 0, starts = 0, lowStarts = 0;
+  for (let i = 0; i < 300; i++) {
+    const was = p.farting, before = p.bar;
+    simStep(fs, [i % 4 < 2 ? hold : still()], arenaW, DT, []);
+    if (p.farting) tapTicks++;
+    if (p.farting && !was) { starts++; if (before < TUNING.fart.minStart) lowStarts++; }
+  }
+  const cap = 300 * TUNING.fart.drainTime / (TUNING.fart.drainTime + TUNING.fart.chargeTime);
+  expect('fart-tapping', starts > 0 && lowStarts === 0 && tapTicks <= cap,
+    `tapping 7 times a second from empty for 10 s: ${starts} bursts, ${lowStarts} started below ${TUNING.fart.minStart}, farting on ${tapTicks} of 300 ticks (charge rate allows ${cap.toFixed(0)})`);
+}
+
+// ---------- pickups: what each one does ----------
+{
+  const ps = createSim(arenaW, 1);
+  const p = addPlayer(ps, arenaW, 'P', 0, false);
+  const q = addPlayer(ps, arenaW, 'Q', 0, false);
+  p.hp = 30;
+  applyPickup(ps, p, 'pill');
+  const healed = p.hp;
+  applyPickup(ps, p, 'prune'); applyPickup(ps, p, 'fresh'); applyPickup(ps, p, 'egg');
+  expect('pickup-values', healed === 80 && p.pruneT === 10 && p.freshT === 8 && p.eggT === 12 && TUNING.pickups.eggMul === 1.5,
+    `first-aid 30 -> ${healed} HP, prune juice ${p.pruneT} s, air freshener ${p.freshT} s, egg x${TUNING.pickups.eggMul} for ${p.eggT} s`);
+  // chili: megas throw people farther
+  const blast = (chili: boolean): number => {
+    place(p, L[1].x, 1, L[1].z); place(q, L[1].x, 1, L[1].z + 3);
+    q.hp = 100; q.phys.vx = q.phys.vy = q.phys.vz = 0; p.phys.vx = p.phys.vy = p.phys.vz = 0;
+    p.bar = 100; p.eggT = 0; p.chiliT = chili ? 5 : 0; q.protT = 0; q.stunT = 0;
+    simStep(ps, [{ ...still(), mega: true }, still()], arenaW, DT, []);
+    return Math.hypot(q.phys.vx, q.phys.vz);
+  };
+  const plain = blast(false), hot = blast(true);
+  expect('chili-mega', Math.abs(hot / plain - TUNING.pickups.chiliMegaMul) < 0.05, `victim leaves at ${plain.toFixed(1)} m/s, with chili ${hot.toFixed(1)} m/s (x${(hot / plain).toFixed(2)})`);
 }
 
 console.log('ALL PASS');

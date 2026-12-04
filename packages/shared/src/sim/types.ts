@@ -161,6 +161,8 @@ export interface Sim {
 }
 
 // how much farther a hurt player flies
+// may this player fart this tick, if they ask? Starting one takes a bit of bar; one already going runs to empty.
+export const canFart = (p: SimPlayer): boolean => (p.farting ? p.bar > 0 : p.bar >= TUNING.fart.minStart);
 export const launchMul = (p: SimPlayer): number => 1 + TUNING.launch.perMissing * (1 - Math.max(0, p.hp) / TUNING.hp.max);
 
 export const sameTeam = (a: SimPlayer, b: SimPlayer): boolean => a.team >= 0 && a.team === b.team;

@@ -12,7 +12,7 @@ import { fireMega, stepShots } from './sim/attacks';
 import { applyDamage, kill, pickSpawn, placeAt, scratchSample } from './sim/combat';
 import { dropTurd, insideSolid, spawnPuff, stepPuffs, stepTurds, turdStep } from './sim/gas';
 import { applyPickup, placePickup } from './sim/setup';
-import { SLIP_FALL, SLIP_NONE, SLIP_SLIDE, SPECIAL_NONE, launchMul, puffRadius, sameTeam, type Sim, type SimEvent, type SimPlayer, SPECIAL_CUSHION } from './sim/types';
+import { SLIP_FALL, SLIP_NONE, SLIP_SLIDE, SPECIAL_NONE, canFart, launchMul, puffRadius, sameTeam, type Sim, type SimEvent, type SimPlayer, SPECIAL_CUSHION } from './sim/types';
 
 const F = TUNING.fart;
 const M = TUNING.mega;
@@ -128,10 +128,13 @@ export function stepOnePlayer(
   }
 
   // fart bar
-  p.farting = rocket || (!!raw.fart && p.bar > 0 && !megaNow);
+  // A fart needs a bit of bar to start (one already going runs to empty), and the bar only refills with the
+  // button up. Without both, holding the button at empty flickered between a tick of refill and a tick of
+  // fart: endless boost with no decision in it.
+  p.farting = rocket || (!!raw.fart && canFart(p) && !megaNow);
   if (rocket) { /* cursed farts are free */ }
   else if (p.farting) p.bar = Math.max(0, p.bar - (100 / F.drainTime) * dt);
-  else if (!megaNow) p.bar = Math.min(100, p.bar + (100 / F.chargeTime) * dt);
+  else if (!megaNow && !raw.fart) p.bar = Math.min(100, p.bar + (100 / F.chargeTime) * dt);
 
   // physics
   const chili = p.chiliT > 0 ? PK.chiliMul : 1;

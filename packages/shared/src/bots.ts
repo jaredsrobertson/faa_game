@@ -2,7 +2,7 @@
 // Behavior: grab pickups when needed -> path to nearest enemy -> crop-dust run-bys
 // (run past the target so the trail lands on them) -> mega when close and full.
 import type { PlayerInput } from './physics';
-import { sameTeam, type Sim, type SimPlayer, type PickupKind } from './sim';
+import { canFart, sameTeam, type Sim, type SimPlayer, type PickupKind } from './sim';
 import { sampleField, type GasSample } from './gasfield';
 import { C, cellAt, navNode, navStep, nodeCenter, type Grid, type World } from './world';
 
@@ -216,7 +216,7 @@ export function botInput(sim: Sim, world: World, me: SimPlayer, b: Brain, dt: nu
   let fart = false, mega = false;
   if (tgt) {
     const tx = (tgt.phys.x - px) / Math.max(0.1, tDist), tz = (tgt.phys.z - pz) / Math.max(0.1, tDist);
-    if (me.bar > 6 && tDist < D.fartRange && tx * fx + tz * fz < -0.2) fart = true;
+    if (canFart(me) && tDist < D.fartRange && tx * fx + tz * fz < -0.2) fart = true;
     if (me.bar >= 100 && tDist < D.megaRange) mega = true;
   }
 
