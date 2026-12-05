@@ -52,7 +52,7 @@ export function configHtml(cfg: MatchConfig, o: { modes: string[]; sel: string; 
         <div class="label">arena</div>
         ${stepper('arena', 'Arena', ARENA_NAMES[cfg.arena ?? 'random'])}
         ${toggle('specials', 'Special attacks', cfg.specials !== false)}
-        ${toggle('hazards', 'Hazards <small>fans, pads, slick</small>', cfg.hazards !== false)}
+        ${toggle('hazards', 'Hazards <small>fans, jump pads</small>', cfg.hazards !== false)}
         ${toggle('lowgrav', 'Low gravity', cfg.lowGravity)}
         ${o.online && o.editable ? line('Layout', '<button data-act="newmap">NEW ARENA</button>') : ''}
       </div>

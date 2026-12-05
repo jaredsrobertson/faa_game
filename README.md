@@ -20,7 +20,7 @@ Modes: Free Play, Free-for-all, Teams, Last Sphere Standing. Solo against bots o
 (Quick Play, or a private room with a 5-letter code / invite link). Up to 10 players.
 
 Four arena layouts (Flat, Split Level, Corkscrew, Pipes), each built at random from a seed: concrete, grass
-and sand floors, crates, ramps, pits, jump pads, fans, slick floor.
+and sand floors, crates, ramps, pits, jump pads, fans.
 
 ## Controls
 

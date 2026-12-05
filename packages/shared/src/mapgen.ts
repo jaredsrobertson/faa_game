@@ -31,7 +31,7 @@ export function resolveArena(seed: number, pick: ArenaPick = 'random'): ArenaKin
   return ARENAS[Math.floor(mulberry32((seed ^ 0xa7e4a) >>> 0)() * ARENAS.length)];
 }
 
-// online: the big arena. hazards=false: same kind of arena without fans, jump pads or slick floor
+// online: the big arena. hazards=false: same kind of arena without fans or jump pads
 export function generateWorld(seed: number, online: boolean, hazards = true, pick: ArenaPick = 'random'): World {
   const n = online ? ONLINE_N : SOLO_N;
   const arena = resolveArena(seed, pick);
@@ -301,21 +301,6 @@ function tryGrid(n: number, rng: () => number, fourWay: boolean, hazards: boolea
       setHaz(x, z, H.Pad);
       break;
     }
-  }
-
-  // ---- oil spill: a rounded puddle a few cells across (near pits is allowed: that's the fun) ----
-  for (let tries = 0; tries < 25; tries++) {
-    const w = ri(3, 4), d = ri(3, 4);
-    const x0 = ri(0, qx - w), z0 = ri(0, qz - d);
-    const cells: [number, number][] = [];
-    for (let z = z0; z < z0 + d; z++) for (let x = x0; x < x0 + w; x++) {
-      const corner = (x === x0 || x === x0 + w - 1) && (z === z0 || z === z0 + d - 1);
-      if (corner && rng() < 0.75) continue; // round it off
-      if (hazFree(x, z)) cells.push([x, z]);
-    }
-    if (cells.length < 6) continue;
-    for (const [x, z] of cells) setHaz(x, z, H.Slick);
-    break;
   }
 
   }
