@@ -559,11 +559,17 @@ async function main(): Promise<void> {
     expect('bandwidth-worst-case', heavy < HEAVY_BUDGET && room.sim.turds.length >= 30 && W.g.turds.length >= 30 && Math.abs(shown - f.d[gi]) < 0.35,
       `${heavy.toFixed(1)} KB/s with gas on a third of the floor and ${room.sim.turds.length} turds, 16 more dropped meanwhile (client shows ${W.g.turds.length} turds, gas ${shown.toFixed(2)} vs server ${f.d[gi].toFixed(2)})`);
     // the turd list goes out as changes: after all that coming and going the client holds exactly the server's list
-    await run([W], 1.5);
+    // (bots keep dropping turds, and a snapshot takes a moment to cross the link, so the two can differ by the one
+    // in flight at any instant: a list that had really drifted would never match, however often we look)
     const wire = (W.g as unknown as { turdWire: Map<number, number[]> }).turdWire;
-    const mine = [...wire.keys()].sort((a, b) => a - b).join(','), theirs = room.sim.turds.map((t) => t.id).sort((a, b) => a - b).join(',');
-    const landedSame = room.sim.turds.every((t) => ((wire.get(t.id)?.[8] ?? -1) & 1) === (t.landed ? 1 : 0));
-    expect('turd-list-in-step', mine === theirs && landedSame && wire.size >= 30, `${wire.size} turds known to the client, ${room.sim.turds.length} on the server, same ids and landed state`);
+    const inStep = () => {
+      const mine = [...wire.keys()].sort((a, b) => a - b).join(','), theirs = room.sim.turds.map((t) => t.id).sort((a, b) => a - b).join(',');
+      return mine === theirs && room.sim.turds.every((t) => ((wire.get(t.id)?.[8] ?? -1) & 1) === (t.landed ? 1 : 0));
+    };
+    await run([W], 1.5);
+    let looks = 1, hits = inStep() ? 1 : 0;
+    for (; looks < 40; looks++) { await run([W], 0.1); if (inStep()) hits++; }
+    expect('turd-list-in-step', hits >= looks / 2 && wire.size >= 30, `client and server turd lists matched on ${hits} of ${looks} looks over 4 s (${wire.size} turds; a miss is one still crossing the link)`);
   }
   // a hidden tab: snapshots keep coming, no frames run. What waits for the next frame stays bounded.
   {
