@@ -181,7 +181,7 @@ export function fireMega(sim: Sim, p: SimPlayer, world: World, events: SimEvent[
       const nx = far ? dx / d : 0;
       const ny = (far ? Math.max(0, dy / d) : 1) + M.knockLoft;
       const nz = far ? dz / d : 0;
-      const kb = M.knockback * (0.4 + 0.6 * k) * launchMul(t) * (combo ? TUNING.combo.launchMul : 1); // hp is already down from this blast
+      const kb = M.knockback * (0.4 + 0.6 * k) * launchMul(t) * (combo ? TUNING.combo.launchMul : 1) * (p.chiliT > 0 ? PK.chiliMegaMul : 1); // hp is already down from this blast
       t.phys.vx += nx * kb;
       t.phys.vy += ny * kb * M.knockUp * Math.sqrt(sim.gscale);
       t.phys.vz += nz * kb;

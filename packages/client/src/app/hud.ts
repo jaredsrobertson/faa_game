@@ -5,6 +5,7 @@ import { MODE_NAMES } from '../../../shared/src/match';
 import { TEAM_COLORS, TEAM_NAMES, faceColor } from '../../../shared/src/face';
 import { iconUrl, SPECIAL_ICON, type IconName } from '../icons';
 import type { GameSource } from '../game';
+import { TUNING } from '../../../shared/src/tuning';
 import { $, bannerEl, boardEl, buffsEl, deathEl, dmgDir, esc, fartBar, fartFill, feedEl, fmtTime, hex, hitEl, hpFill, lobbyBtn, matchBar, popsEl, put, ringWarn, roomEl, scoreEl, specIcon, specSlot, turdCd, turdSlot, width } from './dom';
 import type { RenderPos } from '../game';
 import { netOf } from './common';
@@ -143,6 +144,7 @@ export function updateHud(s: GameSource, dt: number): void {
   width(hpFill, me.hp);
   width(fartFill, me.bar);
   fartBar.classList.toggle('ready', me.bar >= 100);
+  fartBar.classList.toggle('low', !me.farting && me.bar < TUNING.fart.minStart); // not enough to start one: let go and let it fill
   put(scoreEl, m.phase === 'warmup' ? '' : cfg.mode === 'lss' ? `ROUNDS ${m.roundWins[s.me] ?? 0} · KILLS ${me.kills}` : `KILLS ${me.kills} · DEATHS ${me.deaths}`);
   const net = netOf(s);
   if (net) {
